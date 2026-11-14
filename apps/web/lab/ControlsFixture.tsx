@@ -1,18 +1,16 @@
 "use client";
 
-import { Button, Gauge, type GaugeVariant, GlassProvider, Link, ProgressView, type ProgressViewSize, Stepper } from "@adamexu/glass";
-import { Star } from "lucide-react";
-import { type ReactElement, type ReactNode, useCallback, useEffect, useState } from "react";
+import { Button, Form, Gauge, type GaugeVariant, GlassProvider, Label, Link, List, NavigationPage, NavigationStack, ProgressView, type ProgressViewSize, Section, Stepper, Text } from "@adamexu/glass";
+import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react";
 import { useScene } from "./controlScene";
-import "./controls-lab.css";
 import { fallbackMode } from "./forceFallback";
 import "./fonts-woff2.css";
+import { iconOf } from "./NavigationFixture";
 
-// The research controls fixture's standalone mode (`"container": "none"`, `"nav": 0`), same scene JSON. List and Form
-// containers come with the List port.
+// The research controls fixture, same scene JSON: rows in a List or Form in a navigation stack, or alone (`"container": "none"`, `"nav": 0`).
 type RowSpec = { kind?: string; id?: string; title?: string; icon?: string; disabled?: number; tint?: string; size?: string; number?: number; min?: number; max?: number; step?: number; manual?: number; hidden?: number; indeterminate?: number; current?: string; style?: string; minLabel?: string; maxLabel?: string; gradient?: string[] };
 type SectionSpec = { header?: string; footer?: string; rows?: RowSpec[] };
-type Scene = { scheme?: "light" | "dark"; device?: "phone" | "padFull"; container?: string; nav?: number; tint?: string; sections?: SectionSpec[] };
+type Scene = { scheme?: "light" | "dark"; device?: "phone" | "padFull"; container?: string; title?: string; nav?: number; tint?: string; sections?: SectionSpec[] };
 type Fraction = { value: number | null; animated: boolean };
 
 const COLORS = { light: { plain: "rgb(255, 255, 255)", label: "#000" }, dark: { plain: "rgb(0, 0, 0)", label: "#fff" } };
@@ -22,19 +20,7 @@ const log = (what: string) => {
   (w.__controlsLog ??= []).push([performance.now(), what]);
 };
 
-const Text = ({ children }: { children?: ReactNode }) => <span className="lab-text">{children}</span>;
-
-const titled = (r: RowSpec) =>
-  r.icon === "star" ? (
-    <span className="lab-label">
-      <span className="lab-label__icon" aria-hidden="true">
-        <Star size={20} />
-      </span>
-      <span className="lab-text">{r.title}</span>
-    </span>
-  ) : (
-    <Text>{r.title}</Text>
-  );
+const titled = (r: RowSpec) => (r.icon ? <Label icon={iconOf(r.icon, 20)}>{r.title}</Label> : <Text>{r.title}</Text>);
 
 function rowOf(r: RowSpec, key: string, fraction: Fraction, sceneTint: string | undefined, numbers: Record<string, number>, setNumber: (key: string, v: number) => void): ReactElement {
   const tint = r.tint ?? sceneTint;
@@ -106,32 +92,58 @@ function Body({ scene }: { scene: Scene }) {
   }, []);
   const [numbers, setNumbers] = useState<Record<string, number>>({});
   const setNumber = useCallback((key: string, v: number) => setNumbers((all) => ({ ...all, [key]: v })), []);
-  return (
-    <div className="controls-alone" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 20, padding: 20 }}>
-      {(scene.sections ?? []).flatMap((s, i) =>
-        (s.rows ?? []).map((r, k) => {
-          const el = rowOf(r, r.id ?? `s${i}r${k}`, fraction, scene.tint, numbers, setNumber);
-          return (
+  const rows = (s: SectionSpec, i: number) => (s.rows ?? []).map((r, k) => rowOf(r, r.id ?? `s${i}r${k}`, fraction, scene.tint, numbers, setNumber));
+  if (scene.container === "none") {
+    return (
+      <div className="controls-alone" style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 20, padding: 20 }}>
+        {(scene.sections ?? []).flatMap((s, i) =>
+          rows(s, i).map((el) => (
             <div key={el.key} style={{ width: "100%" }}>
               {el}
             </div>
-          );
-        }),
-      )}
-    </div>
-  );
+          )),
+        )}
+      </div>
+    );
+  }
+  const body = (scene.sections ?? []).map((s, i) => (
+    <Section key={i} header={s.header} footer={s.footer}>
+      {rows(s, i)}
+    </Section>
+  ));
+  return scene.container === "form" ? <Form>{body}</Form> : <List>{body}</List>;
 }
 
 export function ControlsFixture() {
   const [scene, version] = useScene<Scene>("__setControlsScene");
   const scheme = scene.scheme ?? "light";
   const pad = scene.device === "padFull";
+  useEffect(() => {
+    (window as unknown as Record<string, unknown>).__controlsScroll = (y: number) => {
+      for (const s of document.querySelectorAll(".glass-nav-page__scroller, .glass-list[data-standalone]")) s.scrollTop = y;
+    };
+  }, []);
+  const root = useMemo(
+    () => (
+      <NavigationPage title={scene.title ?? "Controls"}>
+        <Body key={version} scene={scene} />
+      </NavigationPage>
+    ),
+    [scene, version],
+  );
+  const destination = useCallback(() => <NavigationPage title="Detail" />, []);
   return (
     <main data-scheme={scheme} style={{ position: "fixed", inset: 0, colorScheme: scheme, background: scheme === "dark" ? "#000" : "#fff" }}>
-      <GlassProvider scheme={scheme} fallback={fallbackMode()}>
-        <div className="controls-page" style={{ position: "absolute", inset: 0, paddingTop: pad ? 32 : 62, boxSizing: "border-box", background: COLORS[scheme].plain, color: COLORS[scheme].label, fontFamily: "Inter, sans-serif", fontSize: 17 }}>
-          <Body key={version} scene={scene} />
-        </div>
+      <GlassProvider scheme={scheme} idiom={pad ? "pad" : "phone"} fallback={fallbackMode()}>
+        {scene.nav === 0 ? (
+          <div className="controls-page" style={{ position: "absolute", inset: 0, paddingTop: pad ? 32 : 62, boxSizing: "border-box", background: COLORS[scheme].plain, color: COLORS[scheme].label, fontFamily: "Inter, sans-serif", fontSize: 17 }}>
+            <Body key={version} scene={scene} />
+          </div>
+        ) : (
+          <NavigationStack key={version} destination={destination}>
+            {root}
+          </NavigationStack>
+        )}
       </GlassProvider>
     </main>
   );

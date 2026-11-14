@@ -1,6 +1,7 @@
 "use client";
 
 import { type AriaAttributes, type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import { useListRow } from "../list/row-context";
 import { useReducedMotion } from "../internal/media";
 import { labelColor } from "../internal/primitive";
 import { useGlassSettings } from "../internal/settings";
@@ -99,6 +100,7 @@ const has = (node: ReactNode) => node != null && node !== false;
 
 /** iOS's gauge. The default variant is a thick bar; the accessory ones are what iOS draws in a widget. A `role="meter"`. */
 export function Gauge({ value, min = 0, max = 1, variant = "automatic", label, currentValueLabel, minimumValueLabel, maximumValueLabel, tint, animated = false, id, className, style, ...aria }: GaugeProps) {
+  const listRow = useListRow();
   const { scheme } = useGlassSettings();
   const still = useReducedMotion();
   const colors = CONTROL_COLORS[scheme];
@@ -191,7 +193,7 @@ export function Gauge({ value, min = 0, max = 1, variant = "automatic", label, c
   return (
     <div {...shared} className={cls("glass-gauge")} style={{ color: labelColor(scheme), ...style }}>
       {has(label) ? (
-        <span id={labelId} className="glass-gauge__label">
+        <span ref={listRow?.separatorAnchor} id={labelId} className="glass-gauge__label">
           {label}
         </span>
       ) : null}

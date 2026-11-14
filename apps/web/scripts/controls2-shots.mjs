@@ -3,7 +3,9 @@
 // light and dark. Spinners are frozen at fixed phases so both sides compare. The same run against the research fixture
 // (/controls) and this lab (/lab/controls) gives two directories for static_diff.py; NAME.json holds the controls' rects.
 //
-//   node scripts/controls2-shots.mjs OUT_DIR [--base http://127.0.0.1:3307] [--prefix /lab] [--only a,b] [--query ?force=fallback] [--reduced-motion]
+// `--container list|form` puts each scene's rows in one section of a List or Form inside a navigation stack instead.
+//
+//   node scripts/controls2-shots.mjs OUT_DIR [--base http://127.0.0.1:3307] [--prefix /lab] [--only a,b] [--query ?force=fallback] [--reduced-motion] [--container list|form]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -15,6 +17,7 @@ const base = flag("--base", "http://127.0.0.1:3307");
 const prefix = flag("--prefix", "/lab");
 const only = flag("--only", null)?.split(",");
 const query = flag("--query", "");
+const container = flag("--container", "none");
 const reduced = args.includes("--reduced-motion") ? (args.splice(args.indexOf("--reduced-motion"), 1), true) : false;
 const [out] = args;
 mkdirSync(out, { recursive: true });
@@ -51,7 +54,7 @@ for (const [deviceName, d] of Object.entries(DEVICES)) {
     for (const scheme of ["light", "dark"]) {
       const name = `${deviceName}-${sceneName}-${scheme}`;
       if (only && !only.some((o) => name.includes(o))) continue;
-      await page.evaluate((s) => window.__setControlsScene(s), { title: "Controls", container: "none", nav: 0, scheme, device: d.device, sections: [{ rows }] });
+      await page.evaluate((s) => window.__setControlsScene(s), { title: "Controls", container, nav: container === "none" ? 0 : 1, scheme, device: d.device, sections: container === "none" ? [{ rows }] : [{ header: "Section", rows }] });
       await page.waitForTimeout(500);
       await page.evaluate(() => document.fonts.ready);
       for (const phase of PHASES[sceneName] ?? [0]) {

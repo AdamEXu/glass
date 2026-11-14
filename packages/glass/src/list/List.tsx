@@ -27,6 +27,9 @@ import { now as clock } from "../internal/testing";
 import { curveOf, progress } from "../motion/motion";
 import { TrashGlyph } from "../navigation/icons";
 import { NavigationLink, type NavigationLinkProps, useNavigation, useNavigationPage } from "../navigation/NavigationStack";
+import { Gauge, type GaugeProps } from "../controls/Gauge";
+import { Link, type LinkProps, openLinkClick } from "../controls/Link";
+import { Stepper, type StepperProps } from "../controls/Stepper";
 import { Slider } from "../slider/Slider";
 import { Switch } from "../switch/Switch";
 import { ListRowContext, type ListRowApi } from "./row-context";
@@ -323,7 +326,8 @@ const leadingOf = (el: ReactElement | undefined): number => {
   const p = el.props as { children?: ReactNode; label?: ReactNode; variant?: string };
   if (el.type === Label) return LABEL_TEXT;
   if (el.type === LabeledContent) return isValidElement(p.label) ? leadingOf(p.label as ReactElement) : 0;
-  if (el.type === Switch || el.type === NavigationLink || el.type === Button || rowKinds.has(el.type)) {
+  if (el.type === Stepper) return isValidElement((el.props as StepperProps).label) ? leadingOf((el.props as StepperProps).label as ReactElement) : 0;
+  if (el.type === Switch || el.type === NavigationLink || el.type === Button || el.type === Link) {
     if (el.type === Button && p.variant && p.variant !== "plain" && p.variant !== "borderless") return STYLED_TEXT;
     return isValidElement(p.children) ? leadingOf(p.children as ReactElement) : 0;
   }
@@ -336,8 +340,6 @@ const leadingOf = (el: ReactElement | undefined): number => {
  */
 export const ListRowAction = createContext<RefObject<(() => void) | null> | null>(null);
 export type ListRowKind = "link" | "press" | null | undefined;
-
-const rowKinds = new Set<unknown>();
 
 /** A row: what it shows, its separator, and for what acts as one (a link, a Button with no style of its own) the press. */
 function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, index, onDelete, onMove, sectionUp }: { element: ReactElement; first: boolean; last: boolean; hasHeader: boolean; hasFooter: boolean; topOfList: boolean; rowKey: string; index: number; onDelete?: (index: number) => void; onMove?: (from: number, to: number) => void; sectionUp?: { current: boolean } }) {
@@ -353,7 +355,9 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
   const link = type === NavigationLink || kind === "link";
   // A Button with no variant of its own is the row's press.
   const rowButton = type === Button && !props.variant;
-  const rowLink = null as { href: string; tint?: string; open: () => void } | null;
+  // A Link is a row's press too, opening on release; no chevron.
+  const rowLink = type === Link ? (view.props as LinkProps) : null;
+  const linkArmed = useRef(false);
   const selecting = editing && !!selection;
   const pressable = selecting || (!!(link || rowButton || rowLink || kind) && !props.disabled && !editing);
   const row = useRef<HTMLDivElement>(null);
@@ -363,11 +367,12 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
     if (selecting) return onSelect?.(rowKey);
     if (kind) rowAction.current?.();
     else if (link) nav?.push(props.value);
-    else if (rowLink) rowLink.open();
+    else if (rowLink) linkArmed.current = true;
     else (props.onClick as (() => void) | undefined)?.();
   };
   const claimed = useRef(false);
-  const rowApi = useMemo<ListRowApi>(() => ({ claim: () => void (claimed.current = true) }), []);
+  const separatorAnchor = useRef<HTMLElement | null>(null);
+  const rowApi = useMemo<ListRowApi>(() => ({ claim: () => void (claimed.current = true), separatorAnchor: (el) => void (separatorAnchor.current = el) }), []);
   const press = usePress(() => row.current, () => highlight.current, pressable, link && !selecting, action);
   // Back on this page, a link's row lets go.
   const depth = nav?.path.length ?? 0;
@@ -408,7 +413,7 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
   }, [editing]);
 
   // A switch or slider row is its label's height, not the control's plus padding. So is a Stepper's, unless its label's hidden.
-  const control = type === Switch || (type === Slider && !form);
+  const control = type === Switch || (type === Slider && !form) || (type === Stepper && !(view.props as StepperProps).labelHidden);
   const editShift = editing && (onDelete || onMove || selection) ? EDIT_CONTROL.text : 0;
   const leading = leadingOf(view) + spec.inset + editShift;
   // The separators a style draws at a section's ends.
@@ -419,6 +424,25 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
   const sepLeft = fullWidth && !leadingOf(view) ? 0 : leading;
   const inner = kind ? <ListRowAction.Provider value={rowAction}>{view}</ListRowAction.Provider> : link || rowButton || rowLink ? props.children : view;
   const ink = rowLink ? rowLink.tint : rowButton ? (props.destructive ? "var(--glass-list-red)" : spec.plainButtons ? "var(--glass-list-label)" : undefined) : undefined;
+  // A default Gauge's separator starts at its centered label, unless a minimum label's further out.
+  const gauge = type === Gauge ? (view.props as GaugeProps) : null;
+  const centeredLabel = !!gauge && !String(gauge.variant ?? "automatic").startsWith("accessory") && gauge.minimumValueLabel == null && gauge.label != null;
+  useLayoutEffect(() => {
+    if (!centeredLabel || !row.current) return;
+    const el = row.current;
+    const place = () => {
+      const label = separatorAnchor.current;
+      if (!label) return;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      el.style.setProperty("--glass-list-sep-left", `${range.getBoundingClientRect().left - el.getBoundingClientRect().left}px`);
+    };
+    place();
+    void document.fonts?.ready.then(place);
+    const observer = new ResizeObserver(place);
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
   const selected = !!selection?.has(rowKey);
   return (
     <div
@@ -449,10 +473,22 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
           <ListRowContext.Provider value={rowApi}>{inner}</ListRowContext.Provider>
         </div>
         {rowLink && !selecting ? (
-          <a className="glass-list-row__hit" href={props.disabled ? undefined : rowLink.href} target="_blank" rel="noopener" draggable={false} aria-disabled={props.disabled || undefined} aria-label={typeof inner === "string" ? inner : undefined} onClick={(e) => {
-            e.preventDefault();
-            if (e.detail === 0 && !props.disabled) action();
-          }} />
+          <a
+            className="glass-list-row__hit"
+            href={props.disabled ? undefined : rowLink.href}
+            target={rowLink.target}
+            rel={rowLink.rel}
+            draggable={false}
+            aria-disabled={props.disabled || undefined}
+            aria-label={typeof inner === "string" ? inner : undefined}
+            onClick={(e) => {
+              const armed = linkArmed.current;
+              linkArmed.current = false;
+              // A pointer's click counts only when the row's press acted on its release (not cancelled by a scroll or a slide off).
+              if (e.detail !== 0 && !armed) return void e.preventDefault();
+              openLinkClick(e, { href: rowLink.href, disabled: props.disabled, onOpen: rowLink.onOpen });
+            }}
+          />
         ) : pressable || link || rowButton ? <button type="button" className="glass-list-row__hit" disabled={props.disabled} onClick={(e) => e.detail === 0 && action()} aria-label={selecting ? (selected ? "Deselect" : "Select") : typeof inner === "string" ? inner : undefined} /> : null}
         {link ? <Chevron /> : null}
         {editShift ? (

@@ -1,11 +1,11 @@
 "use client";
 
-import { type AriaAttributes, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type AriaAttributes, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { labelColor } from "../internal/primitive";
 import { useGlassSettings } from "../internal/settings";
 import { SCROLL_SLOP } from "../list/metrics";
 import { REPEAT, repeatInterval, STEPPER, STEPPER_COLORS } from "./metrics";
-import { InListRow } from "./row";
+import { useListRow } from "../list/row-context";
 
 export type StepperProps = AriaAttributes & {
   value?: number;
@@ -68,7 +68,7 @@ export function Stepper({
   ...aria
 }: StepperProps) {
   const { scheme } = useGlassSettings();
-  const inRow = useContext(InListRow);
+  const inRow = useListRow() !== null;
   const colors = STEPPER_COLORS[scheme];
   const labelId = useId();
   const [own, setOwn] = useState(defaultValue);
