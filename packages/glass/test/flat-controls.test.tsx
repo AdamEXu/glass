@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Gauge, GlassProvider, Link, ProgressView, Stepper } from "../src";
 import { repeatInterval } from "../src/controls/metrics";
 import { ListRowContext } from "../src/list/row-context";
+import { fakeMedia } from "./media";
 
 const ROW = { claim: () => {}, separatorAnchor: () => {} };
-import { fakeMedia } from "./media";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

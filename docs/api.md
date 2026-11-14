@@ -4,7 +4,7 @@ This is the frozen contract the v0.1 work builds against. Anything not listed he
 
 ```ts
 import "@adamexu/glass/styles.css";
-import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover, Menu, MenuItem, ContextMenu, MenuPicker, TabView, Tab, TabSection } from "@adamexu/glass";
+import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover, Menu, MenuItem, ContextMenu, MenuPicker, TabView, Tab, TabSection, NavigationStack, NavigationPage, NavigationLink, ToolbarItem, ToolbarItemGroup, ToolbarSpacer, useNavigation, List, Form, Section, Text, Label, LabeledContent, SwipeActions, Stepper, ProgressView, Gauge, Link } from "@adamexu/glass";
 ```
 
 Every component is a client component (`"use client"`). Sizes are CSS px, which the library treats as iOS points.
@@ -119,7 +119,9 @@ isGlassSupported(): boolean   // true in Chromium browsers; false on the server 
   disabled?: boolean
   name?: string                                // submits "on" in a form when checked
   {...aria-* props, id, className, style}      // id and aria-* go on the role="switch" button; label it with aria-label or aria-labelledby
-/>
+>
+  {label?}                                     // optional: drawn before the switch, the two spread across the row (as in a List); labels the switch
+</Switch>
 ```
 
 ## Slider
@@ -138,6 +140,8 @@ isGlassSupported(): boolean   // true in Chromium browsers; false on the server 
   tint?: string
   thumbHidden?: boolean
   disabled?: boolean
+  minLabel?: ReactNode                         // drawn before the track (an icon of the low end), decorative
+  maxLabel?: ReactNode                         // drawn after it
   name?: string                                // a hidden input holding the value
   {...aria-* props, id, className, style}      // id and aria-* (aria-label, aria-valuetext) go on the role="slider" element
 />
@@ -358,6 +362,79 @@ The TabView fills its box; the selected tab's content fills it under the bar. Th
 
 Press and drag across the bar to move the lens; a tab once shown keeps its state and scroll. The content's insets under the pad bars are set on the content as `--tab-view-inset-top|left|bottom|right`. The bars are one `role="tablist"` with arrow keys, Home and End; each panel is a `role="tabpanel"` labelled by its tab. Under reduced motion a new selection and the minimized bar settle at once; where glass does not render, the bars draw a flat selection and no lens.
 
+## NavigationStack
+
+```tsx
+<NavigationStack<T>
+  path?: T[]                                   // controlled path past the root
+  defaultPath?: T[]
+  onPathChange?: (path: T[]) => void           // push, pop, back button, swipe back
+  destination?: (value: T) => ReactElement<NavigationPageProps>   // the page for a value on the path
+  backIcon?: ReactNode                         // default: a chevron (Lucide geometry)
+  aria-label? className? style?
+>
+  <NavigationPage                              // the root page
+    title?: string
+    subtitle?: string
+    titleDisplayMode?: "automatic" | "inline" | "large"   // automatic: the page beneath's (the root's is large)
+    scrollEdgeEffect?: "automatic" | "soft" | "hard" | "hidden"   // automatic: none at the top, hard once content is under the bar
+    toolbar?: ReactNode                        // ToolbarItem, ToolbarItemGroup, ToolbarSpacer
+    searchable?: boolean                       // places and draws a search field's capsule (phone: bottom bar; pad: last in the top bar)
+    hideBackButton?: boolean
+    background?: string                        // default the system background (a List sets its own)
+    backdrop?: ReactNode                       // fixed behind the scrolling content
+  >
+    {content}                                  // scrolls under the bar; a List here uses the page's scroll view
+  </NavigationPage>
+</NavigationStack>
+
+<ToolbarItem
+  placement?: "leading" | "trailing" | "principal" | "bottom" | "status"   // default "trailing"
+  label?: string                               // the title, or the accessible name of an icon item
+  icon?: ReactNode                             // 24 px, currentColor (Lucide icons fit)
+  role?: "close" | "confirm"                   // brings its own icon and label (Close, Done); confirm is prominent
+  onClick?: () => void
+  disabled?: boolean
+  tint?: string
+  prominent?: boolean                          // a tinted capsule of its own
+  sharedBackground?: boolean                   // false: no glass, out of its neighbours' capsule
+  id?: string                                  // keeps an item across pages so it moves with the morph; default its label
+  menu?: ReactNode                             // MenuItem, MenuSection, ...: a press opens them from the capsule
+/>
+<ToolbarItemGroup placement?>{items}</ToolbarItemGroup>
+<ToolbarSpacer variant?: "flexible" | "fixed" placement? />
+<NavigationLink value={v} disabled? className? style?>{label}</NavigationLink>   // pushes v; in a List, a row with a chevron
+useNavigation(): { path, push(value), pop() } | null
+```
+
+The stack fills its box. Its bar is glass: items run into capsules (leading from the left, trailing from the right, 12 apart), a title centres when it clears them and leads otherwise, items that do not fit go under a More menu. A push slides the new page in over a dimmed, parallaxed page; the bar's capsules morph to the new page's items. Swipe from anywhere on a pushed page (not the bar's buttons) to go back; let go past half or with a flick to finish. A large title scrolls with the content and hands over to the inline title once it has gone under the bar. Pages beneath the top are `inert`; focus moves to the new page when it was inside the stack. Under reduced motion pages, titles and capsules change at once. Bar layout follows the provider's idiom (phone, pad). Inside a Sheet the bar takes the sheet's metrics.
+
+## List and Form
+
+```tsx
+<List
+  variant?: "automatic" | "insetGrouped" | "grouped" | "inset" | "plain" | "sidebar"   // automatic: insetGrouped
+  editing?: boolean                            // minus or selection circles leading, reorder handles trailing
+  selection?: ReadonlySet<string>              // rows' keys; while editing each row has a circle
+  onSelectionChange?: (next: Set<string>) => void
+  headerWeight?: 400 | 600                     // 400: headers lose their semibold, as a font set on the whole list does
+  aria-label? className? style?
+>
+  <Section header?: ReactNode footer?: ReactNode onDelete?: (index) => void onMove?: (from, to) => void>
+    {rows}                                     // each child is a row; give rows keys
+  </Section>
+</List>
+<Form>...</Form>                               // a List with variant="insetGrouped" and form row metrics
+
+<Text subtitle?>{title}</Text>
+<Label icon={<Star />}>{title}</Label>         // icon 20 px in the accent colour
+<LabeledContent label value? />                // or children as the value
+<SwipeActions trailing?: SwipeAction[] leading?: SwipeAction[]>{row}</SwipeActions>
+type SwipeAction = { label: string; destructive?: boolean; tint?: string; icon?: ReactNode; onClick?: () => void }
+```
+
+What a row is depends on its element: a `NavigationLink` pushes on release and stays highlighted under the new page; a `Button` with no `variant` is the row's press in the accent colour (red with `destructive`); a `Link` opens on release; a `Switch`, `Slider`, `Stepper`, `Gauge`, `SegmentedControl` or a Button with a variant is drawn in the row and keeps its own touches. The press shows after 190 ms held still, a move of 5.5 px along the scroll axis ends it with no action, and a release off the row does nothing. `onDelete` adds swipe to delete and the minus circles; remove the row from your data and it fades while the rest close up. A full swipe acts on the outermost action. Inside a NavigationPage the list scrolls with the page and sets its background; alone it scrolls itself. Rows are `role="listitem"` in a `role="list"` per section; row presses are buttons (links are anchors) for the keyboard. Under reduced motion rows, edit controls and swipes settle at once.
+
 ## Stepper, ProgressView, Gauge, Link
 
 These are flat, as on iOS: no glass, so they look the same in every browser and render mode.
@@ -505,6 +582,27 @@ A row of a List or Form inside a NavigationStack: the label, the selected option
 | `.contextMenu { } preview: { }` | `<ContextMenu menu={...} preview={...}>` |
 | `Picker(selection:).pickerStyle(.menu)` | `<MenuPicker options value onValueChange>` |
 | `Picker(selection:).pickerStyle(.navigationLink)` in a Form | `<NavigationPicker label options value onValueChange>` |
+| `NavigationStack(path:) { }.navigationDestination(for:)` | `<NavigationStack path onPathChange destination>` |
+| `.navigationTitle` / `.navigationSubtitle` | `<NavigationPage title subtitle>` |
+| `.navigationBarTitleDisplayMode(.inline)` | `titleDisplayMode="inline"` |
+| `.scrollEdgeEffectStyle(.soft, for: .top)` / `.scrollEdgeEffectHidden()` | `scrollEdgeEffect="soft"` / `"hidden"` |
+| `.toolbar { ToolbarItem(placement: .topBarTrailing) { Button } }` | `toolbar={<ToolbarItem placement="trailing" label icon onClick />}` |
+| `ToolbarItemGroup` / `ToolbarSpacer(.fixed)` | `<ToolbarItemGroup>` / `<ToolbarSpacer variant="fixed">` |
+| `Button(role: .close)` / `Button(role: .confirm)` in a toolbar | `<ToolbarItem role="close">` / `role="confirm"` |
+| `.sharedBackgroundVisibility(.hidden)` | `sharedBackground={false}` |
+| `.navigationBarBackButtonHidden()` | `hideBackButton` |
+| `.searchable(text:)` (its place in the bar) | `searchable` |
+| `NavigationLink(value:)` | `<NavigationLink value>` |
+| `@Environment(\.dismiss)` / path access | `useNavigation()` |
+| `List { Section(header:footer:) { } }.listStyle(.plain)` | `<List variant="plain"><Section header footer>` |
+| `Form { }` | `<Form>` |
+| `ForEach.onDelete` / `.onMove` | `<Section onDelete onMove>` |
+| `\.editMode` / `List(selection:)` | `editing` / `selection onSelectionChange` |
+| `.swipeActions(edge: .leading) { }` | `<SwipeActions leading={[...]}>` |
+| `Label("Wi-Fi", systemImage:)` / `LabeledContent("Name", value:)` | `<Label icon>` / `<LabeledContent label value>` |
+| `Toggle("Wi-Fi", isOn:)` | `<Switch>Wi-Fi</Switch>` |
+| `Slider(...) minimumValueLabel: maximumValueLabel:` | `<Slider minLabel maxLabel>` |
+| `Button("Delete", role: .destructive)` in a List | `<Button destructive>` (no variant: the row's press) |
 | `TabView(selection:)` | `<TabView value onValueChange>` |
 | `Tab("Home", systemImage: "house", value: 0)` | `<Tab value={0} label="Home" icon={<House />}>` |
 | `Tab(role: .search)` | `<Tab role="search">` |
