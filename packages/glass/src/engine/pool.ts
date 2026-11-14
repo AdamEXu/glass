@@ -97,36 +97,52 @@ function createWorker(): Worker | null {
   return new Worker(blobUrl);
 }
 
+function startSlot(): Slot | null {
+  let worker: Worker | null;
+  try {
+    worker = createWorker();
+  } catch {
+    return null;
+  }
+  if (!worker) return null;
+  const slot: Slot = { worker, materials: new Set(), busy: null };
+  worker.onmessage = (event: MessageEvent<JobReply>) => {
+    if (!event.data.id) return;
+    const done = slot.busy!;
+    slot.busy = null;
+    if (event.data.error === undefined) done.resolve(event.data.output);
+    else done.reject(new Error(event.data.error));
+    if (pool) pump(pool);
+  };
+  worker.onerror = () => {
+    const done = slot.busy;
+    slot.busy = null;
+    pool = null;
+    for (const job of [...(done ? [done] : []), ...queue.splice(0)]) runHere(job.kind, job.input as never, job.material).then(job.resolve, job.reject);
+  };
+  return slot;
+}
+
 function workerPool(): Slot[] | null {
   if (pool !== undefined) return pool;
   if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined") return (pool = null);
   const size = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 2));
-  try {
-    const slots: Slot[] = [];
-    for (let i = 0; i < size; i += 1) {
-      const worker = createWorker();
-      if (!worker) return (pool = null);
-      const slot: Slot = { worker, materials: new Set(), busy: null };
-      worker.onmessage = (event: MessageEvent<JobReply>) => {
-        if (!event.data.id) return;
-        const done = slot.busy!;
-        slot.busy = null;
-        if (event.data.error === undefined) done.resolve(event.data.output);
-        else done.reject(new Error(event.data.error));
-        if (pool) pump(pool);
-      };
-      worker.onerror = () => {
-        const done = slot.busy;
-        slot.busy = null;
-        pool = null;
-        for (const job of [...(done ? [done] : []), ...queue.splice(0)]) runHere(job.kind, job.input as never, job.material).then(job.resolve, job.reject);
-      };
-      slots.push(slot);
-    }
-    pool = slots;
-  } catch {
-    pool = null;
-  }
+  const first = startSlot();
+  if (!first) return (pool = null);
+  const slots = [first];
+  pool = slots;
+  // A worker a Content Security Policy blocks fails before a timer fires: the others start after it, so the console
+  // shows one violation instead of one per worker.
+  if (size > 1)
+    setTimeout(() => {
+      if (pool !== slots) return;
+      while (slots.length < size) {
+        const slot = startSlot();
+        if (!slot) break;
+        slots.push(slot);
+      }
+      pump(slots);
+    });
   return pool;
 }
 

@@ -9,5 +9,8 @@
     "check-no-debug": "node scripts/check-no-debug.mjs",
     "check": "pnpm build && pnpm typecheck && pnpm test && pnpm check-no-debug"
   },
-  "packageManager": "pnpm@12.16.1"
+  "packageManager": "pnpm@12.16.1",
+  "devDependencies": {
+    "playwright": "1.64.1"
+  }
 }
