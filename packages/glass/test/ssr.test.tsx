@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Glass, GlassContainer, GlassGroup, GlassProvider, GlassSurface, isGlassSupported } from "../src";
+import { Glass, GlassContainer, GlassGroup, GlassProvider, GlassSurface, isGlassSupported, SecureField, TextEditor, TextField } from "../src";
 
 describe("server rendering", () => {
   it("says glass is unsupported on the server", () => {
@@ -28,5 +28,19 @@ describe("server rendering", () => {
     expect(html).toContain('class="glass-effect auto"');
     expect(html).not.toContain("data-fallback");
     expect(html).not.toContain("<svg");
+  });
+
+  it("renders text fields without a window", () => {
+    const html = renderToString(
+      <GlassProvider scheme="light">
+        <TextField placeholder="Name" label="Label" name="n" />
+        <TextField axis="vertical" lineLimit={[2, 4]} defaultValue="a" />
+        <SecureField placeholder="Password" />
+        <TextEditor minHeight={120} />
+      </GlassProvider>,
+    );
+    expect(html).toContain('placeholder="Name"');
+    expect(html).toContain('type="password"');
+    expect(html.match(/<textarea/g)?.length).toBe(2);
   });
 });

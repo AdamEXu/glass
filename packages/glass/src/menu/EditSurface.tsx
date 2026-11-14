@@ -4,6 +4,7 @@ import { type CSSProperties, type ReactNode, useEffect, useId, useLayoutEffect, 
 import { createLeaner, leanOf, leanTransform } from "../engine/lean";
 import { springProgress } from "../engine/spring";
 import { rehearse, touched, WARM } from "../engine/warmup";
+import { fallbackStyle } from "../internal/fallback";
 import { useReducedMotion } from "../internal/media";
 import { GlassEffect } from "../internal/primitive";
 import { useGlassRender, useGlassSettings } from "../internal/settings";
@@ -23,7 +24,7 @@ export const EDIT_SPRING = { response: 0.26, damping: 0.86, from: 0.2, caretAfte
 const SIZE = { height: 44, radius: 22 };
 
 export function EditSurface({ open, gone = false, width, origin, after = 0, className, style, onClosed, children }: { open: boolean; /** Closed by turning into something else: no animation. */ gone?: boolean; width: number; /** What it grows from, in its own box. */ origin: { x: number; y: number }; after?: number; className?: string; style?: CSSProperties; onClosed?: () => void; children: ReactNode }) {
-  const { scheme } = useGlassSettings();
+  const { scheme, tintAmount } = useGlassSettings();
   const render = useGlassRender();
   const still = useReducedMotion();
   const scaler = useRef<HTMLDivElement>(null);
@@ -183,6 +184,7 @@ export function EditSurface({ open, gone = false, width, origin, after = 0, clas
         <GlassEffect standalone shape={{ type: "capsule" }} width={width} height={SIZE.height} margin={40} lensGrid={1} material={menuMaterial(scheme)} style={{ boxShadow: "none" }} />
         <div ref={lit} aria-hidden="true" style={{ position: "absolute", inset: 0, borderRadius: SIZE.radius, background: "rgba(255, 255, 255, 0.066)", opacity: 0, pointerEvents: "none" }} />
         <div ref={ink} className="glass-menu-edit__ink" style={{ opacity: 0 }}>
+          {render === "none" ? <span aria-hidden="true" className="glass-menu-solid" style={{ ...fallbackStyle("opaque", "regular", scheme, tintAmount, undefined, 0), borderRadius: SIZE.radius }} /> : null}
           {children}
         </div>
       </div>
