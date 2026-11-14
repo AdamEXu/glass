@@ -12,3 +12,6 @@ export { SegmentedControl, type SegmentedControlProps, type SegmentedControlSize
 export { Alert, type AlertProps, ConfirmationDialog, type ConfirmationDialogProps, Popover, type PopoverProps, type PresentationAction } from "./presentation/Presentation";
 export { FullScreenCover, type FullScreenCoverProps, Sheet, type SheetDetent, type SheetProps, type SheetSizing } from "./sheet/Sheet";
 export { ContextMenu, type ContextMenuProps, Menu, MenuCheckboxItem, type MenuCheckboxItemProps, MenuGroup, type MenuGroupProps, MenuItem, type MenuItemProps, type MenuOrder, MenuPicker, type MenuPickerOption, type MenuPickerProps, type MenuProps, MenuRadioGroup, type MenuRadioGroupProps, MenuRadioItem, type MenuRadioItemProps, MenuSection, type MenuSectionProps, MenuSeparator, Submenu, type SubmenuProps } from "./menu/Menu";
+export { WheelPicker, type WheelPickerOption, type WheelPickerProps } from "./pickers/Wheel";
+export { DatePicker, type DatePickerComponents, type DatePickerProps, type DatePickerVariant } from "./pickers/DatePicker";
+export { ColorPicker, type ColorPickerProps } from "./pickers/ColorPicker";
