@@ -1,0 +1,128 @@
+/* Layout only — every pixel of the material comes from the SVG filter that
+   GlassEffect builds from a measured material (ui/material). */
+
+.glass-effect {
+  position: relative;
+  isolation: isolate;
+}
+
+.glass-effect__defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.glass-effect__layer {
+  position: absolute;
+  pointer-events: none;
+  /* Glass fading (materializing): the filter layers take the opacity, never a group around them (which
+     would be a backdrop root and cut the glass off from the page). */
+  opacity: var(--glass-alpha, 1);
+}
+
+/* Pressed interactive glass draws its pressed maps (GlassEffect animatePress), once they are built. */
+.glass-effect__layer--pressed,
+.glass-effect[data-lens="pressed"]:has(> .glass-effect__layer--pressed) > .glass-effect__layer:not(.glass-effect__layer--pressed) {
+  display: none;
+}
+
+.glass-effect[data-lens="pressed"] > .glass-effect__layer--pressed {
+  display: block;
+}
+
+/* A GlassGroup draws its glass while the page scrolls (and not what's pressed); the rest of the time, each glass does. */
+.glass-group[data-scrolling] .glass-effect[data-batched]:not([data-lifted]) > .glass-effect__layer {
+  display: none !important;
+}
+
+.glass-group:not([data-scrolling]) > .glass-group__stacks {
+  visibility: hidden;
+}
+
+/* Baked (engine/bake.ts), at rest: its layers draw nothing; live, the bake isn't there. They stay layers of their own, so what
+   paints over them stays on the layers it was on, at the same pixel snap. */
+.glass-effect[data-baked]:not([data-live]) > .glass-effect__layer:not(.glass-effect__layer--pressed) {
+  backdrop-filter: none !important;
+  will-change: transform;
+}
+
+.glass-bake {
+  display: contents;
+}
+
+[data-live] > .glass-bake,
+.glass-effect:not([data-baked]) > .glass-bake {
+  display: none;
+}
+
+/* A bake's copy of the page: painted once, with the tiles it's in (a layer of its own in there would be drawn every frame). */
+.glass-bake,
+.glass-bake * {
+  pointer-events: none;
+  transition: none !important;
+  animation: none !important;
+  will-change: auto !important;
+  backdrop-filter: none !important;
+}
+
+.glass-bake > .glass-bake__anchor {
+  will-change: transform !important;
+}
+
+.glass-effect__content {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-family: var(--glass-font, Inter, system-ui, sans-serif);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* Interactive glass pressed: an exposure all over, and white over the glass, its alpha a spot around the finger (container/motion.ts
+   pressGlow), faded in by its press. */
+.glass-effect__highlight {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.glass-effect__glow,
+.glass-effect__exposure {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: var(--glass-press, 0);
+}
+
+/* The light's backdrop layers (GlowLayer) only while it is up. */
+.glass-effect:not([data-glowing]) > .glass-effect__highlight > .glass-effect__exposure,
+.glass-effect:not([data-glowing]) > .glass-effect__content > .glass-effect__highlight > .glass-effect__exposure,
+.glass-effect:not([data-glowing]) > .glass-effect__highlight > .srgb-blend,
+.glass-effect:not([data-glowing]) > .glass-effect__content > .glass-effect__highlight > .srgb-blend {
+  display: none;
+}
+
+.glass-effect__highlight--over {
+  z-index: 1;
+}
+/* SrgbBlend (SrgbFilter.tsx): the layers that turn what is under a box into sRGB levels and back. */
+.srgb-blend {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+/* Baked (engine/bake.ts), at rest: the bake draws the layers and what's between them. */
+[data-baked]:not([data-live]) > .srgb-blend {
+  backdrop-filter: none !important;
+  will-change: transform;
+}
+
+[data-baked]:not([data-live]) > [data-bake-content] {
+  opacity: 0;
+}
