@@ -4,7 +4,7 @@ const dev = typeof process !== "undefined" && process.env.NODE_ENV !== "producti
 const warned = new WeakSet<Element>();
 
 // Rehearsals draw controls through one device pixel to compile their pipelines ahead of use: unseen on purpose.
-const REHEARSAL = '[data-phase="rehearsing"], .tab-bar__rehearsal, .glass-segmented__rehearsal, .glass-switch__rehearsal, .glass-slider__rehearsal';
+const REHEARSAL = '[data-phase="rehearsing"], .glass-menu-layer[data-phase="closed"], .tab-bar__rehearsal, .glass-segmented__rehearsal, .glass-switch__rehearsal, .glass-slider__rehearsal';
 
 function backdropRootReason(style: CSSStyleDeclaration): string | null {
   if (style.opacity !== "" && Number(style.opacity) < 1) return `opacity: ${style.opacity}`;
