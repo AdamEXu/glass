@@ -591,7 +591,8 @@ export function Alert({ title, message, actions, textField, trigger, open, defau
   );
 }
 
-export function useSource(source: Anchor | undefined, trigger: RefObject<HTMLElement | null>, presented: boolean): Frame | null {
+/** `measureAgain`: a change reads the anchor's box again (the page may have moved it since it was first read). */
+export function useSource(source: Anchor | undefined, trigger: RefObject<HTMLElement | null>, presented: boolean, measureAgain?: unknown): Frame | null {
   const [frame, setFrame] = useState<Frame | null>(null);
   useLayoutEffect(() => {
     if (!presented) return;
@@ -600,7 +601,7 @@ export function useSource(source: Anchor | undefined, trigger: RefObject<HTMLEle
     if (!el) return setFrame(null);
     const box = restingRect(el);
     setFrame((last) => (last && last.x === box.x && last.y === box.y && last.width === box.width && last.height === box.height ? last : { x: box.x, y: box.y, width: box.width, height: box.height }));
-  }, [source, trigger, presented]);
+  }, [source, trigger, presented, measureAgain]);
   return frame;
 }
 
@@ -814,7 +815,7 @@ function PopoverBubble({ children, trigger, anchor, placement, isOpen, setOpen, 
   const probe = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
-  const srcFrame = useSource(anchor, triggerRef, true);
+  const srcFrame = useSource(anchor, triggerRef, true, isOpen);
   const room = win ? roomOf(idiom, win.width, win.height) : null;
   const scale = scaleOfDevice(idiom);
   const panel = useRef<HTMLDivElement>(null);
