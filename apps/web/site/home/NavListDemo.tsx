@@ -1,47 +1,62 @@
 "use client";
 
-import { Form, GlassSurface, Label, LabeledContent, List, NavigationLink, NavigationPage, NavigationPicker, NavigationStack, Section, SegmentedControl, Slider, Stepper, Switch, ToolbarItem } from "@adamexu/glass";
+import {
+  Form,
+  Label,
+  LabeledContent,
+  List,
+  NavigationLink,
+  NavigationPage,
+  NavigationStack,
+  Picker,
+  pickerDestination,
+  Section,
+  Slider,
+  Stepper,
+  SystemBackChevron,
+  Text,
+  Toggle,
+} from "@adamexu/glass";
 import { Bell, Moon, Palette, Shield, SlidersHorizontal, Sun, Type } from "lucide-react";
-import { useRef } from "react";
+import { useCallback, useState } from "react";
+import { Device } from "../ui/Device";
 import { SectionHead } from "../ui/SectionHead";
-import { useNear } from "../ui/useNear";
 
 type Route = "appearance" | "notifications" | "privacy" | "text";
 
 const TITLES: Record<Route, string> = { appearance: "Appearance", notifications: "Notifications", privacy: "Privacy", text: "Text Size" };
 
-function detail(route: Route) {
+function Detail({ route }: { route: Route }) {
+  const [size, setSize] = useState(17);
   return (
-    <NavigationPage title={TITLES[route]} titleDisplayMode="inline" toolbar={<ToolbarItem role="confirm" />}>
-      <Form>
-        <Section header="Display" footer="Changes apply to this demo only.">
-          <SegmentedControl
-            key="mode"
-            aria-label="Mode"
-            defaultValue="auto"
-            items={[
-              { value: "light", label: "Light" },
-              { value: "dark", label: "Dark" },
-              { value: "auto", label: "Auto" },
-            ]}
-          />
-          <Switch key="bold" defaultChecked>
-            Bold text
-          </Switch>
-          <Stepper key="size" label="Text size" defaultValue={17} min={12} max={28} />
-        </Section>
-        <Section header="Contrast">
-          <Slider key="contrast" aria-label="Contrast" defaultValue={0.4} minLabel={<Sun size={16} />} maxLabel={<Moon size={16} />} />
-          <LabeledContent key="version" label="Version" value="0.1.0" />
-        </Section>
-      </Form>
-    </NavigationPage>
+    <Form>
+      <Section header="Display" footer="Changes apply to this demo only.">
+        <Picker title="Mode" options={["Light", "Dark", "Auto"]} defaultSelection="Auto" pickerStyle="segmented" />
+        <Toggle defaultOn>
+          <Text>Bold text</Text>
+        </Toggle>
+        <Stepper value={size} onChange={setSize} in={[12, 28]}>
+          <Text>Text size: {size}</Text>
+        </Stepper>
+      </Section>
+      <Section header="Contrast">
+        <Slider aria-label="Contrast" defaultValue={0.4} minimumValueLabel={<Sun size={20} />} maximumValueLabel={<Moon size={20} />} />
+        <LabeledContent title="Page" value={TITLES[route]} />
+      </Section>
+    </Form>
   );
 }
 
 export function NavListDemo() {
-  const frame = useRef<HTMLDivElement>(null);
-  const near = useNear(frame);
+  const destination = useCallback(
+    (value: unknown) =>
+      pickerDestination(value) ?? (
+        <NavigationPage title={TITLES[value as Route]} titleDisplayMode="inline">
+          <Detail route={value as Route} />
+        </NavigationPage>
+      ),
+    [],
+  );
   return (
     <section className="section" aria-labelledby="nav-title">
       <div className="wrap split split--reverse">
@@ -58,59 +73,53 @@ export function NavListDemo() {
             <li>Rows press after 190 ms held still, just like the real thing</li>
           </ul>
         </div>
-        <GlassSurface rigid ref={frame} className="device device--phone device--nav">
-          {near ? (
-            <NavigationStack<Route> destination={detail} aria-label="Settings demo">
+        <Device idiom="phone" className="device--nav">
+          <NavigationStack
+            idiom="phone"
+            backIcon={SystemBackChevron}
+            inlineTitleOffset={-1}
+            destination={destination as never}
+            root={
               <NavigationPage title="Settings">
                 <List>
                   <Section>
                     <NavigationLink value="appearance">
-                      <Label icon={<Palette />}>Appearance</Label>
+                      <Label title="Appearance" icon={<Palette size={20} />} />
                     </NavigationLink>
                     <NavigationLink value="text">
-                      <Label icon={<Type />}>Text Size</Label>
+                      <Label title="Text Size" icon={<Type size={20} />} />
                     </NavigationLink>
                     <NavigationLink value="notifications">
-                      <Label icon={<Bell />}>Notifications</Label>
+                      <Label title="Notifications" icon={<Bell size={20} />} />
                     </NavigationLink>
                   </Section>
                   <Section header="Device">
-                    <NavigationPicker
-                      key="accent"
-                      label="Accent"
-                      options={[
-                        { value: "orange", label: "Orange" },
-                        { value: "blue", label: "Blue" },
-                        { value: "green", label: "Green" },
-                        { value: "graphite", label: "Graphite" },
-                      ]}
-                      defaultValue="orange"
-                    />
-                    <Switch key="motion" defaultChecked>Reduce motion</Switch>
-                    <Switch key="power">Low power</Switch>
-                    <NavigationLink key="privacy" value="privacy">
-                      <Label icon={<Shield />}>Privacy</Label>
+                    <Picker title="Accent" options={["Orange", "Blue", "Green", "Graphite"]} defaultSelection="Orange" pickerStyle="navigationLink" />
+                    <Toggle defaultOn>
+                      <Text>Reduce motion</Text>
+                    </Toggle>
+                    <Toggle>
+                      <Text>Low power</Text>
+                    </Toggle>
+                    <NavigationLink value="privacy">
+                      <Label title="Privacy" icon={<Shield size={20} />} />
                     </NavigationLink>
                   </Section>
                   <Section header="About" footer="Scroll this list: the large title hands over to the bar.">
-                    <LabeledContent key="model" label="Model" value="Demo" />
-                    <LabeledContent key="glass" label="Glass" value="0.1.0" />
-                    <NavigationLink key="advanced" value="appearance">
-                      <Label icon={<SlidersHorizontal />}>Advanced</Label>
+                    <LabeledContent title="Model" value="Demo" />
+                    <LabeledContent title="Glass" value="0.1.0" />
+                    <NavigationLink value="appearance">
+                      <Label title="Advanced" icon={<SlidersHorizontal size={20} />} />
                     </NavigationLink>
                     {Array.from({ length: 6 }, (_, i) => (
-                      <LabeledContent key={`setting-${i}`} label={`Setting ${i + 1}`} value={i % 2 ? "On" : "Off"} />
+                      <LabeledContent key={i} title={`Setting ${i + 1}`} value={i % 2 ? "On" : "Off"} />
                     ))}
                   </Section>
                 </List>
               </NavigationPage>
-            </NavigationStack>
-          ) : (
-            <div className="phone-page">
-              <h3 className="phone-page__title">Settings</h3>
-            </div>
-          )}
-        </GlassSurface>
+            }
+          />
+        </Device>
       </div>
     </section>
   );

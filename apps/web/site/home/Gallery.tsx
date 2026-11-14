@@ -1,14 +1,37 @@
 "use client";
 
-import { Button, ColorPicker, DatePicker, Gauge, GlassSurface, Link, ProgressView, SecureField, SegmentedControl, Slider, Stepper, Switch, TextField, WheelPicker } from "@adamexu/glass";
+import {
+  Button,
+  ColorPicker,
+  DatePicker,
+  Form,
+  Gauge,
+  Label,
+  Link,
+  Picker,
+  ProgressView,
+  SecureField,
+  Section,
+  SegmentedPicker,
+  Slider,
+  Stepper,
+  Text,
+  TextField,
+  Toggle,
+} from "@adamexu/glass";
 import { Bell, Heart, LayoutGrid, List as ListIcon, Plus, Share, Sun, SunDim, Wifi } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { GITHUB_URL } from "../config";
 import { SectionHead } from "../ui/SectionHead";
 
 function Card({ title, note, className, children }: { title: string; note?: string; className?: string; children: ReactNode }) {
   return (
     <div className={`card ${className ?? ""}`}>
-      <div className="card__body">{children}</div>
+      <div className="card__body">
+        <div data-snap className="card__content">
+          {children}
+        </div>
+      </div>
       <div className="card__foot">
         <span>{title}</span>
         {note ? <span className="mono">{note}</span> : null}
@@ -17,13 +40,37 @@ function Card({ title, note, className, children }: { title: string; note?: stri
   );
 }
 
-const DEMO_DATE = new Date(2026, 10, 14, 10, 30);
+const SIZES = ["Extra small", "Small", "Medium", "Large", "Extra large"];
 
-const SIZES = ["Extra small", "Small", "Medium", "Large", "Extra large"].map((label) => ({ value: label.toLowerCase().replace(" ", "-"), label }));
+function Pickers() {
+  const [date, setDate] = useState(() => new Date(2026, 10, 14, 10, 30));
+  const [color, setColor] = useState("#ff5a1f");
+  return (
+    <div className="pickers">
+      <Form aria-label="Pickers">
+        <Section>
+          <DatePicker selection={date} onChange={setDate} locale="en-US">
+            <Text>Starts</Text>
+          </DatePicker>
+          <DatePicker selection={date} onChange={setDate} displayedComponents="date" locale="en-US">
+            <Text>Day</Text>
+          </DatePicker>
+          <ColorPicker selection={color} onChange={setColor}>
+            <Text>Colour</Text>
+          </ColorPicker>
+          <Picker title="Size" options={SIZES} defaultSelection="Medium" pickerStyle="menu" />
+        </Section>
+        <Section>
+          <Picker title="Size" options={SIZES} defaultSelection="Medium" pickerStyle="wheel" />
+        </Section>
+      </Form>
+    </div>
+  );
+}
 
 export function Gallery() {
-  const [steps, setSteps] = useState(3);
-  const [volume, setVolume] = useState(0.62);
+  const [guests, setGuests] = useState(3);
+  const [brightness, setBrightness] = useState(0.62);
   const [view, setView] = useState("grid");
   return (
     <section className="section" aria-labelledby="gallery-title" id="controls">
@@ -34,106 +81,112 @@ export function Gallery() {
             support, and each was fitted frame by frame.
           </p>
         </SectionHead>
-        <GlassSurface rigid className="gallery">
-          <Card title="Button" note="6 variants, 5 sizes" className="card--wide card--buttons">
+        <div className="gallery">
+          <Card title="Button" note="6 styles, 5 sizes" className="card--wide card--buttons">
             <div className="row">
-              <Button variant="glassProminent" tint="#ff5a1f">
+              <Button buttonStyle="glassProminent" tint="#ff5a1f">
                 Continue
               </Button>
-              <Button variant="glass">Cancel</Button>
-              <Button variant="glass" shape="circle" icon={<Heart size={18} strokeWidth={2.25} />} aria-label="Like" />
-              <Button variant="glass" shape="circle" icon={<Share size={18} strokeWidth={2.25} />} aria-label="Share" />
+              <Button buttonStyle="glass">Cancel</Button>
+              <Button buttonStyle="glass" borderShape="circle" icon={Heart} aria-label="Like" />
+              <Button buttonStyle="glass" borderShape="circle" icon={Share} aria-label="Share" />
             </div>
             <div className="row">
-              <Button variant="borderedProminent">Bordered</Button>
-              <Button variant="bordered">Secondary</Button>
-              <Button variant="borderless" icon={<Plus size={18} strokeWidth={2.25} />}>
+              <Button buttonStyle="borderedProminent">Bordered</Button>
+              <Button buttonStyle="bordered">Secondary</Button>
+              <Button buttonStyle="borderless" icon={Plus}>
                 Add
               </Button>
-              <Button variant="bordered" destructive>
+              <Button buttonStyle="bordered" role="destructive">
                 Delete
               </Button>
             </div>
           </Card>
-          <Card title="Switch" note="checked, onCheckedChange">
+          <Card title="Toggle" note="isOn, onChange">
             <div className="stack">
-              <Switch defaultChecked>
-                <span className="inline-label">
-                  <Wifi size={18} strokeWidth={2} /> Wi-Fi
-                </span>
-              </Switch>
-              <Switch>
-                <span className="inline-label">
-                  <Bell size={18} strokeWidth={2} /> Notifications
-                </span>
-              </Switch>
-              <Switch defaultChecked tint="#ff5a1f">
-                <span className="inline-label">
-                  <Sun size={18} strokeWidth={2} /> Tinted
-                </span>
-              </Switch>
+              <Toggle defaultOn>
+                <Label title="Wi-Fi" icon={<Wifi size={20} />} />
+              </Toggle>
+              <Toggle>
+                <Label title="Notifications" icon={<Bell size={20} />} />
+              </Toggle>
+              <Toggle defaultOn tint="#ff5a1f">
+                <Label title="Tinted" icon={<Sun size={20} />} />
+              </Toggle>
             </div>
           </Card>
-          <Card title="Slider" note="ticks, min and max labels">
+          <Card title="Slider" note="ticks, value labels">
             <div className="stack">
-              <Slider aria-label="Brightness" value={volume} onValueChange={setVolume} minLabel={<SunDim size={18} />} maxLabel={<Sun size={18} />} />
-              <Slider aria-label="Size" defaultValue={0.5} ticks={[0, 0.25, 0.5, 0.75, 1]} tint="#ff5a1f" />
+              <Slider
+                aria-label="Brightness"
+                value={brightness}
+                onChange={setBrightness}
+                minimumValueLabel={<SunDim size={20} />}
+                maximumValueLabel={<Sun size={20} />}
+              />
+              <Slider aria-label="Size" defaultValue={2} in={[0, 4]} step={1} tint="#ff5a1f" />
             </div>
           </Card>
-          <Card title="Segmented control" note="text or icons">
+          <Card title="Segmented picker" note="text or icons">
             <div className="stack">
-              <SegmentedControl
+              <SegmentedPicker
                 aria-label="Range"
-                defaultValue="week"
-                items={[
+                defaultSelection="week"
+                segments={[
                   { value: "day", label: "Day" },
                   { value: "week", label: "Week" },
                   { value: "month", label: "Month" },
                   { value: "year", label: "Year" },
                 ]}
               />
-              <SegmentedControl
+              <SegmentedPicker
                 aria-label="View"
-                hug
-                value={view}
-                onValueChange={setView}
-                items={[
-                  { value: "grid", icon: <LayoutGrid size={17} strokeWidth={2.25} />, "aria-label": "Grid" },
-                  { value: "list", icon: <ListIcon size={17} strokeWidth={2.25} />, "aria-label": "List" },
+                fixed
+                selection={view}
+                onChange={setView}
+                segments={[
+                  { value: "grid", icon: <LayoutGrid size={17} strokeWidth={2} />, "aria-label": "Grid" },
+                  { value: "list", icon: <ListIcon size={17} strokeWidth={2} />, "aria-label": "List" },
                 ]}
               />
             </div>
           </Card>
           <Card title="Stepper, progress, gauge" note="flat, as on iOS">
             <div className="stack">
-              <Stepper label={`Guests: ${steps}`} value={steps} onValueChange={setSteps} min={1} max={12} />
-              <ProgressView value={steps / 12} label="Seats taken" currentValueLabel={`${steps} of 12`} />
+              <Stepper value={guests} onChange={setGuests} in={[1, 12]}>
+                <Text>Guests: {guests}</Text>
+              </Stepper>
+              <ProgressView value={guests / 12} currentValueLabel={`${guests} of 12`}>
+                Seats taken
+              </ProgressView>
               <div className="row row--gauges">
-                <Gauge value={steps / 12} variant="accessoryCircularCapacity" label={`${steps}`} aria-label="Guests gauge" />
-                <Gauge value={volume} variant="accessoryCircular" tint={["#2b55ff", "#18b56b", "#ffcf33", "#ff5a1f"]} label="Lux" currentValueLabel={Math.round(volume * 100)} />
+                <Gauge value={guests / 12} gaugeStyle="accessoryCircularCapacity" aria-label="Guests">
+                  {guests}
+                </Gauge>
+                <Gauge
+                  value={brightness}
+                  gaugeStyle="accessoryCircular"
+                  tint={["#2b55ff", "#18b56b", "#ffcf33", "#ff5a1f"]}
+                  currentValueLabel={Math.round(brightness * 100)}
+                >
+                  Lux
+                </Gauge>
                 <ProgressView aria-label="Loading" />
-                <Link href="#controls">A link</Link>
+                <Link destination={GITHUB_URL}>A link</Link>
               </div>
             </div>
           </Card>
           <Card title="Text fields" note="real inputs, glass edit menu">
             <div className="stack">
-              <TextField variant="roundedBorder" placeholder="Name" autoComplete="off" />
-              <SecureField variant="roundedBorder" placeholder="Password" autoComplete="off" />
-              <TextField variant="roundedBorder" axis="vertical" lineLimit={[2, 4]} placeholder="A note that grows" />
+              <TextField title="Name" textFieldStyle="roundedBorder" autoComplete="off" />
+              <SecureField title="Password" textFieldStyle="roundedBorder" autoComplete="off" />
+              <TextField title="A note that grows" textFieldStyle="roundedBorder" axis="vertical" lineLimit={[2, 4]} />
             </div>
           </Card>
-          <Card title="Pickers" note="date, colour, wheel" className="card--wide">
-            <div className="pickers">
-              <div className="stack">
-                <DatePicker label="Starts" defaultValue={DEMO_DATE} locale="en-US" />
-                <DatePicker label="Day" components="date" variant="compact" defaultValue={DEMO_DATE} locale="en-US" />
-                <ColorPicker label="Colour" defaultValue="#ff5a1f" />
-              </div>
-              <WheelPicker aria-label="Size" width={220} defaultValue="medium" options={SIZES} />
-            </div>
+          <Card title="Pickers" note="date, colour, menu, wheel" className="card--wide card--pickers">
+            <Pickers />
           </Card>
-        </GlassSurface>
+        </div>
       </div>
     </section>
   );

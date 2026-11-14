@@ -1,149 +1,97 @@
 "use client";
 
-import { Button, Glass, GlassContainer, GlassSurface } from "@adamexu/glass";
-import { Bookmark, Heart, MessageCircle, Plus, Share, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Button, GlassEffect, GlassEffectContainer } from "@adamexu/glass";
+import { Bookmark, Heart, MessageCircle, Plus, Share } from "lucide-react";
+import { type ComponentProps, useState } from "react";
 import { SectionHead } from "../ui/SectionHead";
-import { useNear } from "../ui/useNear";
+
+const ICON = { size: 26, strokeWidth: 2 } as const;
 
 const ACTIONS = [
-  { id: "heart", Icon: Heart, label: "Like" },
-  { id: "comment", Icon: MessageCircle, label: "Comment" },
-  { id: "save", Icon: Bookmark, label: "Save" },
-  { id: "share", Icon: Share, label: "Share" },
+  { id: "heart", label: "Like", icon: <Heart {...ICON} /> },
+  { id: "comment", label: "Comment", icon: <MessageCircle {...ICON} /> },
+  { id: "save", label: "Save", icon: <Bookmark {...ICON} /> },
+  { id: "share", label: "Share", icon: <Share {...ICON} /> },
 ];
 
 const SIZE = 72;
-const GAP = 16;
+
+function GlassButton({ label, onClick, ...glass }: { label: string; onClick: () => void } & ComponentProps<typeof GlassEffect>) {
+  return (
+    <button type="button" aria-label={label} title={label} className="morph__button" onClick={onClick}>
+      <GlassEffect {...glass} />
+    </button>
+  );
+}
 
 export function Containers() {
-  const stage = useRef<HTMLDivElement>(null);
-  const near = useNear(stage, "200px 0px");
-  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [merged, setMerged] = useState(true);
-  const [active, setActive] = useState(false);
-
-  useEffect(() => {
-    if (!near) {
-      setOpen(false);
-      setActive(false);
-    }
-  }, [near]);
-
-  useEffect(() => {
-    if (open || !active) return;
-    const timer = window.setTimeout(() => setActive(false), 1200);
-    return () => clearTimeout(timer);
-  }, [open, active]);
-
-  const toggle = () => {
-    if (open) return setOpen(false);
-    setActive(true);
-    requestAnimationFrame(() => requestAnimationFrame(() => setOpen(true)));
-  };
-  const gap = merged ? 4 : GAP + 24;
-  const width = (ACTIONS.length + 1) * SIZE + ACTIONS.length * gap;
-  const rest = (width - SIZE) / 2;
+  const [picked, setPicked] = useState<string | null>(null);
 
   return (
     <section className="section" aria-labelledby="containers-title">
       <div className="wrap">
         <SectionHead id="containers-title" index="06" kicker="Containers" title="Glass that merges and morphs.">
           <p>
-            Inside a GlassContainer, nearby glass melts together and changes shape as one piece, the way iOS draws it: a single signed-distance field, one
+            Inside a GlassEffectContainer, nearby glass melts together and changes shape as one piece, the way iOS draws it: a single signed-distance field, one
             filter for the whole group.
           </p>
         </SectionHead>
-        <GlassSurface rigid className="stage stage--containers" ref={stage}>
+        <div className="stage stage--containers">
           <div className="stage__art" aria-hidden="true">
             <span className="stage__stripes" />
             <span className="stage__disc stage__disc--small" />
           </div>
-          <div className="morph" style={{ width, height: SIZE }}>
-            {near && !active ? (
-              <Glass
-                shape="circle"
+          <div data-snap className="morph">
+            <GlassEffectContainer spacing={20} animation="bouncy" className="morph__container" style={{ gap: merged ? 4 : 40 }}>
+              {expanded
+                ? ACTIONS.map((action) => (
+                    <GlassButton
+                      key={action.id}
+                      id={action.id}
+                      label={action.label}
+                      onClick={() => setPicked(action.id)}
+                      shape={{ type: "circle" }}
+                      glass={{ interactive: true, tint: picked === action.id ? "#ff5a1f" : undefined }}
+                      width={SIZE}
+                      height={SIZE}
+                    >
+                      <span className="morph__icon" style={{ color: picked === action.id ? "#fff" : undefined }}>
+                        {action.icon}
+                      </span>
+                    </GlassButton>
+                  ))
+                : null}
+              <GlassButton
+                key="toggle"
+                id="toggle"
+                label={expanded ? "Collapse" : "Expand"}
+                onClick={() => setExpanded(!expanded)}
+                shape={{ type: "circle" }}
+                glass={{ interactive: true }}
                 width={SIZE}
                 height={SIZE}
-                interactive
-                role="button"
-                tabIndex={0}
-                aria-label="Expand"
-                aria-expanded={false}
-                className="morph__item morph__toggle"
-                style={{ position: "absolute", top: 0, left: rest }}
-                onClick={toggle}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    toggle();
-                  }
-                }}
               >
-                <Plus size={28} strokeWidth={2} />
-              </Glass>
-            ) : null}
-            {near && active ? (
-              <GlassContainer spacing={20} animation="bouncy" style={{ position: "relative", width, height: SIZE }}>
-                {ACTIONS.map(({ id, Icon, label }, i) => (
-                  <Glass
-                    key={id}
-                    glassId={id}
-                    shape="circle"
-                    width={SIZE}
-                    height={SIZE}
-                    interactive
-                    role="button"
-                    aria-label={label}
-                    tabIndex={open ? 0 : -1}
-                    className="morph__item"
-                    style={{ position: "absolute", top: 0, left: open ? i * (SIZE + gap) : rest, pointerEvents: open ? undefined : "none" }}
-                  >
-                    <span className="morph__icon" data-hidden={open ? undefined : ""}>
-                      <Icon size={26} strokeWidth={2} />
-                    </span>
-                  </Glass>
-                ))}
-                <Glass
-                  glassId="toggle"
-                  shape="circle"
-                  width={SIZE}
-                  height={SIZE}
-                  interactive
-                  role="button"
-                  tabIndex={0}
-                  aria-label={open ? "Collapse" : "Expand"}
-                  aria-expanded={open}
-                  className="morph__item morph__toggle"
-                  style={{ position: "absolute", top: 0, left: open ? ACTIONS.length * (SIZE + gap) : rest }}
-                  onClick={toggle}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      toggle();
-                    }
-                  }}
-                >
-                  {open ? <X size={28} strokeWidth={2} /> : <Plus size={28} strokeWidth={2} />}
-                </Glass>
-              </GlassContainer>
-            ) : null}
+                <Plus size={28} strokeWidth={2} className="morph__plus" data-open={expanded || undefined} />
+              </GlassButton>
+            </GlassEffectContainer>
           </div>
-          <div className="stage__controls">
-            <Button variant="glass" onClick={toggle}>
-              {open ? "Collapse" : "Expand"}
+          <div data-snap className="stage__controls">
+            <Button buttonStyle="glass" onClick={() => setExpanded(!expanded)}>
+              {expanded ? "Collapse" : "Expand"}
             </Button>
             <Button
-              variant="glass"
+              buttonStyle="glass"
               onClick={() => {
                 setMerged((m) => !m);
-                if (!open) toggle();
+                setExpanded(true);
               }}
             >
               {merged ? "Spread apart" : "Bring together"}
             </Button>
           </div>
-        </GlassSurface>
+        </div>
       </div>
     </section>
   );

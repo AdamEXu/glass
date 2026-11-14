@@ -1,7 +1,8 @@
 "use client";
 
-import { Glass, GlassSurface, SegmentedControl } from "@adamexu/glass";
-import { useState } from "react";
+import { GlassEffect, SegmentedPicker } from "@adamexu/glass";
+import { useRef, useState } from "react";
+import { useBoxSize } from "../ui/useBoxSize";
 import { SectionHead } from "../ui/SectionHead";
 
 function Backdrop() {
@@ -16,16 +17,18 @@ function Backdrop() {
 
 export function Compare() {
   const [variant, setVariant] = useState<"regular" | "clear">("clear");
+  const sizer = useRef<HTMLDivElement>(null);
+  const size = useBoxSize(sizer);
   return (
     <section className="section" aria-labelledby="compare-title">
       <div className="wrap">
         <SectionHead id="compare-title" index="01" kicker="Refraction, not blur" title={<>A blur smears. Glass&nbsp;bends.</>}>
           <p>
-            A CSS backdrop blur averages what is behind it. The glass displaces it: edges curve at the rim, light gathers along the top, the middle stays legible. Same
-            backdrop, same shape, side by side.
+            A CSS backdrop blur averages what is behind it. The glass displaces it: edges curve at the rim, light gathers along the top, the middle stays
+            legible. Same backdrop, same shape, side by side.
           </p>
         </SectionHead>
-        <GlassSurface rigid className="compare">
+        <div className="compare">
           <figure className="compare__panel">
             <div className="compare__stage">
               <Backdrop />
@@ -39,25 +42,27 @@ export function Compare() {
           <figure className="compare__panel">
             <div className="compare__stage">
               <Backdrop />
-              <Glass className="compare__glass" variant={variant} />
+              <div ref={sizer} data-snap className="compare__glass">
+                {size ? <GlassEffect glass={{ variant }} shape={{ type: "capsule" }} width={size.width} height={size.height} /> : null}
+              </div>
             </div>
             <figcaption>
-              <span className="mono">{variant === "clear" ? '<Glass variant="clear" />' : "<Glass />"}</span>
+              <span className="mono">{variant === "clear" ? '<GlassEffect glass={{ variant: "clear" }} />' : "<GlassEffect />"}</span>
               <span>@adamexu/glass</span>
             </figcaption>
           </figure>
-        </GlassSurface>
-        <p className="compare__fallback">This browser draws the frosted fallback on both sides. Open the page in Chrome, Edge or Arc to see the refraction.</p>
+        </div>
+        <p className="compare__fallback">This browser cannot draw the glass. Open the page in Chrome, Edge or Arc to see the refraction.</p>
         <div className="compare__switch">
-          <SegmentedControl
+          <SegmentedPicker
             aria-label="Glass variant"
-            hug
-            items={[
+            fixed
+            segments={[
               { value: "clear", label: "Clear" },
               { value: "regular", label: "Regular" },
             ]}
-            value={variant}
-            onValueChange={setVariant}
+            selection={variant}
+            onChange={setVariant}
           />
         </div>
       </div>

@@ -1,10 +1,10 @@
 "use client";
 
-import { GlassSurface, SegmentedControl, Tab, TabView } from "@adamexu/glass";
+import { SegmentedPicker, Tab, TabView } from "@adamexu/glass";
 import { House, Library, Pause, Play, Radio, Search, Smartphone, Sparkles, Tablet } from "lucide-react";
-import { type CSSProperties, useRef, useState, useSyncExternalStore } from "react";
+import { type CSSProperties, useState, useSyncExternalStore } from "react";
+import { Device } from "../ui/Device";
 import { SectionHead } from "../ui/SectionHead";
-import { useNear } from "../ui/useNear";
 
 const COVERS = [
   { title: "Low Tide", artist: "Harbor Choir", bg: "#ff5a1f", fg: "#121211", shape: "disc" },
@@ -54,7 +54,7 @@ function NowPlaying() {
         <span>Harbor Choir</span>
       </span>
       <button type="button" className="now-playing__button" aria-label={playing ? "Pause" : "Play"} onClick={() => setPlaying((p) => !p)}>
-        <Icon size={22} strokeWidth={2.25} fill="currentColor" />
+        <Icon size={20} strokeWidth={2} fill="currentColor" />
       </button>
     </div>
   );
@@ -69,12 +69,34 @@ const subscribeWide = (changed: () => void) => {
 
 const icon = (Icon: typeof House) => <Icon size={24} strokeWidth={2} />;
 
+const PAGES = (
+  <>
+    <Tab value="home" title="Home" icon={icon(House)}>
+      <Page title="Home" />
+    </Tab>
+    <Tab value="new" title="New" icon={icon(Sparkles)} badge={3}>
+      <Page title="New" offset={4} />
+    </Tab>
+    <Tab value="radio" title="Radio" icon={icon(Radio)}>
+      <Page title="Radio" offset={7} />
+    </Tab>
+    <Tab value="library" title="Library" icon={icon(Library)}>
+      <Page title="Library" offset={2} />
+    </Tab>
+    <Tab value="search" role="search" title="Search" icon={icon(Search)}>
+      <Page title="Search" offset={9} />
+    </Tab>
+  </>
+);
+
 export function TabBarDemo() {
-  const frame = useRef<HTMLDivElement>(null);
-  const near = useNear(frame);
-  const wide = useSyncExternalStore(subscribeWide, () => matchMedia(WIDE).matches, () => true);
+  const wide = useSyncExternalStore(
+    subscribeWide,
+    () => matchMedia(WIDE).matches,
+    () => true,
+  );
   const [layout, setLayout] = useState<"phone" | "pad">("phone");
-  const [tab, setTab] = useState<string>("home");
+  const [selection, setSelection] = useState("home");
   const pad = wide && layout === "pad";
 
   return (
@@ -83,8 +105,8 @@ export function TabBarDemo() {
         <div className="tabbar__copy">
           <SectionHead id="tabbar-title" index="02" kicker="The headline component" title="The tab bar, all of it.">
             <p>
-              Press and slide across it and a lens follows your finger. Scroll and it shrinks into the selected tab. An accessory rides above it, search splits off
-              into its own circle, and on a tablet it becomes a floating top bar with a sidebar.
+              Press and slide across it and a lens follows your finger. Scroll and it shrinks into the selected tab. An accessory rides above it, search splits
+              off into its own circle, and on a tablet it becomes a floating top bar with a sidebar.
             </p>
           </SectionHead>
           <ul className="ticks">
@@ -93,57 +115,37 @@ export function TabBarDemo() {
             <li>Tablet top bar and sidebar, keyboard and screen reader support</li>
           </ul>
           {wide ? (
-            <SegmentedControl
+            <SegmentedPicker
               aria-label="Layout"
               className="tabbar__toggle"
-              hug
-              items={[
-                { value: "phone", label: "Phone", icon: <Smartphone size={16} strokeWidth={2.25} /> },
-                { value: "pad", label: "Tablet", icon: <Tablet size={16} strokeWidth={2.25} /> },
+              fixed
+              segments={[
+                { value: "phone", label: "Phone", icon: <Smartphone size={17} strokeWidth={2} /> },
+                { value: "pad", label: "Tablet", icon: <Tablet size={17} strokeWidth={2} /> },
               ]}
-              value={layout}
-              onValueChange={setLayout}
+              selection={layout}
+              onChange={setLayout}
             />
           ) : null}
-          <pre className="snippet mono">{`<TabView minimizeBehavior="onScrollDown"
-  accessory={<NowPlaying />}>
-  <Tab value="home" label="Home" icon={<House />}>…</Tab>
+          <pre className="snippet mono">{`<TabView selection={tab} onSelectionChange={setTab}
+  minimizeBehavior="onScrollDown"
+  bottomAccessory={<NowPlaying />}>
+  <Tab value="home" title="Home" icon={<House />}>…</Tab>
   <Tab value="search" role="search" …>…</Tab>
 </TabView>`}</pre>
         </div>
-        <GlassSurface rigid ref={frame} className={`device ${pad ? "device--pad" : "device--phone"}`}>
-          {near ? (
-            <TabView
-              key={pad ? "pad" : "phone"}
-              idiom={pad ? "pad" : "phone"}
-              variant={pad ? "sidebarAdaptable" : "automatic"}
-              minimizeBehavior="onScrollDown"
-              accessory={pad ? undefined : <NowPlaying />}
-              safeAreaInsets={pad ? { top: 20, bottom: 20, left: 0, right: 0 } : { top: 24, bottom: 20, left: 0, right: 0 }}
-              value={tab}
-              onValueChange={setTab}
-              aria-label="Demo tabs"
-            >
-              <Tab value="home" label="Home" icon={icon(House)}>
-                <Page title="Home" />
-              </Tab>
-              <Tab value="new" label="New" icon={icon(Sparkles)} badge={3}>
-                <Page title="New" offset={4} />
-              </Tab>
-              <Tab value="radio" label="Radio" icon={icon(Radio)}>
-                <Page title="Radio" offset={7} />
-              </Tab>
-              <Tab value="library" label="Library" icon={icon(Library)}>
-                <Page title="Library" offset={2} />
-              </Tab>
-              <Tab value="search" role="search" label="Search" icon={icon(Search)}>
-                <Page title="Search" offset={9} />
-              </Tab>
-            </TabView>
-          ) : (
-            <Page title="Home" />
-          )}
-        </GlassSurface>
+        <Device key={pad ? "pad" : "phone"} idiom={pad ? "pad" : "phone"}>
+          <TabView
+            selection={selection}
+            onSelectionChange={setSelection}
+            idiom={pad ? "pad" : "phone"}
+            tabViewStyle={pad ? "sidebarAdaptable" : "automatic"}
+            minimizeBehavior="onScrollDown"
+            bottomAccessory={pad ? undefined : <NowPlaying />}
+          >
+            {PAGES}
+          </TabView>
+        </Device>
       </div>
     </section>
   );

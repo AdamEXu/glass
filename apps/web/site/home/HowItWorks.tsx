@@ -2,17 +2,37 @@ import { SectionHead } from "../ui/SectionHead";
 
 const STAGES = [
   { n: "1", name: "Frost", body: "A blur sized from tables measured per glass size, so a small button and a big panel frost the way iOS frosts them." },
-  { n: "2", name: "Lens and glow", body: "Displacement maps bend the backdrop at the rim. Light gathers from just outside the edge, as it does on the device." },
-  { n: "3", name: "Tone, chroma, tint", body: "A fitted colour finish for light and dark, at any tint amount from clear to tinted, plus your own tint colour." },
+  {
+    n: "2",
+    name: "Lens and glow",
+    body: "Displacement maps bend the backdrop at the rim. Light gathers from just outside the edge, as it does on the device.",
+  },
+  {
+    n: "3",
+    name: "Tone, chroma, tint",
+    body: "A fitted colour finish for light and dark, at any tint amount from clear to tinted, plus your own tint colour.",
+  },
 ];
 
 const FACTS = [
-  { value: "3", unit: "stages", body: "Three stacked backdrop-filter layers per glass, each changing pixels only inside its shape. Splitting the one big filter took a scrolling tablet bar from 30 to 120 fps." },
-  { value: "4", unit: "workers", body: "Lens maps rasterize in a pool of four workers inlined as a blob, with a main-thread fallback when a CSP blocks them." },
+  {
+    value: "3",
+    unit: "stages",
+    body: "Three stacked backdrop-filter layers per glass, a fourth when tinted, each changing pixels only inside its shape. Splitting the one big filter took a scrolling tablet bar from 30 to 120 fps.",
+  },
+  {
+    value: "4",
+    unit: "workers",
+    body: "Glass maps rasterize in a pool of up to four module workers, and the controls' lenses in workers of their own. A worker that cannot load hands its jobs to the main thread.",
+  },
   { value: "Gray", unit: "only", body: "Chrome colour-manages filter images into the display profile. Only grays survive that, so every map is gray." },
   { value: "sRGB", unit: "math", body: "On a P3 display the filter sees P3 values. Every fitted step converts to sRGB first and back at the end." },
-  { value: "0", unit: "passes", body: "Glass that moves with its backdrop is baked into the page's own tiles at rest, so scrolling it costs nothing." },
-  { value: "~110", unit: "per frame", body: "Graphite render passes Chrome fits in a 120 Hz frame. A live glass takes 65 to 95, so this page keeps one live at a time." },
+  {
+    value: "0",
+    unit: "passes",
+    body: "Glass in a list row moves with everything it reads, so at rest it is baked into the scroller's own tiles and scrolling it costs nothing.",
+  },
+  { value: "~110", unit: "per frame", body: "Graphite render passes Chrome fits in a 120 Hz frame. A live glass takes 65 to 95 of them." },
 ];
 
 export function HowItWorks() {

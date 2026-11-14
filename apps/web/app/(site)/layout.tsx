@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Footer } from "@/site/Footer";
 import { Nav } from "@/site/Nav";
+import { PixelSnap } from "@/site/ui/PixelSnap";
 import { SupportBanner } from "@/site/SupportBanner";
 import { SITE_URL } from "@/site/config";
 import { SiteTheme } from "@/site/theme";
@@ -21,13 +22,18 @@ export const metadata: Metadata = {
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
-      <script type={typeof window === "undefined" ? "text/javascript" : "text/plain"} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      <script
+        type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }}
+      />
       <SiteTheme>
         <div className="site">
           <SupportBanner />
           <Nav />
           {children}
           <Footer />
+          <PixelSnap />
         </div>
       </SiteTheme>
     </>

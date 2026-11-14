@@ -10,8 +10,8 @@ export function Support() {
       <div className="wrap">
         <SectionHead id="support-title" index="09" kicker="Browser support" title="Built for Chromium. Made for Electron.">
           <p>
-            The glass is SVG filters running as backdrop filters, which only Chromium draws. Everywhere else you get a frosted fallback with the same layout, the
-            same press and the same motion, so nothing breaks.
+            The glass is SVG filters running as backdrop filters, which only Chromium draws. Other engines lay the components out and run their motion, but draw
+            no glass, so ship it where Chromium is the renderer.
           </p>
         </SectionHead>
         <div className="support">
@@ -27,7 +27,7 @@ export function Support() {
           </div>
           <div className="support__col support__col--muted">
             <h3>
-              <Minus size={20} strokeWidth={2.5} /> Frosted fallback
+              <Minus size={20} strokeWidth={2.5} /> No glass
             </h3>
             <ul>
               {NO.map((name) => (
@@ -39,15 +39,16 @@ export function Support() {
             <AppWindow size={28} strokeWidth={1.75} />
             <h3>A great fit for desktop apps</h3>
             <p>
-              Electron ships Chromium, so every user gets the real glass. Load your renderer from <span className="mono">file://</span> with a strict CSP and pass{" "}
-              <span className="mono">workerUrl</span>, or allow <span className="mono">worker-src blob:</span>. The repo has a working example.
+              Electron ships Chromium, so every user gets the real glass. The maps build in module workers your bundler emits with the renderer, so a strict CSP
+              only has to allow workers from your own origin. The repo has a working example.
             </p>
           </div>
           <div className="support__electron support__electron--quiet">
             <Globe size={28} strokeWidth={1.75} />
-            <h3>Graceful everywhere else</h3>
+            <h3>Check before you ship</h3>
             <p>
-              Detection reads Chromium's UA brands. Reduced transparency draws an opaque material and reduced motion settles controls at once, in every browser.
+              The package has no fallback material of its own. This site reads Chromium's UA brands and shows a note in other browsers. Do the same in your app
+              if it can open outside Chromium.
             </p>
           </div>
         </div>

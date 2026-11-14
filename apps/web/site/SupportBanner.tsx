@@ -6,7 +6,7 @@ export function SupportBanner() {
     <div className="support-banner" role="note">
       <Info size={16} strokeWidth={2} aria-hidden="true" />
       <p>
-        You are seeing the frosted fallback. The glass renders in Chromium browsers (Chrome, Edge, Arc, Brave) and Electron.{" "}
+        This browser cannot draw the glass. It renders in Chromium browsers (Chrome, Edge, Arc, Brave) and Electron.{" "}
         <NextLink href="/#support">Why</NextLink>
       </p>
     </div>
