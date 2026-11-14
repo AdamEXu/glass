@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
+import { rollup } from "rollup";
+import { dts } from "rollup-plugin-dts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const dist = join(root, "dist");
@@ -36,8 +38,17 @@ const inlineWorker: esbuild.Plugin = {
   },
 };
 
+// Every module index.ts re-exports is its own entry, so a consumer's bundler drops whole modules it never imports
+// (with their top-level tables) instead of relying on statement-level tree shaking.
+// The split entries' own files are bare re-exports nothing imports, so they are deleted after the build.
+const reexported = [...readFileSync(join(root, "src/index.ts"), "utf8").matchAll(/export \{[^}]*\} from "\.\/([^"]+)"/g)].map((match) => match[1]);
+const entryPoints = [
+  { in: join(root, "src/index.ts"), out: "index" },
+  ...[...new Set(reexported)].map((path) => ({ in: join(root, "src", path), out: `split/${path.replaceAll("/", "-")}` })),
+];
+
 const library: esbuild.BuildOptions = {
-  entryPoints: [join(root, "src/index.ts")],
+  entryPoints,
   bundle: true,
   splitting: true,
   format: "esm",
@@ -57,7 +68,16 @@ const styles: esbuild.BuildOptions = {
   outfile: join(dist, "styles.css"),
 };
 
-const declarations = () => execFileSync(join(root, "node_modules/.bin/tsc"), ["-p", join(root, "tsconfig.build.json")], { stdio: "inherit" });
+const types = join(root, "dist-types");
+
+async function declarations() {
+  rmSync(types, { recursive: true, force: true });
+  execFileSync(join(root, "node_modules/.bin/tsc"), ["-p", join(root, "tsconfig.build.json"), "--outDir", types], { stdio: "inherit" });
+  const bundle = await rollup({ input: join(types, "index.d.ts"), plugins: [dts()], external: [/^react(\/|$)/, /^react-dom(\/|$)/] });
+  await bundle.write({ file: join(dist, "index.d.ts"), format: "es" });
+  await bundle.close();
+  rmSync(types, { recursive: true, force: true });
+}
 
 if (watch) {
   const contexts = await Promise.all([esbuild.context(library), esbuild.context(styles)]);
@@ -66,6 +86,7 @@ if (watch) {
 } else {
   rmSync(dist, { recursive: true, force: true });
   await Promise.all([esbuild.build(library), esbuild.build(styles)]);
-  declarations();
+  rmSync(join(dist, "split"), { recursive: true });
+  await declarations();
   console.log("built packages/glass/dist");
 }

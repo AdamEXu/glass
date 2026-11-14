@@ -1,5 +1,5 @@
 import type { Material } from "../material";
-import { type JobInput, type JobKind, type JobMessage, type JobOutput, type JobReply, runHere } from "./jobs";
+import type { JobInput, JobKind, JobMessage, JobOutput, JobReply } from "./jobs";
 import type { MaterialMaps } from "./maps";
 import type { MapRequest } from "./rasterize";
 import { workerSource } from "./workerSource";
@@ -25,6 +25,9 @@ let nextJobId = 1;
 const queue: Pending[] = [];
 let pool: Slot[] | null | undefined;
 let workerUrl: string | null = null;
+
+// Loaded only when jobs run on this thread, so an app whose workers start never downloads every lens's tables twice.
+const runHere = <K extends JobKind>(kind: K, input: JobInput<K>, material?: Material): Promise<JobOutput<K>> => import("./jobs").then((jobs) => jobs.runHere(kind, input, material));
 
 export function configureWorker(options: { url?: string | null }) {
   if (options.url === undefined || options.url === workerUrl) return;
