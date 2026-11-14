@@ -5,7 +5,12 @@
     "allowJs": true,
     "incremental": true,
     "plugins": [{ "name": "next" }],
-    "paths": { "@/*": ["./*"] }
+    "paths": {
+      "@/demos/*": ["./research/demos/*"],
+      "@/fixtures/*": ["./research/fixtures/*"],
+      "@/glass/*": ["./research/glass/*"],
+      "@/*": ["./*"]
+    }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts", ".next/dev/types/**/*.ts"],
   "exclude": ["node_modules", "scripts", "registry"]

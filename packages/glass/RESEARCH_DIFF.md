@@ -25,4 +25,13 @@ These are made by `build.ts` when it writes `dist`. They never touch `src`.
 
 - `lucide-react` 1.66.0 (research's version) is a dependency, because research ui imports it for glyphs.
 - `sideEffects: ["**/*.css"]`: modules import their own CSS.
-- One export, `.`, plus `./package.json`. The old `./styles.css` and `./worker.js` exports are gone: components import their own CSS and spawn their own workers, as in research.
+- Exports: `.`, `./*.css` (each component's own stylesheet, e.g. `@adamexu/glass/tabview/tabview.css`, which research's fixtures import directly) and `./package.json`. The old `./styles.css` and `./worker.js` exports are gone: components import their own CSS and spawn their own workers, as in research.
+
+## Research's app in apps/web (dev only)
+
+`apps/web/research/{demos,fixtures,glass}` and `apps/web/app/(research)` are research's `web/demos`, `web/fixtures`, `web/glass` and `web/app`, served by `next dev` at the same paths as research (`/tabbar`, `/app`, `/switch`, ...), so both can be compared URL for URL. What differs from research:
+
+- Imports from `@/ui/...` read from `@adamexu/glass`; `@/ui/tabview/tabview.css` reads `@adamexu/glass/tabview/tabview.css`. `navigation/NavigationStack`'s `NavigationLink` is imported as `NavigationStackLink as NavigationLink`. No other line changes.
+- `page.tsx` files are `page.dev.tsx`, so the static site build leaves them out. Research's `/` (its Home) is at `/research`, because the site owns `/`. `manifest.ts` and `favicon.ico` are not copied.
+- Research's root layout is `app/(research)/layout.dev.tsx`, a nested layout: apps/web owns `<html>`, so the Geist variables are set on `:root` from a `<style>`, and apps/web's `--font-inter` is reset so `segmented.css` and `slider.css` fall back to `Inter` as in research.
+- `apps/web/tsconfig.json` maps `@/demos/*`, `@/fixtures/*` and `@/glass/*` to `research/`. The backdrops research's fixtures use that apps/web lacked are added to `public/backdrops` (the existing ones are identical); the unused `probe/` folder is not.

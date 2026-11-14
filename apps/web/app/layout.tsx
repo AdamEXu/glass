@@ -1,5 +1,4 @@
 import type { Viewport } from "next";
-import "@adamexu/glass/styles.css";
 import "./globals.css";
 import { inter } from "@/site/fonts";
 

@@ -1,0 +1,25 @@
+/* --background, --surface, and --accent are the tokens glass/glass.css reads. */
+:root {
+  --background: #f2f2f7;
+  --surface: #ffffff;
+  --accent: #0a84ff;
+  --foreground: #000000;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  color: var(--foreground);
+  background: var(--background);
+  font-family: var(--font-geist-sans), -apple-system, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}

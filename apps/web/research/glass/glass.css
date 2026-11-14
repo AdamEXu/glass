@@ -1,0 +1,192 @@
+/* Core glass material. Pairs with glass/Glass.tsx — copy both together.
+   Everything here is scoped to .glass-material*; the only outside tokens it
+   reads are --background and --surface (see app/globals.css for the set the
+   demo defines). Per-instance skins live with their components. */
+
+.glass-material {
+  --glass-closed-width: 330px;
+  --glass-min-closed-width: 300px;
+  --glass-open-width: 800px;
+  --glass-sample-left: 0px;
+  --glass-sample-top: 0px;
+  --glass-sample-width: 100%;
+  --glass-target-filter: none;
+  --glass-width-padding: 64px;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--glass-closed-width);
+  max-width: calc(100% - 2rem);
+  min-height: 52px;
+  border: 1px solid rgba(255, 255, 255, 0.56);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.26);
+  box-shadow:
+    0 2px 4px rgba(0, 0, 0, 0.25),
+    inset 0 2px 4px rgba(0, 0, 0, 0.12);
+  color: #11100d;
+  cursor: default;
+  overflow: hidden;
+  padding: 0;
+  text-shadow: none;
+}
+
+/* Browsers that can't run the SVG displacement filter over a backdrop fall
+   back to a plain blur, so the surface has to carry the depth itself. */
+.glass-material[data-glass-fallback="true"] {
+  border-color: rgba(255, 255, 255, 0.84);
+  background: rgba(255, 255, 255, 0.38);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.14),
+    0 2px 6px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 2px 6px rgba(0, 0, 0, 0.16),
+    inset 0 -14px 24px rgba(255, 255, 255, 0.24);
+}
+
+.glass-material__defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.glass-material__refract,
+.glass-material__sample,
+.glass-material__fill,
+.glass-material__edge,
+.glass-material__glint {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.glass-material__refract {
+  z-index: 0;
+  background: transparent;
+  transform: translateZ(0);
+}
+
+.glass-material__sample {
+  z-index: 1;
+  overflow: hidden;
+  background: color-mix(in srgb, white 86%, var(--background));
+  filter: var(--glass-target-filter);
+  opacity: 1;
+  transform: translateZ(0);
+}
+
+.glass-material__sample-content {
+  position: absolute;
+  left: var(--glass-sample-left);
+  top: var(--glass-sample-top);
+  width: var(--glass-sample-width);
+  transform: translateZ(0);
+  transform-origin: top left;
+}
+
+/* Optional decoration layers — off by default, opted into per skin. */
+.glass-material__fill {
+  display: none;
+}
+
+.glass-material__edge {
+  display: none;
+}
+
+.glass-material__glint {
+  display: none;
+}
+
+.glass-material__content {
+  position: relative;
+  z-index: 5;
+  display: block;
+  overflow: hidden;
+  max-width: 100%;
+  padding: 0 32px;
+  font-size: clamp(16px, 1.5vw, 21px);
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 52px;
+  text-overflow: ellipsis;
+  text-shadow: none;
+  white-space: nowrap;
+}
+
+.glass-material:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 65%, white);
+  outline-offset: 4px;
+}
+
+/* debugDisplacementMap overlay */
+.glass-material-debug-map {
+  position: fixed;
+  top: calc(16px + var(--glass-debug-offset, 0px));
+  left: 32px;
+  z-index: 35;
+  display: grid;
+  grid-template-rows: 22px 56px;
+  width: min(380px, calc(100vw - 2rem));
+  height: 78px;
+  border: 1px solid rgba(29, 27, 22, 0.16);
+  border-radius: 8px;
+  background: rgba(243, 244, 240, 0.92);
+  box-shadow: 0 16px 32px rgba(29, 27, 22, 0.16);
+  color: rgba(29, 27, 22, 0.74);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.glass-material-debug-map__label {
+  display: flex;
+  align-items: center;
+  height: 22px;
+  border-bottom: 1px solid rgba(29, 27, 22, 0.12);
+  padding: 0 9px;
+}
+
+.glass-material-debug-map__image {
+  height: 56px;
+  border-radius: 0 0 7px 7px;
+  background-color: rgb(128, 128, 128);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+:root[data-theme="dark"] .glass-material {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.24);
+  color: #f4f0ea;
+  text-shadow: none;
+}
+
+:root[data-theme="dark"] .glass-material[data-glass-fallback="true"] {
+  border-color: rgba(255, 255, 255, 0.38);
+  background: rgba(255, 255, 255, 0.26);
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.34),
+    0 2px 6px rgba(0, 0, 0, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 2px 6px rgba(0, 0, 0, 0.25),
+    inset 0 -14px 24px rgba(255, 255, 255, 0.1);
+}
+
+:root[data-theme="dark"] .glass-material__fill {
+  background: transparent;
+}
+
+:root[data-theme="dark"] .glass-material__sample {
+  background: color-mix(in srgb, var(--surface) 88%, white 8%);
+}
+
+:root[data-theme="dark"] .glass-material-debug-map {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(20, 18, 16, 0.9);
+  color: rgba(232, 228, 222, 0.76);
+}
