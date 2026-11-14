@@ -2,7 +2,7 @@
   "$schema": "https://ui.shadcn.com/schema/registry-item.json",
   "name": "glass-slider",
   "title": "Glass Slider",
-  "description": "Slider taking shadcn's number[] values (0 to 100 by default), tinted with --primary.",
+  "description": "SwiftUI Slider: value or defaultValue, onChange, in (default [0, 1]), step with ticks, tint, minimum and maximum value labels.",
   "dependencies": [
     "@adamexu/glass@^0.1.0"
   ],
@@ -12,7 +12,7 @@
   "files": [
     {
       "path": "registry/ui/glass-slider.tsx",
-      "content": "\"use client\";\n\nimport { Slider, type SliderProps } from \"@adamexu/glass\";\nimport { useThemeColor } from \"@/components/ui/glass\";\n\nexport type GlassSliderProps = Omit<SliderProps, \"value\" | \"defaultValue\" | \"onValueChange\" | \"onValueCommit\"> & {\n  value?: number[];\n  defaultValue?: number[];\n  onValueChange?: (value: number[]) => void;\n  onValueCommit?: (value: number[]) => void;\n};\n\nexport function GlassSlider({ value, defaultValue, onValueChange, onValueCommit, min = 0, max = 100, tint, ...props }: GlassSliderProps) {\n  const primary = useThemeColor(\"--primary\");\n  return (\n    <Slider\n      value={value?.[0]}\n      defaultValue={defaultValue?.[0]}\n      onValueChange={onValueChange && ((next) => onValueChange([next]))}\n      onValueCommit={onValueCommit && ((next) => onValueCommit([next]))}\n      min={min}\n      max={max}\n      tint={tint ?? primary}\n      {...props}\n    />\n  );\n}\n",
+      "content": "\"use client\";\n\nexport { Slider as GlassSlider } from \"@adamexu/glass\";\nexport type { SliderProps as GlassSliderProps } from \"@adamexu/glass\";\n",
       "type": "registry:ui"
     }
   ],

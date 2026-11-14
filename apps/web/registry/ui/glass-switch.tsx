@@ -1,9 +1,4 @@
 "use client";
 
-import { Switch, type SwitchProps } from "@adamexu/glass";
-
-export type GlassSwitchProps = SwitchProps;
-
-export function GlassSwitch(props: GlassSwitchProps) {
-  return <Switch {...props} />;
-}
+export { Toggle as GlassSwitch } from "@adamexu/glass";
+export type { ToggleProps as GlassSwitchProps } from "@adamexu/glass";

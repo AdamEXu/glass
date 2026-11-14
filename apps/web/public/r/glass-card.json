@@ -2,7 +2,7 @@
   "$schema": "https://ui.shadcn.com/schema/registry-item.json",
   "name": "glass-card",
   "title": "Glass Card",
-  "description": "A glass panel with the theme's card radius (--radius x 1.4, rounded-xl).",
+  "description": "GlassEffect in a rounded rectangle (34 pt corners): a fixed width and height, glass variant, tint and interactive.",
   "dependencies": [
     "@adamexu/glass@^0.1.0"
   ],
@@ -12,7 +12,7 @@
   "files": [
     {
       "path": "registry/ui/glass-card.tsx",
-      "content": "\"use client\";\n\nimport { Glass, type GlassProps } from \"@adamexu/glass\";\nimport { useThemeLength } from \"@/components/ui/glass\";\n\nexport type GlassCardProps = Omit<GlassProps, \"shape\"> & { radius?: number };\n\nexport function GlassCard({ radius, style, ...props }: GlassCardProps) {\n  const themeRadius = useThemeLength(\"--radius\", 10);\n  return <Glass shape={{ radius: radius ?? themeRadius * 1.4 }} style={{ padding: 24, ...style }} {...props} />;\n}\n",
+      "content": "\"use client\";\n\nimport { GlassEffect } from \"@adamexu/glass\";\nimport type { ComponentProps } from \"react\";\n\nexport type GlassCardProps = ComponentProps<typeof GlassEffect>;\n\nexport function GlassCard({ shape = { type: \"rect\", cornerRadius: 34 }, ...props }: GlassCardProps) {\n  return <GlassEffect shape={shape} {...props} />;\n}\n",
       "type": "registry:ui"
     }
   ],

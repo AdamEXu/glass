@@ -2,7 +2,7 @@
   "$schema": "https://ui.shadcn.com/schema/registry-item.json",
   "name": "glass-segmented-control",
   "title": "Glass Segmented Control",
-  "description": "Segmented control with sm, default and lg sizes.",
+  "description": "SwiftUI segmented Picker: segments of value, label or icon; selection or defaultSelection, onChange, controlSize, fixed.",
   "dependencies": [
     "@adamexu/glass@^0.1.0"
   ],
@@ -12,7 +12,7 @@
   "files": [
     {
       "path": "registry/ui/glass-segmented-control.tsx",
-      "content": "\"use client\";\n\nimport { SegmentedControl, type SegmentedControlProps } from \"@adamexu/glass\";\n\nconst SIZES = { sm: \"small\", default: \"regular\", lg: \"large\" } as const;\n\nexport type GlassSegmentedControlProps<T extends string> = Omit<SegmentedControlProps<T>, \"size\"> & { size?: keyof typeof SIZES };\n\nexport function GlassSegmentedControl<T extends string>({ size = \"default\", ...props }: GlassSegmentedControlProps<T>) {\n  return <SegmentedControl<T> size={SIZES[size]} {...props} />;\n}\n",
+      "content": "\"use client\";\n\nexport { SegmentedPicker as GlassSegmentedControl } from \"@adamexu/glass\";\nexport type { Segment as GlassSegment, SegmentedPickerProps as GlassSegmentedControlProps } from \"@adamexu/glass\";\n",
       "type": "registry:ui"
     }
   ],

@@ -2,7 +2,7 @@
   "$schema": "https://ui.shadcn.com/schema/registry-item.json",
   "name": "glass-switch",
   "title": "Glass Switch",
-  "description": "Switch with checked, defaultChecked and onCheckedChange; a label child spreads across the row.",
+  "description": "SwiftUI Toggle in the switch style: isOn or defaultOn, onChange on release, tint; children are the label at the leading edge.",
   "dependencies": [
     "@adamexu/glass@^0.1.0"
   ],
@@ -12,7 +12,7 @@
   "files": [
     {
       "path": "registry/ui/glass-switch.tsx",
-      "content": "\"use client\";\n\nimport { Switch, type SwitchProps } from \"@adamexu/glass\";\n\nexport type GlassSwitchProps = SwitchProps;\n\nexport function GlassSwitch(props: GlassSwitchProps) {\n  return <Switch {...props} />;\n}\n",
+      "content": "\"use client\";\n\nexport { Toggle as GlassSwitch } from \"@adamexu/glass\";\nexport type { ToggleProps as GlassSwitchProps } from \"@adamexu/glass\";\n",
       "type": "registry:ui"
     }
   ],

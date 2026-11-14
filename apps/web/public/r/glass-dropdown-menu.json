@@ -2,7 +2,7 @@
   "$schema": "https://ui.shadcn.com/schema/registry-item.json",
   "name": "glass-dropdown-menu",
   "title": "Glass Dropdown Menu",
-  "description": "Menu, context menu and menu picker under shadcn's dropdown menu names.",
+  "description": "SwiftUI Menu, contextMenu and menu Picker under shadcn's dropdown menu names; items as JSX (GlassDropdownMenuItem, Group, Sub, Separator) or data.",
   "dependencies": [
     "@adamexu/glass@^0.1.0"
   ],
@@ -12,7 +12,7 @@
   "files": [
     {
       "path": "registry/ui/glass-dropdown-menu.tsx",
-      "content": "\"use client\";\n\nexport {\n  ContextMenu as GlassContextMenu,\n  Menu as GlassDropdownMenu,\n  MenuCheckboxItem as GlassDropdownMenuCheckboxItem,\n  MenuItem as GlassDropdownMenuItem,\n  MenuPicker as GlassSelect,\n  MenuRadioGroup as GlassDropdownMenuRadioGroup,\n  MenuRadioItem as GlassDropdownMenuRadioItem,\n  MenuSection as GlassDropdownMenuGroup,\n  MenuSeparator as GlassDropdownMenuSeparator,\n  Submenu as GlassDropdownMenuSub,\n} from \"@adamexu/glass\";\n",
+      "content": "\"use client\";\n\nexport {\n  ContextMenu as GlassContextMenu,\n  Menu as GlassDropdownMenu,\n  MenuButton as GlassDropdownMenuItem,\n  MenuControlGroup as GlassDropdownMenuControlGroup,\n  MenuDivider as GlassDropdownMenuSeparator,\n  MenuPicker as GlassSelect,\n  MenuSection as GlassDropdownMenuGroup,\n  MenuToggle as GlassDropdownMenuCheckboxItem,\n  Submenu as GlassDropdownMenuSub,\n} from \"@adamexu/glass\";\nexport type { MenuNode as GlassDropdownMenuNode, MenuProps as GlassDropdownMenuProps, PickerOption as GlassSelectOption } from \"@adamexu/glass\";\n",
       "type": "registry:ui"
     }
   ],

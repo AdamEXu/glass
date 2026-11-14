@@ -2,7 +2,7 @@
   "$schema": "https://ui.shadcn.com/schema/registry-item.json",
   "name": "glass-sheet",
   "title": "Glass Sheet",
-  "description": "Bottom sheet with medium and large detents.",
+  "description": "SwiftUI sheet: isPresented, onDismiss, detents (default large), drag indicator, corner radius and background.",
   "dependencies": [
     "@adamexu/glass@^0.1.0"
   ],
@@ -12,7 +12,7 @@
   "files": [
     {
       "path": "registry/ui/glass-sheet.tsx",
-      "content": "\"use client\";\n\nimport { Sheet, type SheetProps } from \"@adamexu/glass\";\n\nexport type GlassSheetProps = SheetProps;\n\nexport function GlassSheet({ detents = [\"medium\", \"large\"], ...props }: GlassSheetProps) {\n  return <Sheet detents={detents} {...props} />;\n}\n",
+      "content": "\"use client\";\n\nexport { Sheet as GlassSheet } from \"@adamexu/glass\";\nexport type { Detent as GlassSheetDetent, SheetProps as GlassSheetProps } from \"@adamexu/glass\";\n",
       "type": "registry:ui"
     }
   ],

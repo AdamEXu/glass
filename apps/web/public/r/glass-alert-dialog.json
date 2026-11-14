@@ -2,7 +2,7 @@
   "$schema": "https://ui.shadcn.com/schema/registry-item.json",
   "name": "glass-alert-dialog",
   "title": "Glass Alert Dialog",
-  "description": "Alert with a title, description, cancel and action button.",
+  "description": "SwiftUI alert: title, message and actions (title, role, action), shown while isPresented, with onDismiss.",
   "dependencies": [
     "@adamexu/glass@^0.1.0"
   ],
@@ -12,7 +12,7 @@
   "files": [
     {
       "path": "registry/ui/glass-alert-dialog.tsx",
-      "content": "\"use client\";\n\nimport { Alert, type AlertProps } from \"@adamexu/glass\";\n\nexport type GlassAlertDialogProps = Omit<AlertProps, \"message\" | \"actions\"> & {\n  description?: string;\n  cancelLabel?: string;\n  actionLabel?: string;\n  destructive?: boolean;\n  onAction?: () => void;\n  onCancel?: () => void;\n};\n\nexport function GlassAlertDialog({ description, cancelLabel = \"Cancel\", actionLabel = \"Continue\", destructive, onAction, onCancel, ...props }: GlassAlertDialogProps) {\n  return (\n    <Alert\n      message={description}\n      actions={[\n        { label: cancelLabel, role: \"cancel\", onAction: onCancel },\n        { label: actionLabel, role: destructive ? \"destructive\" : undefined, onAction },\n      ]}\n      {...props}\n    />\n  );\n}\n",
+      "content": "\"use client\";\n\nimport type { Alert } from \"@adamexu/glass\";\nimport type { ComponentProps } from \"react\";\n\nexport { Alert as GlassAlertDialog } from \"@adamexu/glass\";\nexport type { PresentationAction as GlassAlertDialogAction } from \"@adamexu/glass\";\nexport type GlassAlertDialogProps = ComponentProps<typeof Alert>;\n",
       "type": "registry:ui"
     }
   ],

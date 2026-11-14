@@ -2,7 +2,7 @@
   "$schema": "https://ui.shadcn.com/schema/registry-item.json",
   "name": "glass-tab-view",
   "title": "Glass Tab View",
-  "description": "Tab bar and iPad sidebar: GlassTabView, GlassTab, GlassTabSection.",
+  "description": "SwiftUI TabView: selection and onSelectionChange over GlassTab (value, title, icon) and GlassTabSection; a tab bar, or an iPad top bar or sidebar.",
   "dependencies": [
     "@adamexu/glass@^0.1.0"
   ],
@@ -12,7 +12,7 @@
   "files": [
     {
       "path": "registry/ui/glass-tab-view.tsx",
-      "content": "\"use client\";\n\nexport { Tab as GlassTab, TabSection as GlassTabSection, TabView as GlassTabView } from \"@adamexu/glass\";\nexport type { TabProps as GlassTabProps, TabViewProps as GlassTabViewProps } from \"@adamexu/glass\";\n",
+      "content": "\"use client\";\n\nexport { Tab as GlassTab, TabSection as GlassTabSection, TabView as GlassTabView } from \"@adamexu/glass\";\nexport type { TabProps as GlassTabProps, TabSectionProps as GlassTabSectionProps, TabViewProps as GlassTabViewProps } from \"@adamexu/glass\";\n",
       "type": "registry:ui"
     }
   ],

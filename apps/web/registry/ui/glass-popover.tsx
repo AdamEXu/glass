@@ -1,11 +1,7 @@
 "use client";
 
-import { Popover, type PopoverProps } from "@adamexu/glass";
+import type { Popover } from "@adamexu/glass";
+import type { ComponentProps } from "react";
 
-const SIDES = { top: "top", bottom: "bottom", left: "left", right: "right" } as const;
-
-export type GlassPopoverProps = Omit<PopoverProps, "placement"> & { side?: keyof typeof SIDES };
-
-export function GlassPopover({ side, ...props }: GlassPopoverProps) {
-  return <Popover placement={side && SIDES[side]} {...props} />;
-}
+export { Popover as GlassPopover } from "@adamexu/glass";
+export type GlassPopoverProps = ComponentProps<typeof Popover>;
