@@ -47,6 +47,12 @@ createRoot(document.getElementById("root")!).render(
   </GlassProvider>,
 );`;
 
+const VITE_CONFIG = `// vite.config.ts
+export default defineConfig({
+  plugins: [react()],
+  optimizeDeps: { exclude: ["@adamexu/glass"] },
+});`;
+
 const ELECTRON_CSP = `<meta
   http-equiv="Content-Security-Policy"
   content="default-src 'self'; img-src 'self' data:; worker-src 'self'"
@@ -83,8 +89,9 @@ export default function GettingStarted() {
         <CodeBlock code={VITE} />
         <p>
           Workers are started with <code>new URL(&quot;./x.worker.js&quot;, import.meta.url)</code>, which Vite, webpack and Turbopack all emit as files of
-          your own origin. No configuration is needed.
+          your own origin. In <code>vite dev</code>, keep the package out of pre-bundling so those URLs resolve:
         </p>
+        <CodeBlock code={VITE_CONFIG} />
 
         <h2>Appearance</h2>
         <p>
