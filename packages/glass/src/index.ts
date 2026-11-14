@@ -5,6 +5,13 @@ export { GlassSurface, type GlassSurfaceProps } from "./surface";
 export { GlassGroup, type GlassGroupProps } from "./group";
 export { isGlassSupported } from "./internal/media";
 export type { GlassAnimation, GlassTransition } from "./motion/motion";
+export { Button, type ButtonProps, type ButtonShape, type ButtonSize, type ButtonVariant } from "./button/Button";
+export { Switch, type SwitchProps } from "./switch/Switch";
+export { Slider, type SliderProps } from "./slider/Slider";
+export { SegmentedControl, type SegmentedControlProps, type SegmentedControlSize, type SegmentedItem } from "./segmented/SegmentedControl";
+export { Alert, type AlertProps, ConfirmationDialog, type ConfirmationDialogProps, Popover, type PopoverProps, type PresentationAction } from "./presentation/Presentation";
+export { FullScreenCover, type FullScreenCoverProps, Sheet, type SheetDetent, type SheetProps, type SheetSizing } from "./sheet/Sheet";
+export { ContextMenu, type ContextMenuProps, Menu, MenuCheckboxItem, type MenuCheckboxItemProps, MenuGroup, type MenuGroupProps, MenuItem, type MenuItemProps, type MenuOrder, MenuPicker, type MenuPickerOption, type MenuPickerProps, type MenuProps, MenuRadioGroup, type MenuRadioGroupProps, MenuRadioItem, type MenuRadioItemProps, MenuSection, type MenuSectionProps, MenuSeparator, Submenu, type SubmenuProps } from "./menu/Menu";
 export {
   Tab,
   TabSection,
