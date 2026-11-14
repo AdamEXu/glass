@@ -1,737 +1,1235 @@
-# @adamexu/glass public API (v0.1 contract)
+# @adamexu/glass API reference
 
-This is the frozen contract the v0.1 work builds against. Anything not listed here is internal. Changing this file is an API change: do it on purpose and in the same commit as the code.
+`@adamexu/glass` is Liquid Glass for React, shaped after SwiftUI: components take SwiftUI's names, arguments and modifiers as props (`GlassEffect glass={{ variant, tint, interactive }}`, `Toggle isOn`, `TabView selection`, `Button buttonStyle`). Everything below is exported from the package root, `packages/glass/src/index.ts`; anything not listed there is internal. Not affiliated with Apple.
 
-```ts
-import "@adamexu/glass/styles.css";
-import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover, Menu, MenuItem, ContextMenu, MenuPicker, TabView, Tab, TabSection, NavigationStack, NavigationPage, NavigationLink, ToolbarItem, ToolbarItemGroup, ToolbarSpacer, useNavigation, List, Form, Section, Text, Label, LabeledContent, SwipeActions, Stepper, ProgressView, Gauge, Link, NavigationPicker, WheelPicker, DatePicker, ColorPicker, TextField, SecureField, TextEditor } from "@adamexu/glass";
+Sizes are CSS px, which the library treats as iOS points. Every component is a client component (`"use client"`).
+
+## Contents
+
+1. [Install and setup](#install-and-setup)
+2. [Setup and provider](#setup-and-provider)
+3. [Glass primitives](#glass-primitives)
+4. [Buttons](#buttons)
+5. [Controls](#controls)
+6. [Input](#input)
+7. [Lists and forms](#lists-and-forms)
+8. [Menus](#menus)
+9. [Navigation](#navigation)
+10. [Pickers](#pickers)
+11. [Presentation](#presentation)
+12. [Segmented picker](#segmented-picker)
+13. [Sheet](#sheet)
+14. [Slider](#slider)
+15. [Switch](#switch)
+16. [System UI](#system-ui)
+17. [Tab view](#tab-view)
+18. [Low-level and support exports](#low-level-and-support-exports)
+
+## Install and setup
+
+```sh
+npm install @adamexu/glass
 ```
 
-Every component is a client component (`"use client"`). Sizes are CSS px, which the library treats as iOS points.
-
-## Support
-
-Chromium browsers: Chrome, Edge, Android Chrome, Electron. In other browsers the library renders a frosted CSS fallback with the same layout and press behaviour (detection by Chromium UA brands, see `isGlassSupported`).
-
-- The server render and the hydrating render draw no glass (same box and content); glass, or its fallback, draws right after hydration, so markup always matches.
-- `prefers-reduced-transparency: reduce`: glass draws as an opaque material in every browser.
-- `prefers-reduced-motion: reduce`: presses neither scale nor lean (the light stays), and containers apply changes at once. Controls settle at once: a switch flips on the lift, a slider's thumb follows the finger without lifting, a segmented control selects on the lift.
-- Controls draw their lifted thumb as glass only in Chromium; elsewhere it is frosted (`fallback="frost"`) or stays solid (reduced transparency, `fallback="none"`).
-
-## GlassProvider
+- **ESM only.** `"type": "module"`, with types at `dist/index.d.ts`. One entry point: `import { ... } from "@adamexu/glass"`.
+- **Peer dependencies:** `react >= 19` and `react-dom >= 19`.
+- **Dependency:** `lucide-react` (pinned, 1.66.0), which the components use for their glyphs. Props that take an icon component (`Button icon`, `ToolbarItem icon`, `NavigationStack backIcon`) accept Lucide icons.
+- **CSS:** each component module imports its own stylesheet, so there is no stylesheet to import. The package declares `sideEffects: ["**/*.css"]` so bundlers keep them. Each stylesheet is also reachable on its own through the `./*.css` export, as `@adamexu/glass/<dir>/<file>.css`, for example `@adamexu/glass/tabview/tabview.css` or `@adamexu/glass/list/list.css`. The two top-level ones are `@adamexu/glass/glass-effect.css` and `@adamexu/glass/srgb-blend.css`.
+- **Workers:** the components start their own module Web Workers with `new Worker(new URL("./x.worker.js", import.meta.url), { type: "module" })` (the glass map builder, and the switch, slider, segmented and tab bar lenses). Bundlers that understand that pattern (Vite, webpack 5, Turbopack) emit the worker files with no configuration. Each worker ships as one self-contained file. Without `Worker` or `OffscreenCanvas`, glass maps are built on the main thread instead.
+- **Fonts:** the components draw text in Inter. The eight Inter files (Regular, Medium, SemiBold, Bold; `.woff2` and `.ttf`) ship in `dist/fonts`, and the stylesheets reference them by relative URL, so the bundler emits them too.
+- **Content Security Policy:** glass maps are PNG `data:` URLs inside SVG filters (`img-src data:`), and the workers are files from your own origin as your bundler emits them.
 
 ```tsx
-<GlassProvider
-  scheme?: "system" | "light" | "dark"        // default "system"
-  tintAmount?: number                          // 0 (clear) .. 1 (tinted), default 0.5 (iOS's default)
-  idiom?: "auto" | "phone" | "pad"            // default "auto": a window under 668 px wide is a phone
-  fallback?: "frost" | "none"                 // non-Chromium rendering, default "frost"; "none" keeps layout, content and press, draws no material
-  workerUrl?: string                           // serve the map worker from a URL instead of an inline Blob (strict CSP)
->
+import { GlassProvider, Toggle, Form, Section, Label } from "@adamexu/glass";
+import { Wifi } from "lucide-react";
+
+export function Settings() {
+  return (
+    <GlassProvider scheme="light">
+      <Form>
+        <Section header="Network">
+          <Toggle defaultOn>
+            <Label title="Wi-Fi" icon={<Wifi size={20} />} />
+          </Toggle>
+        </Section>
+      </Form>
+    </GlassProvider>
+  );
+}
 ```
 
-Glass outside any provider uses the defaults.
+### Browser support
 
-Content Security Policy: maps are drawn as `data:` images (`img-src data:`), built in workers started from an inline `blob:` URL (`worker-src blob:`). Without `blob:`, serve `@adamexu/glass/worker.js` (the same file, also at `dist/worker.js`) from your origin and pass its URL as `workerUrl` (Vite: `import url from "@adamexu/glass/worker.js?url"`). When no worker can start, maps are built on the main thread: the glass is identical, first paints are slower, and Chrome logs one violation.
+Chromium browsers: Chrome, Edge, Android Chrome and Electron. The glass is SVG filters used as `backdrop-filter`, which only Chromium renders. There is no fallback rendering for Firefox or Safari.
 
-## Glass
+On a display that reports `(color-gamut: p3)`, filters run on P3-encoded input; the library converts to sRGB around its color math (see `SrgbFilter` and `SrgbBlend`).
+
+## Setup and provider
+
+### `GlassProvider`
+
+System-wide inputs to every piece of glass inside it: SwiftUI's color scheme and the Liquid Glass Tint Amount setting. Glass outside any provider uses the defaults.
 
 ```tsx
-<Glass
-  variant?: "regular" | "clear"               // default "regular"
-  tint?: string                                // any CSS colour
-  interactive?: boolean                        // press: scale, lean after the finger, light
-  shape?: "capsule" | "circle" | { radius: number; corners?: "continuous" | "circular" }   // default "capsule", corners default "continuous"
-  width?: number                               // explicit size; without it the element's laid-out size is measured (and not written back)
-  height?: number
-  moving?: boolean                             // glass that moves or scales every frame: fixed margins, whole maps
-  // inside a GlassContainer only:
-  glassId?: string                             // matches this glass across changes, for morphs
-  union?: string                               // glass of one union id is drawn as one shape over their frames
-  transition?: "matchedGeometry" | "materialize" | "identity"
-  ref?: Ref<HTMLDivElement>
-  {...HTMLAttributes<HTMLDivElement>}          // className, style, handlers, aria-*, ...
->
+<GlassProvider scheme="dark" tintAmount={0.5} idiom="auto">
   {children}
-</Glass>
+</GlassProvider>
 ```
 
-## GlassContainer
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `scheme` | `"light" \| "dark"` | `"light"` | The color scheme (`.preferredColorScheme`). There is no `"system"` value: pass the scheme you want. |
+| `tintAmount` | `number` | `0.5` | Tint Amount, 0 (most clear) through 1 (most tinted). iOS's default is the middle. |
+| `idiom` | `"auto" \| "phone" \| "pad" \| "duo"` | `"auto"` | The device, for what differs by it (a press's reach). `"auto"`: a window under 668 pt wide is a phone, else an iPad. |
+| `children` | `ReactNode` | | |
 
-```tsx
-<GlassContainer
-  spacing?: number                             // merge distance, default 8
-  animation?: "default" | "smooth" | "snappy" | "bouncy" | { response: number; dampingFraction: number } | { linear: number } | null
-  draggable?: boolean                          // experimental: members moved directly every frame
-  className?: string
-  style?: CSSProperties
->
-  <Glass glassId="a" /> <Glass glassId="b" union="u" transition="materialize" />
-</GlassContainer>
-```
+### `useGlassSettings(): GlassSettings`
 
-Members draw as one piece of glass, merging where they come within `spacing` of each other, and morph along `animation` when they move, change shape, appear or leave (`null`: changes are instant).
+Reads the nearest provider's settings.
 
-## GlassSurface
-
-```tsx
-<GlassSurface rigid?: boolean ref?: Ref<HTMLDivElement> {...HTMLAttributes<HTMLDivElement>}>
-```
-
-A region whose glass is drawn once at rest and scrolls with the page at no per-frame cost (a list, a settings page). `rigid`: the backdrop is inside the surface and scrolls with it, so it need not be a flat colour.
-
-## GlassGroup
-
-```tsx
-<GlassGroup className? style?>
-```
-
-Plain glass inside shares filters while the page scrolls (one stack per band instead of one per glass). Nothing merges and every glass keeps its own material.
-
-## isGlassSupported
+### `type GlassSettings`
 
 ```ts
-isGlassSupported(): boolean   // true in Chromium browsers; false on the server and elsewhere
+type GlassSettings = {
+  scheme: "light" | "dark";
+  tintAmount: number;
+  idiom: "auto" | "phone" | "pad" | "duo";
+};
 ```
 
-## Button
+## Glass primitives
+
+### `GlassEffect`
+
+SwiftUI's `.glassEffect(glass, in: shape)` on a fixed-size frame. Defaults match SwiftUI: regular glass in a capsule. `width` and `height` are required: glass is never auto-sized. Inside a `GlassEffectContainer` its glass is drawn by the container, merged with the other members'.
 
 ```tsx
-<Button
-  variant?: "glass" | "glassProminent" | "bordered" | "borderedProminent" | "borderless" | "plain"   // default "glass"
-  size?: "mini" | "small" | "regular" | "large" | "extraLarge"                                       // default "regular"
-  shape?: "automatic" | "capsule" | "circle" | { radius: number }
-  tint?: string
-  destructive?: boolean
-  icon?: ReactNode                             // drawn at round(1.2 x font size); no label: icon only (give it aria-label)
-  {...ButtonHTMLAttributes<HTMLButtonElement>}   // type, disabled, onClick, form props, aria-*; className and style go on the outer box
->
-  {label}
-</Button>
+<GlassEffect glass={{ variant: "regular", tint: "#0088ff", interactive: true }} shape={{ type: "rect", cornerRadius: 24 }} width={200} height={120}>
+  <span>Hello</span>
+</GlassEffect>
 ```
 
-## Switch
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `width` | `number` | required | Frame width (pt). |
+| `height` | `number` | required | Frame height (pt). |
+| `glass` | `Glass` | `{}` (regular) | Variant, tint and interactivity. |
+| `shape` | `GlassShape` | `{ type: "capsule" }` | |
+| `id` | `string` | | `.glassEffectID`: matches this glass across changes in its container, for morphs. |
+| `union` | `string` | | `.glassEffectUnion(id:)`: glass of one union id is drawn as one shape over their frames. |
+| `transition` | `GlassTransition` | `"matchedGeometry"` | `.glassEffectTransition`, when this glass appears in or leaves its container. |
+| `standalone` | `boolean` | `false` | Draw as glass of its own even inside a `GlassEffectContainer`. |
+| `margin` | `number` | | How far (pt) the filter layer reaches past the shape. By default 40, cut back to the viewport. Give a fixed value for glass that moves or scales every frame, so its maps are not rebuilt as it does. |
+| `scales` | `boolean` | `false` | Glass drawn scaled at times (a swell, a morph): its maps stay whole images rather than tiles. Implied by a fixed `margin`. |
+| `children` | `ReactNode` | | Content, drawn over the glass. Text defaults to black (light) or white (dark). |
+| `className`, `style` | | | |
+| ...rest | `HTMLAttributes<HTMLDivElement>` | | Event handlers, `aria-*` and so on, on the root `div`. |
 
-```tsx
-<Switch
-  checked?: boolean
-  defaultChecked?: boolean
-  onCheckedChange?: (checked: boolean) => void
-  tint?: string
-  disabled?: boolean
-  name?: string                                // submits "on" in a form when checked
-  {...aria-* props, id, className, style}      // id and aria-* go on the role="switch" button; label it with aria-label or aria-labelledby
->
-  {label?}                                     // optional: drawn before the switch, the two spread across the row (as in a List); labels the switch
-</Switch>
-```
+`frostSize`, `tail`, `tableSize`, `lensGrid` and `material` are also accepted; they are fitting knobs the library's own components use (a popover's tail, a measured frost size) and take internal types.
 
-## Slider
+### `type Glass`
 
-```tsx
-<Slider
-  value?: number
-  defaultValue?: number
-  onValueChange?: (value: number) => void      // every change while dragging
-  onValueCommit?: (value: number) => void      // once per gesture: after the finger lifts and a throw has come to rest; each keyboard step
-  min?: number                                 // default 0
-  max?: number                                 // default 1
-  step?: number
-  ticks?: number[]                             // marks at these values, which the thumb snaps to
-  neutralValue?: number                        // the fill starts here
-  tint?: string
-  thumbHidden?: boolean
-  disabled?: boolean
-  minLabel?: ReactNode                         // drawn before the track (an icon of the low end), decorative
-  maxLabel?: ReactNode                         // drawn after it
-  name?: string                                // a hidden input holding the value
-  {...aria-* props, id, className, style}      // id and aria-* (aria-label, aria-valuetext) go on the role="slider" element
-/>
-```
-
-## SegmentedControl
-
-```tsx
-<SegmentedControl<T extends string>
-  items: { value: T; label?: string; icon?: ReactNode; disabled?: boolean; "aria-label"?: string }[]
-  value?: T
-  defaultValue?: T
-  onValueChange?: (value: T) => void           // after the lift that changes it, never mid-drag
-  size?: "mini" | "small" | "regular" | "large" | "extraLarge"   // mini..regular 32 px tall, large and extraLarge 49
-  hug?: boolean                                // as wide as the labels need instead of the space offered
-  disabled?: boolean
-  name?: string                                // a hidden input holding the value
-  {...aria-* props, id, className, style}      // on the role="radiogroup" element
-/>
-```
-
-## Presentations: shared behaviour
-
-Alert, ConfirmationDialog, Popover, Sheet and FullScreenCover (and Menu) portal to `document.body`, take focus when they open (Tab stays inside), give it back when they close, and close on Escape (an alert only through its cancel action, a sheet only when `dismissible`). Open state is controlled (`open` + `onOpenChange`) or not (`defaultOpen`); `onOpenChange` hears every change either way. A `trigger` element is cloned: clicking it opens, it gets `aria-haspopup`, `aria-expanded` and `aria-controls`, and the bubble kinds point at it. Their idiom (phone or iPad layout and motion) is the provider's `idiom`. Outside Chromium they draw the frosted fallback (or one opaque colour under reduced transparency or `fallback="none"`); under reduced motion they appear and go at once.
+SwiftUI's `Glass` value: `.regular`, `.clear` or `.identity`, plus modifiers.
 
 ```ts
-type PresentationAction = { label: string; role?: "destructive" | "cancel"; onAction?: () => void };
-type Anchor = RefObject<HTMLElement | null> | { x: number; y: number; width: number; height: number };   // a box in the viewport
+type Glass = {
+  variant?: "regular" | "clear" | "identity"; // default "regular"; "identity" draws no glass
+  tint?: string;                               // .tint(_:), any CSS color
+  interactive?: boolean;                       // .interactive(): press scale, lean after the finger, light
+};
 ```
 
-## Alert
+### `type GlassShape` and `type CornerStyle`
 
-```tsx
-<Alert
-  title: string
-  message?: string
-  actions?: PresentationAction[]                // default: one OK. Two short ones share a row (cancel first); more stack (cancel last)
-  textField?: { placeholder: string; value?: string; defaultValue?: string; onValueChange?: (value: string) => void; type?: "text" | "password" }
-  trigger?: ReactElement
-  open? defaultOpen? onOpenChange?
-/>
+```ts
+type GlassShape =
+  | { type: "capsule"; style?: CornerStyle }
+  | { type: "circle" }
+  | { type: "rect"; cornerRadius: number; style?: CornerStyle };
+
+type CornerStyle = "continuous" | "circular"; // default "continuous"
 ```
 
-A glass panel centered in the window over a dim, `role="alertdialog"`, labelled by its title and described by its message. A tap outside is refused; Escape runs the cancel action. Its glass is interactive: it swells, lights and leans after a finger. A press on a button acts when it lifts on it.
+### `GlassEffectContainer`
 
-## ConfirmationDialog
+SwiftUI's `GlassEffectContainer(spacing:)`. The `GlassEffect`s inside draw as one piece of glass, merging where they come within `spacing` of each other, with one filter for all of them. Members with an `id` morph along `animation` when they move, change shape, appear or leave. The container renders a `div`; lay members out inside it with ordinary CSS.
 
 ```tsx
-<ConfirmationDialog
-  title: string
-  titleVisibility?: "visible" | "hidden" | "automatic"   // default "automatic" (hidden, as iOS)
-  message?: string
-  actions: PresentationAction[]                // the cancel action isn't drawn: Escape and a tap outside cancel
-  trigger?: ReactElement                        // opens it, and is what it points at
-  anchor?: Anchor                               // what it points at, when not the trigger
-  open? defaultOpen? onOpenChange?
-/>
+const [expanded, setExpanded] = useState(false);
+
+<GlassEffectContainer spacing={40} style={{ display: "flex", gap: 12 }}>
+  <GlassEffect id="bar" glass={{ interactive: !expanded }} width={expanded ? 300 : 64} height={64} onClick={() => setExpanded(!expanded)}>
+    <Pencil />
+  </GlassEffect>
+  {expanded ? (
+    <GlassEffect id="extra" transition="materialize" shape={{ type: "circle" }} width={64} height={64}>
+      <Star />
+    </GlassEffect>
+  ) : null}
+</GlassEffectContainer>
 ```
 
-A glass bubble with a tail pointing at its trigger or anchor (above it, else below, else beside), `role="dialog"`. A tap outside dismisses.
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `spacing` | `number` | `8` | Merge distance (pt). |
+| `animation` | `GlassAnimation \| null` | `"default"` | The transaction's animation. `null` applies changes at once (for example while dragging). |
+| `margin` | `number` | | How far the filter layer reaches past the members (pt). By default 40, cut back to the viewport; a fixed value is not cut. |
+| `draggable` | `boolean` | `false` | Members will be moved directly every frame (dragged). Costs more render passes at rest, so a touch finds the filters ready. |
+| `tintLayer` | `boolean` | `false` | Members' tints drawn by a filter of their own: fewer passes, for glass that moves with what is under it. |
+| `children`, `className`, `style` | | | |
 
-## Popover
+### `type GlassAnimation`
+
+```ts
+type GlassAnimation =
+  | "default"   // measured on iOS 27.2
+  | "smooth"    // duration 0.5, bounce 0
+  | "snappy"    // 0.5, 0.15
+  | "bouncy"    // 0.5, 0.3
+  | { response: number; dampingFraction: number }
+  | { linear: number };
+```
+
+### `type GlassTransition`
+
+`"matchedGeometry" | "materialize" | "identity"`.
+
+### `useGlassContainer()`
+
+Returns the `GlassEffectContainer` a component is in, or `null`. The returned API object's type is internal.
+
+### `GlassGroup` and `OutOfGlassGroup`
+
+`GlassGroup` makes plain glass share filters while the page scrolls: while scrolling, glass in the group with the same kernels is drawn by one stack of filter layers per band (about the cost of one filter), and at rest each glass goes back to its own filters, pixel for pixel what it draws alone. Nothing merges and every glass keeps its own material. Its stacks sit at the back of the group, so there must be no opaque content between the group and its glass.
 
 ```tsx
-<Popover
-  trigger?: ReactElement
-  anchor?: Anchor
-  placement?: "top" | "bottom" | "left" | "right"   // the side of the anchor it tries first; default: above, else below, else beside
-  compactAdaptation?: "popover" | "sheet"           // on a phone: keep the bubble (default) or show the content in a sheet
-  aria-label?: string
-  open? defaultOpen? onOpenChange?
+<GlassGroup className="page">
+  <Button buttonStyle="glass">One</Button>
+  <Button buttonStyle="glass">Two</Button>
+</GlassGroup>
+```
+
+Props: `children`, `className`, `style`.
+
+`OutOfGlassGroup` (`{ children }`): glass inside draws its own layers, as if outside any group. Use it around glass with opaque content behind it inside a group (a `List`'s rows).
+
+`useGlassGroup()` returns the group's `GroupApi`, or `null`. `type GroupApi` (`register`, `touch`, `lift`) and `type GroupMemberSpec` are exported for custom members; their fields use internal types.
+
+### Baking: `BakeProvider` and `useBakeRoot`
+
+Glass whose backdrop moves with it (glass on a page that scrolls together with its background, list rows) can be drawn once at rest into the scroller's own tiles, so scrolling costs no filter passes. `useBakeRoot(root, { rigid })` creates a bake root for the element in `root`; provide it to the glass inside with `BakeProvider`.
+
+```tsx
+const root = useRef<HTMLDivElement>(null);
+const bake = useBakeRoot(root, { rigid: true });
+
+<div ref={root} style={{ overflow: "auto" }}>
+  <BakeProvider value={bake}>
+    <GlassGroup>{/* buttons */}</GlassGroup>
+  </BakeProvider>
+</div>
+```
+
+- `useBakeRoot(root: RefObject<HTMLElement | null>, options?: { rigid?: boolean })`: returns the bake root, or `null` on the server and first render. `rigid`: the backdrop is inside the root too, in one piece with its glass, so it need not be a flat color.
+- `BakeProvider`: a React context provider; pass `value={bake}`.
+
+Anything that could change the backdrop (a press, a mutation or an animation nearby) puts the glass back on its live filters until things have been still for a moment.
+
+## Buttons
+
+### `Button`
+
+SwiftUI's `Button` with `.buttonStyle`, `.controlSize`, `.buttonBorderShape`, `role:` and `.tint`. Renders a `<button>`.
+
+```tsx
+import { Heart, Plus, Trash2 } from "lucide-react";
+
+<Button buttonStyle="glass" onClick={save}>Save</Button>
+<Button buttonStyle="glassProminent" icon={Heart}>Like</Button>
+<Button buttonStyle="glass" icon={Plus} borderShape="circle" labelStyle="iconOnly" aria-label="Add" />
+<Button buttonStyle="bordered" role="destructive" icon={Trash2}>Delete</Button>
+<Button buttonStyle="borderedProminent" controlSize="large" tint="#34C759">Continue</Button>
+```
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `buttonStyle` | `ButtonStyleName` | `"automatic"` | `.buttonStyle(_:)`. `automatic` is `borderless`, as outside lists and toolbars on iOS. |
+| `glass` | `"regular" \| "clear"` | `"regular"` | The glass styles' variant (`.buttonStyle(.glass(.clear))`). |
+| `controlSize` | `ControlSize` | `"regular"` | `.controlSize(_:)`. |
+| `borderShape` | `BorderShape` | `"automatic"` | `.buttonBorderShape(_:)`. `{ roundedRectangle: r }` is `.roundedRectangle(radius: r)`. |
+| `role` | `ButtonRole` | | `Button(role:)`. |
+| `tint` | `string` | | `.tint(_:)`, any CSS color. |
+| `icon` | Lucide icon component | | Drawn as the Label's icon. |
+| `labelStyle` | `"automatic" \| "titleAndIcon" \| "titleOnly" \| "iconOnly"` | `"automatic"` | `.labelStyle(_:)`. Prominent and bordered buttons in a circle show only the icon. |
+| `font` | `number` | by style and size | Label size (pt), whatever the control size. |
+| `children` | `ReactNode` | | The title. |
+| `disabled` | `boolean` | `false` | |
+| `type` | button type | `"button"` | |
+| ...rest | `ButtonHTMLAttributes<HTMLButtonElement>` | | Except `style`, `children` and `role`, which are the props above. `onClick` fires on a press. |
+
+### Button types
+
+```ts
+type ButtonStyleName = "automatic" | "glass" | "glassProminent" | "plain" | "bordered" | "borderedProminent" | "borderless";
+type ControlSize = "mini" | "small" | "regular" | "large" | "extraLarge";
+type BorderShape = "automatic" | "capsule" | "circle" | "roundedRectangle" | { roundedRectangle: number };
+type ButtonRole = "destructive" | "cancel" | "close" | "confirm";
+type ButtonProps; // the props above
+```
+
+### `usePixelScale(): number`
+
+Device pixels per CSS px, as a whole number (SwiftUI's display scale: 3 on iPhone, 2 on iPad). Updates when the window moves between displays.
+
+## Controls
+
+### `Stepper`
+
+SwiftUI's `Stepper`. The label goes at the leading edge, the control at the trailing one.
+
+```tsx
+const [quantity, setQuantity] = useState(1);
+<Stepper value={quantity} onChange={setQuantity} in={[0, 10]}>
+  <Text>Quantity: {quantity}</Text>
+</Stepper>
+```
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `value` | `number` | | Controlled. Leave it out and the stepper keeps its own, from `defaultValue`. |
+| `defaultValue` | `number` | `0` | |
+| `onChange` | `(value: number) => void` | | |
+| `in` | `readonly [number, number]` | unbounded | Its ends dim their side and it stops there. |
+| `step` | `number` | `1` | |
+| `onIncrement`, `onDecrement` | `() => void` | | SwiftUI's `onIncrement:onDecrement:` form: no value of its own, neither side dims. |
+| `disabled` | `boolean` | `false` | Looks the same; stops responding. |
+| `labelsHidden` | `boolean` | `false` | `.labelsHidden()`: the label is only spoken. |
+| `children` | `ReactNode` | | The label. |
+| `className`, `style`, `aria-label` | | | |
+
+`type StepperProps` is exported.
+
+### `ProgressView`
+
+A bar with a `value`, a spinner without one.
+
+```tsx
+<ProgressView />                                   {/* spinner */}
+<ProgressView>Loading</ProgressView>
+<ProgressView value={0.4} currentValueLabel="40%"><Text>Downloading</Text></ProgressView>
+```
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `value` | `number \| null` | | Leave it out (or `null`) for the spinner. |
+| `total` | `number` | `1` | |
+| `children` | `ReactNode` | | Label: under a spinner, over a bar. |
+| `currentValueLabel` | `ReactNode` | | Under a bar. |
+| `progressViewStyle` | `"automatic" \| "circular" \| "linear"` | `"automatic"` | `circular` always spins; `linear` with no value is an empty, still track. |
+| `controlSize` | `ControlSize` | `"regular"` | Spinners only: 14 pt (mini, small), 20, 37 (large, extraLarge). |
+| `tint` | `string` | | A bar's fill, a spinner's blades. |
+| `className`, `style`, `aria-label` | | | |
+
+`type ProgressViewProps` is exported.
+
+### `Gauge`
+
+```tsx
+<Gauge value={0.7} currentValueLabel="70%" minimumValueLabel="0" maximumValueLabel="1"><Text>Battery</Text></Gauge>
+<Gauge value={0.7} tint={["#FF2D55", "#34C759"]}><Text>Gradient</Text></Gauge>
+```
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `value` | `number` | required | Clamped to `in`. |
+| `in` | `readonly [number, number]` | `[0, 1]` | |
+| `children` | `ReactNode` | | The label. |
+| `currentValueLabel`, `minimumValueLabel`, `maximumValueLabel` | `ReactNode` | | |
+| `gaugeStyle` | `GaugeStyle` | `"automatic"` | `automatic` is `linearCapacity`. |
+| `tint` | `string \| readonly string[]` | | A color, or a gradient's colors (spanning the whole bar). |
+| `animated` | `boolean` | `false` | A value change animates (`withAnimation`); otherwise it steps. |
+| `className`, `style`, `aria-label` | | | |
+
+```ts
+type GaugeStyle = "automatic" | "linearCapacity" | "accessoryLinear" | "accessoryLinearCapacity" | "accessoryCircular" | "accessoryCircularCapacity";
+```
+
+`type GaugeProps` is exported.
+
+### `Link` and `openLink`
+
+SwiftUI's `Link`. Alone it dims while held and opens on release; in a `List` row the row takes the press.
+
+```tsx
+<Link destination="https://example.com"><Text>Documentation</Text></Link>
+```
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `destination` | `string` | required | The URL. |
+| `children` | `ReactNode` | | Title or a `Label`, drawn in the tint. |
+| `tint` | `string` | accent | |
+| `disabled` | `boolean` | `false` | |
+| `openURL` | `(url: string) => boolean \| void` | | `.environment(\.openURL)`: return `true` when handled. By default a new tab opens. |
+| `className`, `style` | | | |
+
+`openLink(destination: string, openURL?)` runs the same open: calls `openURL`, and opens a new tab unless it returned `true`. `type LinkProps` is exported.
+
+## Input
+
+### `TextField`, `SecureField`, `TextEditor`
+
+SwiftUI's text inputs, with the glass caret, selection handles and text-edit menu.
+
+```tsx
+const [name, setName] = useState("");
+<TextField title="Name" text={name} onTextChange={setName} autoComplete="name" />
+<TextField title="Email" inputMode="email" autoCapitalize="none" />
+<TextField title="Notes" axis="vertical" lineLimit={[2, 5]} />
+<SecureField title="Password" />
+<TextEditor minHeight={120} />
+```
+
+Props shared by all three:
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `text` | `string` | | Controlled. Leave it out and the field keeps its own, from `defaultValue`. |
+| `defaultValue` | `string` | `""` | |
+| `onTextChange` | `(text: string) => void` | | |
+| `disabled` | `boolean` | `false` | Looks the same, takes no touches. |
+| `tint` | `string` | | Caret, handles, selection. |
+| `autoComplete` | `string` | | `.textContentType`, as autofill names it. |
+| `inputMode` | `"text" \| "email" \| "url" \| "numeric" \| "decimal" \| "tel" \| "search"` | | `.keyboardType`. |
+| `autoCapitalize` | `"none" \| "sentences" \| "words" \| "characters"` | | |
+| `autoCorrect` | `boolean` | | `SecureField` passes `false`. |
+| `onSubmit` | `() => void` | | Return, which also ends editing (a vertical field and an editor take it as a new line). |
+| `editMenu` | `boolean` | `true` | The glass text-edit menu after a selection. |
+| `name`, `id`, `autoFocus`, `onFocus`, `onBlur`, `aria-label`, `className`, `style` | | | |
+
+`TextField` adds:
+
+| Prop | Type | |
+| --- | --- | --- |
+| `title` | `string` | The placeholder (unless `prompt` is given) and what is spoken. |
+| `prompt` | `string` | |
+| `axis` | `"horizontal" \| "vertical"` | `vertical` grows with its text. |
+| `lineLimit` | `number \| readonly [number, number]` | `.lineLimit(n)` or `.lineLimit(a...b)`. |
+| `textFieldStyle` | `TextFieldStyle` | Default `"automatic"`. |
+| `label` | `ReactNode` | `LabeledContent(label) { TextField }`: the label, with the field beside it. |
+
+`SecureField` takes the shared props plus `title`, `prompt`, `textFieldStyle` and `label`. `TextEditor` adds `minHeight?: number` (`.frame(minHeight:)`, grows from there) and `height?: number` (fixed, scrolls inside).
+
+```ts
+type TextFieldStyle = "automatic" | "plain" | "roundedBorder";
+type TextFieldProps; type SecureFieldProps; type TextEditorProps;
+```
+
+### `useKeyboardInset(active: boolean, root: { current: HTMLElement | null })`
+
+While `active`, adds the on-screen keyboard's height (from `visualViewport`) to the bottom padding of the scroll view that contains `root` (a navigation page's scroller or a standalone `List`), as iOS adds it to the scroll view's inset. A laptop keyboard changes nothing. The text inputs use it themselves.
+
+## Lists and forms
+
+### `List` and `Form`
+
+SwiftUI's `List` and `Form` (on iOS, a grouped list). Children are `Section`s and rows; loose rows form a section with no header. Inside a `NavigationPage` the list uses the page's scroll view, so the title, bars and edge effect are over it; alone it scrolls itself.
+
+```tsx
+<List listStyle="insetGrouped">
+  <Section header="Toggle" footer="A footer explains what the section does.">
+    <Toggle defaultOn><Label title="Wi-Fi" icon={<Wifi size={20} />} /></Toggle>
+  </Section>
+  <Section header="Rows">
+    <Text subtitle="A second line">Two lines</Text>
+    <LabeledContent title="Version" value="1.0" />
+    <NavigationLink value="detail"><Text>Details</Text></NavigationLink>
+  </Section>
+</List>
+```
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `listStyle` | `ListStyle` | `"automatic"` | `.listStyle(_:)`. `automatic` is `insetGrouped`. Not on `Form`. |
+| `idiom` | `"phone" \| "pad" \| "duo"` | the page's, else phone | Whose metrics to use. |
+| `headerWeight` | `400 \| 600` | `600` | `.font` on the whole list reaches the headers and drops their semibold. |
+| `editMode` | `"inactive" \| "active"` | `"inactive"` | `\.editMode`: minus or selection circles at the leading edge, reorder handles at the trailing one. |
+| `selection` | `ReadonlySet<string>` | | `List(selection:)`, by row keys. In edit mode each row has a circle. |
+| `onSelectionChange` | `(next: Set<string>) => void` | | |
+| `children`, `aria-label`, `className`, `style` | | | |
+
+```ts
+type ListStyle = "automatic" | "insetGrouped" | "grouped" | "inset" | "plain" | "sidebar";
+type ListProps; // the props above
+```
+
+Controls go in directly as rows, as research's demos do: `Toggle`, `Stepper`, `Slider`, `Link`, `Button`, `NavigationLink`, `Picker`, `DatePicker`, `ColorPicker`, `SegmentedPicker` and the text inputs. A `Link`, a list-row `NavigationLink` and a `Button` with no style of its own (`automatic`, `plain`, `borderless`) make the whole row the press.
+
+### `Section`
+
+| Prop | Type | |
+| --- | --- | --- |
+| `header` | `ReactNode` | `Section("Title")` or `header:`. |
+| `footer` | `ReactNode` | |
+| `onDelete` | `(index: number) => void` | `.onDelete`: swipe to delete and minus circles in edit mode. Remove the row from your data; it fades and the rest close up. Rows need stable `key`s. |
+| `onMove` | `(from: number, to: number) => void` | `.onMove`: reorder handles in edit mode. |
+| `children` | `ReactNode` | Rows. |
+
+`type SectionProps` is exported.
+
+### Row views
+
+- `Text({ children, subtitle? })`: a row's text, with an optional second line.
+- `Label({ title?, icon? })`: an icon (accent-colored; pass a 20 pt Lucide icon) and its title.
+- `LabeledContent({ title?, value?, children? })`: a title with a trailing value (`children` overrides `value`).
+
+### `NavigationLink` (list row)
+
+`NavigationLink({ value: unknown, disabled?: boolean, children? })`: SwiftUI's `NavigationLink(value:)` as a list row. It draws the disclosure chevron, pushes `value` on the enclosing `NavigationStack` on release, stays highlighted beneath the new page and lets go on the way back. It only works as a row of a `List`, `Form` or `Section` (optionally wrapped in `SwipeActions`): the list reads its rows' types.
+
+This is a different component from `NavigationStackLink`, which is a plain pressable outside lists (see [Navigation](#navigation)). Both are `NavigationLink` in the source; the package exports the list row under that name and renames the other.
+
+### `SwipeActions`
+
+`.swipeActions(edge:)` on a row: wrap the row view. The outermost action takes a full swipe.
+
+```tsx
+<SwipeActions
+  trailing={[{ title: "Delete", role: "destructive", onAction: remove }, { title: "Pin", tint: "#FF9500" }]}
+  leading={[{ title: "Mark", tint: "#34C759" }]}
 >
-  {content}
-</Popover>
+  <NavigationLink value={item.id}><Text>{item.title}</Text></NavigationLink>
+</SwipeActions>
 ```
 
-A glass bubble sized to its content (at least 68 x 68, at most the window's room), pointing at its trigger or anchor. A tap outside or Escape dismisses. The content is mounted once: unseen while closed (it sizes the bubble ahead of time), in the bubble while open.
-
-## Sheet
-
-```tsx
-<Sheet
-  detents?: ("medium" | "large" | { fraction: number } | { height: number })[]   // default ["large"]
-  selectedDetent?: number                       // index in detents, controlled
-  defaultSelectedDetent?: number
-  onSelectedDetentChange?: (index: number) => void
-  dragIndicator?: "automatic" | "visible" | "hidden"   // automatic: shown with more than one detent
-  cornerRadius?: number
-  background?: string                           // one colour instead of the glass and the opaque look
-  dismissible?: boolean                         // default true; false: no dismissing drag, outside tap or Escape (a rubber band past the bottom)
-  contentInteraction?: "resizes" | "scrolls"    // default "resizes": a drag in the content resizes up to the largest detent, then scrolls
-  sizing?: "automatic" | "form" | "page" | { fittedHeight: number }   // on an iPad-sized window with no detents
-  trigger?: ReactElement
-  id? aria-label? aria-labelledby?
-  open? defaultOpen? onOpenChange?
->
-  {content}
-</Sheet>
+```ts
+type SwipeAction = { title: string; role?: "destructive"; tint?: string; icon?: ReactNode; onAction?: () => void };
+type SwipeActionsProps = { trailing?: SwipeAction[]; leading?: SwipeAction[]; children?: ReactNode };
 ```
 
-Below `large` it is glass and, on a phone, floats scaled 8 px in from the sides; at `large` it is opaque and fills the width. A finger drives it 1:1 (a rubber band past the ends), a release picks the detent its speed projects to or dismisses past halfway down, a tap on the grabber goes to the next detent, a wheel pulls it like a finger. The glass to opaque change happens at the middle under a finger and on a spring in time. A sheet opened from inside a sheet stacks over it. What scrolls inside is the content itself when it overflows, or an element marked `data-sheet-scroll`.
+### List helpers
 
-## FullScreenCover
+- `listBackground(style: ListStyle, scheme: "light" | "dark"): string`: the page color behind a list of that style (what a scroll edge effect fades to).
+- `styleSpec(style: ListStyle, margin = 16): StyleSpec`: the layout numbers a style uses (margins, insets, corner, gaps, sticky headers). `StyleSpec` itself is not exported.
+- `COLORS`: list colors per scheme, `COLORS.light` / `COLORS.dark`, each with `label`, `secondary`, `tertiary`, `separator`, `grouped`, `card`, `plain`, `highlight`, `accent`, `red`, `chevron`.
+- `ListRowAction` and `type ListRowKind = "link" | "press" | null | undefined`: the hook for a component that is a row and keeps its own state. Give the component a static `listRowKind(props)` returning its kind; inside the row, `useContext(ListRowAction)` is a ref to assign what a press does. `Picker` uses it for its navigation-link style.
+
+## Menus
+
+### `Menu`
+
+SwiftUI's `Menu`. A touch swells the source and opens the menu about 285 ms in; the source goes round and the panel grows out of it. A finger still down can slide on to a row and lift there to choose it.
 
 ```tsx
-<FullScreenCover background? trigger? id? aria-label? aria-labelledby? open? defaultOpen? onOpenChange?>{content}</FullScreenCover>
-```
-
-The whole window, opaque, sliding up on the sheet's spring. No drag; Escape dismisses.
-
-## Menu
-
-```tsx
-<Menu
-  label?: ReactNode                             // drawn as a Button
-  variant? size? tint? icon?                    // that Button's (default variant "glass")
-  trigger?: ReactElement                        // your own trigger instead: cloned with the handlers, ref and aria attributes
-  order?: "automatic" | "fixed" | "priority"   // default "automatic": a menu that opens upward lists from the bottom
-  align?: "center" | "trailing"                 // default "center"
-  disabled?: boolean
-  aria-label?: string                           // the menu's label; a string `label` is used otherwise
-  open? defaultOpen? onOpenChange?
-  className? style?                             // on the trigger's box
->
-  <MenuItem onSelect? icon? subtitle? role?: "destructive" disabled? keepOpen? textValue?>{title}</MenuItem>
-  <MenuCheckboxItem checked onCheckedChange? icon? subtitle? disabled? keepOpen? textValue?>{title}</MenuCheckboxItem>
-  <MenuRadioGroup value onValueChange? title?>
-    <MenuRadioItem value icon? subtitle? disabled? textValue?>{title}</MenuRadioItem>
-  </MenuRadioGroup>
-  <MenuSeparator />
-  <MenuSection title?>{items}</MenuSection>
-  <Submenu label icon? disabled? order? textValue?>{items}</Submenu>
-  <MenuGroup size?: "small" | "medium">{MenuItems}</MenuGroup>   // a row of cells: medium holds 3 (icon over title), small 4 (icons); the rest go on as rows
+<Menu label="Options">
+  <MenuButton title="Copy" icon={<Copy size={20} />} action={copy} />
+  <MenuToggle title="Bold" isOn={bold} onChange={setBold} />
+  <MenuDivider />
+  <MenuSection title="Sort">
+    <MenuButton title="Name" action={byName} />
+  </MenuSection>
+  <Submenu title="More">
+    <MenuButton title="Delete" role="destructive" action={remove} />
+  </Submenu>
 </Menu>
 ```
 
-A press on the trigger swells it and, lifted or held, opens the menu about 270 ms in (iPad sooner): the trigger goes round and the glass panel grows out of it, top-aligned with it, opening upward when there's no room below. A finger still down can slide on to a row (a capsule highlight follows it) and lift there to choose; lifted, a tap on a row chooses and a tap outside closes. The open panel leans and lights after a finger. A submenu opens over its parent on a phone (its title row goes back) and beside it on an iPad, on a tap or when a finger rests on it. `textValue` is what type-ahead and an icon-only cell's label read when the title isn't a string.
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `label` | `ReactNode` | | The source's label. |
+| `children` | `ReactNode` | | Items as JSX (`MenuButton`, `MenuToggle`, `MenuDivider`, `MenuSection`, `Submenu`, `MenuControlGroup`). |
+| `items` | `MenuNode[]` | | Items as data, instead of `children`. |
+| `buttonStyle` | `ButtonStyleName \| "none"` | `"glass"` | The source button's style. `"none"` draws only `label`, with no button. |
+| `tint`, `icon` | as on `Button` | | The source button's. |
+| `order` | `MenuOrder` | `"automatic"` | `.menuOrder`. |
+| `disabled` | `boolean` | `false` | |
+| `align` | `"center" \| "trailing"` | `"center"` | Where the panel lines up with the source. |
+| `renderSource` | `(props) => ReactNode` | | Draw your own source; spread the props it gets (handlers, `ref`, ARIA) on it. |
+| `defaultOpen` | `boolean` | `false` | Open as soon as it can (for stills). |
+| `aria-label`, `className`, `style` | | | |
 
-Keyboard: Enter, Space or ArrowDown on the trigger open it; ArrowUp/ArrowDown/Home/End walk the rows, letters find one, Enter or Space chooses, ArrowRight opens a submenu and ArrowLeft leaves it, Escape or Tab closes, and focus returns to the trigger. The panel is `role="menu"` (labelled), rows are `menuitem`, `menuitemcheckbox` or `menuitemradio` with `aria-checked`; the trigger has `aria-haspopup="menu"`, `aria-expanded` and `aria-controls`.
+`type MenuProps` is exported.
 
-## ContextMenu
+### Menu items
+
+| Component | Props | SwiftUI |
+| --- | --- | --- |
+| `MenuButton` | `title: string`, `subtitle?`, `icon?: ReactNode`, `role?: "destructive" \| "cancel"`, `disabled?`, `action?: () => void`, `keepOpen?: boolean` | `Button` in a menu |
+| `MenuToggle` | `title`, `subtitle?`, `icon?`, `disabled?`, `keepOpen?`, `isOn: boolean`, `onChange?: (on: boolean) => void` | `Toggle` in a menu: a check when on |
+| `MenuDivider` | none | `Divider()` |
+| `MenuSection` | `title?: string`, `children` | `Section(title)` |
+| `Submenu` | `title: string`, `icon?`, `disabled?`, `order?: MenuOrder`, `children` | `Menu` inside a menu |
+| `MenuControlGroup` | `size?: "small" \| "medium"` (default `"medium"`), `children` | `ControlGroup`: `.compactMenu` is `small`, `.menu` is `medium` |
+
+These render nothing themselves: the menu reads them into `MenuNode` data.
+
+```ts
+type MenuNode =
+  | { kind: "button"; title: string; subtitle?: string; icon?: ReactNode; role?: "destructive" | "cancel"; disabled?: boolean; action?: () => void; keepOpen?: boolean; checked?: boolean; checkable?: boolean }
+  | { kind: "divider" }
+  | { kind: "section"; title?: string; items: MenuNode[] }
+  | { kind: "menu"; title: string; icon?: ReactNode; disabled?: boolean; items: MenuNode[]; order?: MenuOrder }
+  | { kind: "group"; size: "small" | "medium"; items: MenuNode[] };
+
+type MenuOrder = "automatic" | "fixed" | "priority";
+```
+
+### `ContextMenu`
+
+`.contextMenu { items } preview: { preview }`. A long press lifts what it wraps out of the page; at 0.7 s the page dims and the panel grows under it.
 
 ```tsx
-<ContextMenu
-  menu: ReactNode                               // the items, as in Menu
-  preview?: ReactNode                           // shown 240 x 160 in place of the lifted content
-  disabled? aria-label? className? style?
-  open? defaultOpen? onOpenChange?
->
-  {content}
+<ContextMenu items={items} preview={<img src={photo} width={240} />}>
+  <div className="card">Hold me</div>
 </ContextMenu>
 ```
 
-A long press lifts the content: it creeps up under the finger, and at 0.7 s the page dims (no blur) and the panel grows under it (above it on an iPad). Lifted or moved before then, nothing happens. A secondary click, the context-menu key or Shift+F10 open it at once. Clicks on the content pass through.
+Props: `children: ReactNode` (required), `items?: MenuNode[]` or `menu?: ReactNode` (JSX items), `preview?: ReactNode`, `disabled?: boolean`, `aria-label`, `style`, `className`.
 
-## MenuPicker
+### `MenuPicker`
+
+`Picker(selection:) { }.pickerStyle(.menu)`: the value and an up-down chevron in the accent color; the menu checks the selection.
 
 ```tsx
-<MenuPicker<T extends string>
-  options: { value: T; label: string; icon?: ReactNode; disabled?: boolean }[]
-  value?: T
-  defaultValue?: T                              // default: the first option
-  onValueChange?: (value: T) => void
-  tint?: string                                 // the trigger's colour, default the accent blue
-  order?: "automatic" | "fixed" | "priority"   // default "fixed"
-  disabled?: boolean
-  name?: string                                 // a hidden input holding the value
-  aria-label? className? style?
-  open? defaultOpen? onOpenChange?
+<MenuPicker options={[{ value: "v", title: "Vanilla" }, { value: "c", title: "Chocolate" }]} selection={flavor} onChange={setFlavor} aria-label="Flavor" />
+```
+
+Props: `options: PickerOption<T>[]`, `selection: T`, `onChange?: (value: T) => void`, `tint?: string`, `order?: MenuOrder` (default `"fixed"`), `disabled?: boolean`, `aria-label`.
+
+```ts
+type PickerOption<T> = { value: T; title: string; icon?: ReactNode; disabled?: boolean };
+```
+
+### `MenuAnchor`
+
+A menu on any source you draw. `children` is a render function that gets the source props to spread on your element.
+
+```tsx
+<MenuAnchor items={items} align="trailing">
+  {(source) => <button {...source}>More</button>}
+</MenuAnchor>
+```
+
+Props: `items: MenuNode[]`, `children: (source) => ReactNode`, `order?` (default `"automatic"`), `align?` (default `"center"`), `disabled?`, `aria-label`, and options for a menu that grows out of something larger than its source: `anchor?: RefObject<HTMLElement | null>`, `openAfter?: number` (ms from touch-down), `onMorph?: () => void`, `keepFocus?: boolean`, `fadeOut?: boolean`.
+
+## Navigation
+
+### `NavigationStack`, `NavigationPage`
+
+SwiftUI's `NavigationStack` with `.navigationDestination(for:)`. Pages are `NavigationPage` elements: `root` is the first, and `destination` turns a pushed value into the next. Push with a list-row `NavigationLink`, `NavigationStackLink`, or `useNavigation().push`.
+
+```tsx
+const destination = (id: number) => (
+  <NavigationPage title={`Detail ${id}`} titleDisplayMode="inline">
+    <List>…</List>
+  </NavigationPage>
+);
+
+<NavigationStack
+  idiom="phone"
+  destination={destination as never}
+  root={
+    <NavigationPage
+      title="Title"
+      toolbar={
+        <>
+          <ToolbarItem placement="topBarLeading" title="Cancel" />
+          <ToolbarItem title="Add" icon={Plus} onAction={add} />
+        </>
+      }
+    >
+      <List>
+        <NavigationLink value={1}><Text>Row 1</Text></NavigationLink>
+      </List>
+    </NavigationPage>
+  }
 />
 ```
 
-The value and an up-down chevron; its menu checks the selection (`menuitemradio` rows).
+`destination` is typed `(value: never) => ...`, so a typed function needs a cast, as above.
 
-Menus share the presentations' behaviour (portal, focus, Escape, controlled or not, fallbacks, reduced motion). Under `fallback="none"` the panel is drawn opaque, since a menu over the page needs a backing to be read.
-## TabView
+`NavigationStack` props:
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `root` | `ReactElement<NavigationPageProps>` | required | The root `NavigationPage`. |
+| `destination` | `(value: never) => ReactElement<NavigationPageProps>` | | The page of a pushed value. |
+| `path` | `unknown[]` | | SwiftUI's `path`: controlled if given. |
+| `onPathChange` | `(path: unknown[]) => void` | | |
+| `idiom` | `"phone" \| "pad" \| "duo"` | `"phone"` | |
+| `metrics` | `Metrics` | the idiom's | Bar metrics of this window (see `phoneMetrics`, `padMetrics`, `duoMetrics`, `useSheetMetrics`). |
+| `tabBar` | `"top" \| "bottom"` | | The stack is under a `TabView`'s bar: `top` (iPad) moves the root title and edge effect for the tab bar. |
+| `backIcon` | Lucide icon component | Lucide chevron | The back button's glyph. `SystemBackChevron` is the stock one. |
+| `inlineTitleOffset` | `number` | `0` | Shifts the inline title (pt), for apps that swap the system font. |
+| `className`, `style` | | | |
+
+`NavigationPage` props (it renders nothing itself; the stack reads them):
+
+| Prop | Type | |
+| --- | --- | --- |
+| `title` | `string` | `.navigationTitle`. |
+| `subtitle` | `string` | `.navigationSubtitle`. |
+| `titleDisplayMode` | `TitleDisplayMode` | `.navigationBarTitleDisplayMode`. |
+| `scrollEdgeEffectStyle` | `ScrollEdgeEffectStyle` | `.scrollEdgeEffectStyle(_:for:)`. |
+| `scrollEdgeEffectHidden` | `boolean` | `.scrollEdgeEffectHidden`. |
+| `toolbar` | `ReactNode` | `.toolbar { }`: `ToolbarItem`, `ToolbarItemGroup`, `ToolbarSpacer`. |
+| `searchable` | `boolean` | `.searchable`: reserves the search field's place and look. |
+| `backButtonHidden` | `boolean` | `.navigationBarBackButtonHidden`. |
+| `background` | `string` | Color behind the content; default the system background. |
+| `backdrop` | `ReactNode` | Behind the content, fixed while the content scrolls. |
+| `children` | `ReactNode` | The page's content. |
+
+```ts
+type TitleDisplayMode = "automatic" | "inline" | "large";
+type ScrollEdgeEffectStyle = "automatic" | "soft" | "hard";
+type NavigationStackProps; type NavigationPageProps;
+```
+
+### Toolbar items
+
+All three render nothing themselves; `NavigationPage` reads them from `toolbar`. `placement` is one of `"topBarLeading" | "topBarTrailing" | "principal" | "bottomBar" | "status"` (the type itself is not exported); the default is `"topBarTrailing"`.
+
+- `ToolbarItem`: `placement?`, `title?: string` (the title, or the accessibility label with an icon), `icon?` (Lucide icon component), `onAction?: () => void`, `disabled?: boolean`, `tint?: string`, `prominent?: boolean` (`.buttonStyle(.borderedProminent)`), `sharedBackground?: boolean` (`false` is `.sharedBackgroundVisibility(.hidden)`), `id?: string` (stable across pages, so a kept item morphs instead of crossfading; default its title), `menu?: MenuNode[]` (a touch opens this menu).
+- `ToolbarItemGroup`: `placement?`, `children` (items). Items inside take the group's placement.
+- `ToolbarSpacer`: `sizing?: "flexible" | "fixed"`, `placement?`.
+
+### `NavigationStackLink`
+
+`NavigationStackLink({ value: unknown, children?, style?, className? })`: SwiftUI's `NavigationLink(value:)` outside a list. Renders a `<button>` that pushes `value` on the enclosing stack on click. In research's source this is `NavigationLink` in `navigation/NavigationStack`; the package exports it as `NavigationStackLink` because the list row (`NavigationLink`, above) owns that name. Inside a `List`, use the list-row `NavigationLink`.
+
+### Hooks
+
+- `useNavigation()`: `{ push(value: unknown): void; pop(): void; path: unknown[] } | null`. SwiftUI's `\.dismiss` (`pop`) and path access, from inside a stack's page.
+- `useNavigationPage()`: the page a component is in, or `null`: `{ setBackground(color: string | null): void; idiom: "phone" | "pad" | "duo"; width: number; trailingInset: number }`. A `List` uses it to take the page's scroll view and set the background.
+
+### `SystemBackChevron`
+
+`SystemBackChevron({ size = 24 })`: a stock app's back chevron, as an SVG in `currentColor`. Pass it as `backIcon`.
+
+### `EdgeEffect`
+
+The scroll edge effect on its own: content under a bar gets a variable blur and the page's background laid over it.
+
+Props: `edge?: "top" | "bottom"` (default `"top"`), `style: EdgeStyle`, `height: number`, `background: string` (the page color), `scheme: "light" | "dark"`. Nothing between it and the content may be a backdrop root (no opacity, mask or filter).
+
+```ts
+type EdgeStyle = "hard" | "soft" | "blur";
+```
+
+### Bar metrics
+
+`type Metrics` holds a window's bar geometry (safe top, bar and item heights, side margins, gaps, large title, bottom bar, search placement, the Duo's column). Values for each device:
+
+- `PHONE: Metrics`: iPhone with the default system UI.
+- `phoneMetrics(ui?: SystemUI): Metrics`: iPhone for the given status bar and cutout switches.
+- `padMetrics(fullScreen: boolean, ui?: SystemUI): Metrics`: iPad full screen, or a window (leading items past the window controls).
+- `duoMetrics(screen: "outer" | "innerLandscape" | "innerPortrait", ui?: SystemUI): Metrics`: the iPhone Duo's screens.
+
+## Pickers
+
+### `Picker` and `pickerDestination`
+
+SwiftUI's `Picker(_:selection:)` over string options, with `.pickerStyle`.
 
 ```tsx
-<TabView<T extends string | number>
-  value?: T
-  defaultValue?: T                             // default: the first tab
-  onValueChange?: (value: T) => void           // a tap, a drag's lift-off, the keyboard, a More row
-  variant?: "automatic" | "sidebarAdaptable" | "tabBarOnly"   // sidebarAdaptable: wide pad windows show a sidebar, the top bar a sidebar toggle
-  minimizeBehavior?: "automatic" | "onScrollDown" | "onScrollUp" | "never"   // phone: the bar shrinks into the selected tab's circle while the content scrolls
-  accessory?: ReactNode                        // phone: glass above the bar (a now-playing row), beside the minimized bar
-  idiom?: "auto" | "phone" | "pad" | "duo"     // default "auto": the provider's idiom; "duo": the foldable layouts
-  placement?: "automatic" | "sidebar" | "tabBar"   // duo with variant="sidebarAdaptable": "sidebar" floats a sidebar
-  customizable?: boolean                       // pad: the sidebar's Edit, and holding a top-bar item to customize the bar
-  sidebarFocused?: boolean                     // pad: the selected sidebar row as with keyboard focus (blue, default) or without (gray)
-  safeAreaInsets?: Partial<{ top; left; bottom; right }>   // overrides env(safe-area-inset-*) per side
-  icons?: Partial<TabViewIcons>                // the pad bars' glyphs (sidebar, hideSidebar, chevronLeft/Right/Down, done, lock) as 24-unit SVG content
-  aria-label?: string                          // names the tablist
-  className? style?
->
-  <Tab<T>
-    value: T
-    label: string
-    icon: ReactNode                            // 24 px, currentColor (Lucide icons fit)
-    badge?: number | string                    // 0 and "" hide it
-    role?: "search"                            // the search tab: its own circle on phones, the bar's trailing button on pads
-    customizationId?: string
-    customizationBehavior?: "automatic" | "reorderable" | "disabled"
-    placement?: "automatic" | "pinned" | "sidebarOnly" | "optional"
-    defaultVisibility?: "automatic" | "hidden"
-    sidebarItem?: { onDelete?; thumbnail?; wraps?; locked?; fixedInSection? }
-  >
-    {content}
+<Picker title="Flavor" options={FLAVORS} selection={flavor} onChange={setFlavor} pickerStyle="segmented" />
+<Picker title="Menu Picker" options={FLAVORS} defaultSelection="Chocolate" pickerStyle="menu" />
+<Picker title="Navigation Picker" options={FLAVORS} pickerStyle="navigationLink" />
+<Picker title="Flavor" options={FLAVORS} pickerStyle="wheel" />
+```
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `title` | `string` | required | The label. |
+| `options` | `string[]` | required | |
+| `selection` | `string` | | Controlled. Leave it out and it keeps its own, from `defaultSelection`. |
+| `defaultSelection` | `string` | first option | |
+| `onChange` | `(v: string) => void` | | |
+| `pickerStyle` | `PickerStyle` | `"automatic"` | `segmented` is a `SegmentedPicker`, `menu` (and `automatic`) a labeled row with a `MenuPicker`, `wheel` a `Wheel`, `navigationLink` a row that pushes a list of the options. |
+| `disabled` | `boolean` | `false` | |
+| `tint` | `string` | | The menu style's color. |
+
+```ts
+type PickerStyle = "automatic" | "segmented" | "menu" | "navigationLink" | "wheel";
+```
+
+A `navigationLink` picker must be a row of a `List`/`Form` inside a `NavigationStack`, and the stack's `destination` must try `pickerDestination` first:
+
+```tsx
+const destination = useCallback((value: unknown) => pickerDestination(value) ?? <NavigationPage title="Detail" />, []);
+<NavigationStack destination={destination as never} root={…} />
+```
+
+`pickerDestination(value: unknown): ReactElement<NavigationPageProps> | null` returns the options page for a picker's pushed value, or `null` for your own values.
+
+### `DatePicker`
+
+`DatePicker(_:selection:in:displayedComponents:)` with `.datePickerStyle`. `compact` (and `automatic`) is a label and pills that pop up a calendar or a time wheel; `graphical` the calendar in place; `wheel` the columns in place. Names, order and clock come from `locale` through `Intl`. In a `List` or `Form`, give it directly as a row.
+
+```tsx
+<DatePicker selection={date} onChange={setDate}><Text>Date &amp; Time</Text></DatePicker>
+<DatePicker selection={date} onChange={setDate} displayedComponents="date" datePickerStyle="graphical"><Text>Calendar</Text></DatePicker>
+<DatePicker selection={date} onChange={setDate} displayedComponents="hourAndMinute" datePickerStyle="wheel" locale="en-US"><Text>Time</Text></DatePicker>
+```
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `children` | `ReactNode` | | The label. |
+| `label` | `ReactNode` | | The label, if not `children`. |
+| `selection` | `Date` | | Controlled. |
+| `defaultSelection` | `Date` | now | |
+| `onChange` | `(d: Date) => void` | | |
+| `displayedComponents` | `DatePickerComponents` | `"dateAndTime"` | |
+| `datePickerStyle` | `DatePickerStyle` | `"automatic"` | |
+| `in` | `{ min?: Date; max?: Date }` | | |
+| `disabled` | `boolean` | `false` | |
+| `labelsHidden` | `boolean` | `false` | |
+| `locale` | `string` | the browser's | BCP 47. |
+| `now` | `Date` | | "Today", for the calendar's highlighted day. |
+| `tint` | `string` | | |
+| `style`, `className` | | | |
+
+`firstLayout?: boolean` also exists, only for comparing a graphical row with an iOS capture.
+
+```ts
+type DatePickerComponents = "date" | "hourAndMinute" | "dateAndTime";
+type DatePickerStyle = "automatic" | "compact" | "graphical" | "wheel";
+```
+
+### `ColorPicker`
+
+`ColorPicker(_:selection:supportsOpacity:)`: a label and the well, whose sheet (a popover on an iPad-width window) has the grid, the spectrum and the sliders. In a `List` or `Form`, give it directly as a row.
+
+```tsx
+<ColorPicker selection={color} onChange={setColor}><Text>Color</Text></ColorPicker>
+```
+
+Props: `children?` (label), `selection?: string`, `defaultSelection?: string`, `onChange?: (color: string) => void`, `supportsOpacity?: boolean` (default `true`), `disabled?` (default `false`), `labelsHidden?` (default `false`), `style`, `className`. Colors are `#RRGGBB[AA]`, or `color(display-p3 ...)` past sRGB.
+
+### `Calendar`
+
+The graphical date picker's month view on its own: swiped or stepped by its arrows; its title opens month and year wheels.
+
+Props: `selection: Date`, `onChange: (d: Date) => void`, `today: Date`, `locale: string` (all required), `layout?: CalendarLayout` (default `"inline"`), `min?: Date`, `max?: Date`, `tint?: string`, `wheelBox?: { x: number; y: number; width: number }` (where the month and year wheels sit), `footer?: ReactNode`, `style?`.
+
+```ts
+type CalendarLayout = "inline" | "popup" | "regular" | "duo";
+```
+
+### `Wheel` and `TimeWheel`
+
+`Wheel` is the wheel picker itself, `.datePickerStyle(.wheel)`'s columns and `.pickerStyle(.wheel)`'s. It follows a finger or a mouse every frame; a scroll wheel moves it too.
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `columns` | `WheelColumn[]` | required | |
+| `values` | `Record<string, number>` | required | Each column's row, by column `id`. |
+| `onChange` | `(id: string, index: number, from: number) => void` | required | A column came to rest on a row (and the row it left). |
+| `onCommit` | `() => void` | | What is under the band changed while moving. |
+| `width` | `number` | required | |
+| `height`, `center` | `number` | measured defaults | |
+| `row` | `number` | 32 | Row pitch: 32 in a date picker, 30 in a `Picker`. |
+| `bandInset` | `number` | measured default | The band's inset from the sides. |
+| `fontSize` | `number` | date picker sizes | |
+| `disabled`, `style`, `aria-label` | | | |
+
+```ts
+type WheelColumn = {
+  id: string;
+  x: [number, number];       // left of the rows: [outside the band, in it]
+  width: [number, number];   // their width: [outside the band, in it]
+  before?: (index: number) => string;
+  lone?: { index: number; end: number };
+  min?: number;              // rows run from min to max; absent for looping and date columns
+  max?: number;
+  text: (index: number) => string;
+  loop?: number;             // a looping column's period
+  enabled?: (index: number) => boolean; // rows that cannot be picked read gray
+  align: "left" | "right" | "center";
+  label: string;             // the column's accessible label
+  valueText: (index: number) => string; // spoken value
+};
+```
+
+`TimeWheel({ value: Date, onChange: (d: Date) => void, locale: string, width: number, height?, center?, disabled? })` is a `Wheel` with the hour, minute and (for 12-hour locales) period columns.
+
+## Presentation
+
+Alerts, dialogs and popovers are portals over the page with a dim, focus kept inside and Escape handling. They are controlled: render them with `isPresented` and close them in `onDismiss`.
+
+### `Alert`
+
+`.alert(title, isPresented:) { actions } message: { message }`. Centered in the safe area over a dim; refuses touches outside; Escape takes its cancel button if it has one.
+
+```tsx
+<Alert
+  title="Delete Item?"
+  message="This cannot be undone."
+  actions={[{ title: "Cancel", role: "cancel" }, { title: "Delete", role: "destructive", action: remove }]}
+  isPresented={open}
+  onDismiss={() => setOpen(false)}
+/>
+```
+
+Props: `title: string`, `message?: string`, `actions?: PresentationAction[]` (default one "OK"), `field?: { placeholder: string; value: string; onChange: (value: string) => void }` (a text field in the alert), `isPresented: boolean`, `onDismiss?: () => void`, `glass?: { frostSize?: number; tableSize?: number }` (fitting).
+
+### `ConfirmationDialog`
+
+`.confirmationDialog(title, isPresented:, titleVisibility:)`: a bubble pointing at `source`. A tap outside dismisses; a `cancel` action is not drawn, Escape does it.
+
+Props: `title: string`, `titleVisibility?: "visible" | "hidden" | "automatic"` (default `"automatic"`; the title shows only with `"visible"`), `message?: string`, `actions: PresentationAction[]`, `source?: RefObject<HTMLElement | null> | Frame` (an element, or a frame in the window), `isPresented`, `onDismiss?`, `glass?`.
+
+### `Popover`
+
+`.popover(isPresented:, arrowEdge:) { content }`: a bubble sized to its content, pointing at `source`. A tap outside dismisses.
+
+```tsx
+const anchor = useRef<HTMLButtonElement>(null);
+<button ref={anchor} onClick={() => setOpen(true)}>Show</button>
+<Popover source={anchor} isPresented={open} onDismiss={() => setOpen(false)}>
+  <div style={{ padding: 16 }}>Hello from a popover</div>
+</Popover>
+```
+
+Props: `children: ReactNode`, `source?: RefObject<HTMLElement | null> | Frame`, `arrowEdge?: "top" | "bottom" | "leading" | "trailing"`, `compactAdaptation?: "popover" | "none" | "sheet" | "automatic"` (default `"popover"`; on a phone or the Duo's outer screen, `sheet` or `automatic` presents the content in a large `Sheet` instead), `minTop?: number`, `isPresented`, `onDismiss?`, `glass?`.
+
+```ts
+type PresentationAction = { title: string; role?: "destructive" | "cancel"; action?: () => void };
+type Frame = { x: number; y: number; width: number; height: number };
+```
+
+### `PresentationRoot` and `usePresentationEnvironment`
+
+Where presentations of everything inside go: the idiom and the window they center in. Without one, the browser window is the window, and its width picks phone (under 668) or iPad.
+
+```tsx
+<PresentationRoot idiom="phone" window={{ x: 0, y: 0, width: 402, height: 874 }} root={frameElement}>
+  {children}
+</PresentationRoot>
+```
+
+Props: `idiom?: Idiom`, `window?: { width: number; height: number; x: number; y: number } | null`, `root?: HTMLElement | null` (portal into this element instead of `document.body`), `children` (required). Unset props inherit from an outer root.
+
+`usePresentationEnvironment()` returns `{ idiom: Idiom; window: { width; height; x; y } | null; root: HTMLElement | null }`, with `window` tracking the browser window when none was given. `type PresentationEnvironment` describes the context value.
+
+```ts
+type Idiom = "phone" | "pad" | "duoOuter" | "duoInner";
+```
+
+`roomOf(idiom: Idiom, w: number, h: number)` returns where a bubble may go in a window of that size: `{ minX, maxX, minY, maxY, maxHeight, panelTop, panelBottom }`.
+
+### Lower-level presentation pieces
+
+- `PresentationLayer({ scheme, dim, phase, onOutside, frame, root, children })`: the portal, dim and scrim the presentations share. `phase` is `"closed" | "rehearsing" | "opening" | "open" | "closing"`; it renders nothing when closed.
+- `usePresentation(panel, isPresented, onFrame, inSpring, outSpring, afterOpen, afterClose, rehearsal)`: runs one presentation's phases (waits for its glass, runs the entry spring, then the exit) and returns the current phase. Springs are `{ response: number; damping: number }`.
+- `VibrantFill({ scheme, style?, className? })` and `VibrantText({ scheme, ink, size, weight, lineHeight, children: string, style?, className? })`: the glass panels' vibrant inks, drawn as backdrop color matrices of what is under them. `ink` is `"fill" | "secondary" | "destructive"`.
+
+## Segmented picker
+
+### `SegmentedPicker`
+
+`Picker(...).pickerStyle(.segmented)`, with a glass thumb that lifts under a finger and can be dragged between segments.
+
+```tsx
+<SegmentedPicker
+  aria-label="View"
+  segments={[{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month" }]}
+  selection={view}
+  onChange={setView}
+/>
+```
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `segments` | `Segment<T>[]` | required | |
+| `selection` | `T` | | Controlled. Leave it out and it keeps its own, from `defaultSelection`. |
+| `defaultSelection` | `T` | | |
+| `onChange` | `(value: T) => void` | | After the lift that changes it, never during a drag. |
+| `disabled` | `boolean` | `false` | The whole control at alpha 0.5. |
+| `fixed` | `boolean` | `false` | `.fixedSize()`: as wide as its labels need. |
+| `controlSize` | `"mini" \| "small" \| "regular" \| "large" \| "extraLarge"` | | 32 pt tall, 49 for `large` and `extraLarge`. |
+| `tint` | `string` | | Accepted and ignored, as on iOS 27.2. |
+| `aria-label`, `id`, `className`, `style` | | | |
+
+```ts
+type Segment<T> = {
+  value: T;              // .tag
+  label?: string;        // with an icon too, the title alone is drawn
+  icon?: ReactNode;      // a 17 pt Lucide icon
+  disabled?: boolean;
+  "aria-label"?: string; // for an icon
+};
+type SegmentedPickerProps<T>;
+```
+
+`SEGMENTED_COLORS`: `{ light, dark }`, each `{ track, thumb, label, off }`.
+
+## Sheet
+
+### `Sheet`
+
+`.sheet(isPresented:) { content }` with its presentation modifiers. A touch drives it directly every frame. Below `large` it is glass and, on a phone, floats; `large` is opaque and fills the width. Sheets nest: a `Sheet` inside a sheet's content presents over it.
+
+```tsx
+<Sheet isPresented={open} onDismiss={() => setOpen(false)} detents={["medium", "large"]} aria-label="Details">
+  <SheetContent />
+</Sheet>
+```
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `isPresented` | `boolean` | required | |
+| `onDismiss` | `() => void` | | |
+| `detents` | `Detent[]` | `["large"]` | `.presentationDetents`. |
+| `selectedDetent` | `number` | `0` | Index in `detents` it opens at. |
+| `onSelectedDetentChange` | `(index: number) => void` | | |
+| `dragIndicator` | `"automatic" \| "visible" \| "hidden"` | `"automatic"` | `automatic` shows it with more than one detent. |
+| `cornerRadius` | `number` | | `.presentationCornerRadius`. |
+| `background` | `string` | | `.presentationBackground`: a color instead of the glass and the opaque look. |
+| `interactiveDismissDisabled` | `boolean` | `false` | |
+| `contentInteraction` | `"automatic" \| "resizes" \| "scrolls"` | `"automatic"` | `resizes` (the default behavior) has a drag in the content resize the sheet until the largest detent. |
+| `sizing` | `Sizing` | `"automatic"` | `.presentationSizing`: on a regular-width window, what it is with no detents. |
+| `aria-label` | `string` | `"Sheet"` | |
+| `children` | `ReactNode` | | |
+
+`glass?: { frostSize?: number; tableSize?: number; tintAmount?: number }` is also accepted, for fitting.
+
+```ts
+type Detent = "medium" | "large" | { fraction: number } | { height: number };
+type Sizing = "automatic" | "form" | "page" | { fittedHeight: number };
+type SheetProps;
+```
+
+### `FullScreenCover`
+
+`.fullScreenCover(isPresented:)`. Props: `isPresented: boolean`, `onDismiss?`, `background?: string`, `children?`, `aria-label` (default `"Cover"`).
+
+### `useSheetMetrics(): Metrics`
+
+The bar metrics inside the sheet this is in (phone metrics outside any sheet). Give a `NavigationStack` inside a sheet `metrics={useSheetMetrics()}`.
+
+### `CloseGlyph`, `ConfirmGlyph`
+
+`({ size = 24 })`: the glyphs of `Button(role: .close)` and `.confirm`, as SVGs in `currentColor`.
+
+## Slider
+
+### `Slider`
+
+SwiftUI's `Slider`, with the glass thumb that lifts under a finger.
+
+```tsx
+<Slider value={volume} onChange={setVolume} aria-label="Volume" minimumValueLabel={<Volume size={20} />} maximumValueLabel={<Volume2 size={20} />} />
+<Slider defaultValue={5} in={[0, 10]} step={1} aria-label="Brightness" />
+```
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `value` | `number` | | Controlled. Leave it out and it keeps its own, from `defaultValue`. |
+| `defaultValue` | `number` | | |
+| `onChange` | `(value: number) => void` | | Per frame of a drag and of the run-on after it. |
+| `in` | `[number, number]` | `[0, 1]` | |
+| `step` | `number` | | Ticks at every step come with it. |
+| `neutralValue` | `number` | | The fill runs from here to the thumb. |
+| `enabledBounds` | `[number, number]` | | Only the upper bound stops a drag, as on iOS 27.2. |
+| `ticks` | `number[]` | | Marks at these values. |
+| `label`, `currentValueLabel` | `string` | | Spoken only. |
+| `minimumValueLabel`, `maximumValueLabel` | `ReactNode` | | |
+| `onEditingChanged` | `(editing: boolean) => void` | | `true` at the first change of a drag, `false` when the value has stopped. |
+| `tint` | `string` | accent | |
+| `disabled` | `boolean` | `false` | |
+| `thumbHidden` | `boolean` | `false` | `.sliderThumbVisibility(.hidden)`. |
+| `animated` | `boolean` | `false` | A new `value` from outside springs there instead of jumping. |
+| `idiom` | `"phone" \| "pad" \| "duo"` | `"phone"` | Whose feel to match (an iPad's pan holds a moment longer). |
+| `aria-label`, `id`, `className`, `style` | | | |
+
+`SLIDER_COLORS`: `{ light, dark }`, each `{ tint, track, tick, label }`. `type SliderProps` is exported.
+
+## Switch
+
+### `Toggle` (alias `Switch`)
+
+SwiftUI's `Toggle` with the switch style. `Switch` is the same component.
+
+```tsx
+<Toggle defaultOn>
+  <Label title="Wi-Fi" icon={<Wifi size={20} />} />
+</Toggle>
+<Toggle isOn={airplane} onChange={setAirplane}>Airplane Mode</Toggle>
+<Switch isOn={on} onChange={setOn} labelsHidden aria-label="Enabled" />
+```
+
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `isOn` | `boolean` | | Controlled. Leave it out and it keeps its own, from `defaultOn`. |
+| `defaultOn` | `boolean` | `false` | |
+| `onChange` | `(isOn: boolean) => void` | | On release, never during a drag. |
+| `tint` | `string` | system green | The on color. |
+| `disabled` | `boolean` | `false` | |
+| `children` | `ReactNode` | | The label, at the leading edge; the switch at the trailing one. |
+| `labelsHidden` | `boolean` | `false` | The label is only spoken. |
+| `idiom` | `"phone" \| "pad" \| "duo"` | `"phone"` | Whose feel to match (an iPad's pan has a gate). |
+| `aria-label`, `id`, `className`, `style` | | | |
+
+`SWITCH_COLORS`: `{ light, dark }`, each `{ on, off, label }`. `type ToggleProps` is exported.
+
+## System UI
+
+For pages that draw a whole device screen (a phone frame), the library can draw the status bar and camera cutout and keep their room in the safe area that bars, sheets, menus and alerts lay out against.
+
+### `setSystemUI` and `useSystemUI`
+
+```tsx
+setSystemUI({ ...DEFAULT_SYSTEM_UI, statusBar: true, cutout: "hidden" });
+```
+
+- `setSystemUI(ui: SystemUI)`: changes the switches for everything on the page (a page holds one screen). Call it before rendering what reads it.
+- `useSystemUI(): SystemUI`: the current switches; re-renders on change. The server render has the defaults.
+- `DEFAULT_SYSTEM_UI`: `{ statusBar: true, cutout: "on" }`.
+
+```ts
+type SystemUI = {
+  statusBar: boolean;     // drawn, and its room kept
+  cutout: CutoutMode;
+  envTop?: number;        // the browser's env(safe-area-inset-top) on a real device
+};
+type CutoutMode = "on" | "hidden" | "off"; // on: drawn and room kept; hidden: room kept (a real device has its own); off: neither
+type Pose = "phone" | "pad" | "padWindow" | "duoOuter" | "duoInnerLandscape" | "duoInnerPortrait";
+type Insets = { top: number; bottom: number; leading: number; trailing: number };
+```
+
+### `StatusBar` and `CameraCutout`
+
+- `StatusBar({ pose: Pose, scheme: "light" | "dark", cutout: CutoutMode, width: number, time?: string, appName?: string, signal?: Signal })`: the status bar iOS draws over an app. No glass, takes no touch, above whatever is presented. `appName` shows at widths of 480 and up. An iPad window draws nothing.
+- `CameraCutout({ pose: Pose, mode: CutoutMode, width: number })`: the camera cutout, solid black, above everything. `hidden` and `off` draw nothing.
+
+```ts
+type Signal = "full" | "none"; // default "full"
+```
+
+### `useEnvInsets(enabled: boolean)`
+
+The browser's `env(safe-area-inset-*)` in pt, as `{ top, left, bottom, right }`, re-read on resize while `enabled`. Starts at zero.
+
+## Tab view
+
+### `TabView`, `Tab`, `TabSection`
+
+SwiftUI's `TabView` with Liquid Glass bars. The selected tab's content fills the view and the bar floats over it. On an iPad-sized view it lays out as iPadOS does: the bottom bar under 668 pt wide, the top bar or sidebar above.
+
+```tsx
+const [selection, setSelection] = useState("home");
+
+<TabView selection={selection} onSelectionChange={setSelection}>
+  <Tab value="home" title="Home" icon={<House size={24} />}>
+    <HomeStack />
   </Tab>
-  <TabSection label customizationId? placement?: "automatic" | "sidebarOnly">  <Tab /> ...  </TabSection>
+  <Tab value="library" title="Library" icon={<Library size={24} />} badge={3}>
+    <LibraryStack />
+  </Tab>
+  <TabSection title="Collections">
+    <Tab value="favorites" title="Favorites" icon={<Heart size={24} />}>…</Tab>
+  </TabSection>
+  <Tab value="search" title="Search" icon={<Search size={24} />} role="search">…</Tab>
 </TabView>
 ```
 
-The TabView fills its box; the selected tab's content fills it under the bar. The layout follows the idiom and the TabView's own size:
+A `NavigationStack` inside a tab can pass `tabBar` (`"bottom"`, or `"top"` under an iPad's top bar) so its titles and edge effects sit right with the bar.
 
-- phone: the floating bottom bar, items stacked (inline when the box is wider than tall); more than five tabs put the fifth and later under More, a list with its own back button.
-- pad: a floating top bar from 668 px wide, a sidebar too with `variant="sidebarAdaptable"` in a landscape box over 1024 px wide (toggled from the bar); a narrower box keeps a bottom bar with the pad's spacing.
-- duo: a vertical strip at the trailing edge, or a floating sidebar.
+`TabView` props:
 
-Press and drag across the bar to move the lens; a tab once shown keeps its state and scroll. The content's insets under the pad bars are set on the content as `--tab-view-inset-top|left|bottom|right`. The bars are one `role="tablist"` with arrow keys, Home and End; each panel is a `role="tabpanel"` labelled by its tab. Under reduced motion a new selection and the minimized bar settle at once; where glass does not render, the bars draw a flat selection and no lens.
+| Prop | Type | Default | |
+| --- | --- | --- | --- |
+| `selection` | `V extends string \| number` | required | The selected tab's `value`. |
+| `onSelectionChange` | `(value: V) => void` | | |
+| `children` | `ReactNode` | required | `Tab`s and `TabSection`s. |
+| `tabViewStyle` | `TabViewStyle` | `"automatic"` | `.tabViewStyle(_:)`. |
+| `minimizeBehavior` | `TabBarMinimizeBehavior` | `"automatic"` | `.tabBarMinimizeBehavior(_:)`. iPhone only. |
+| `bottomAccessory` | `ReactNode` | | `.tabViewBottomAccessory { }`. |
+| `defaultTabBarPlacement` | `TabBarPlacement` | `"automatic"` | iPhone Duo: on the inner screen `sidebar` (with `sidebarAdaptable`) floats a sidebar. |
+| `idiom` | `TabViewIdiom` | `"auto"` | The device to lay out as. Size comes from the TabView's own box. `auto`: a resizable browser window is an iPad window. |
+| `safeAreaInsets` | `Partial<{ top: number; left: number; bottom: number; right: number }>` | iPad full screen | The window's safe-area insets (pt). Full screen: 32 top, 20 bottom; a window: 10 and 10. |
+| `customization` | `boolean` | `false` | `.tabViewCustomization`: the sidebar's Edit button and holding a top-bar cell to customize. |
+| `sidebarFocus` | `boolean` | | The selected sidebar row as focused (blue) or not (gray). |
+| `className`, `style` | | | |
 
-## NavigationStack
+`debugCellWidths?: number[]` and `debugEditing?: boolean` exist only for comparisons with iOS captures.
 
-```tsx
-<NavigationStack<T>
-  path?: T[]                                   // controlled path past the root
-  defaultPath?: T[]
-  onPathChange?: (path: T[]) => void           // push, pop, back button, swipe back
-  destination?: (value: T) => ReactElement<NavigationPageProps>   // the page for a value on the path
-  backIcon?: ReactNode                         // default: a chevron (Lucide geometry)
-  aria-label? className? style?
->
-  <NavigationPage                              // the root page
-    title?: string
-    subtitle?: string
-    titleDisplayMode?: "automatic" | "inline" | "large"   // automatic: the page beneath's (the root's is large)
-    scrollEdgeEffect?: "automatic" | "soft" | "hard" | "hidden"   // automatic: none at the top, hard once content is under the bar
-    toolbar?: ReactNode                        // ToolbarItem, ToolbarItemGroup, ToolbarSpacer
-    searchable?: boolean                       // places and draws a search field's capsule (phone: bottom bar; pad: last in the top bar)
-    hideBackButton?: boolean
-    background?: string                        // default the system background (a List sets its own)
-    backdrop?: ReactNode                       // fixed behind the scrolling content
-  >
-    {content}                                  // scrolls under the bar; a List here uses the page's scroll view
-  </NavigationPage>
-</NavigationStack>
+`Tab` props (it renders nothing itself; `children` is the tab's content):
 
-<ToolbarItem
-  placement?: "leading" | "trailing" | "principal" | "bottom" | "status"   // default "trailing"
-  label?: string                               // the title, or the accessible name of an icon item
-  icon?: ReactNode                             // 24 px, currentColor (Lucide icons fit)
-  role?: "close" | "confirm"                   // brings its own icon and label (Close, Done); confirm is prominent
-  onClick?: () => void
-  disabled?: boolean
-  tint?: string
-  prominent?: boolean                          // a tinted capsule of its own
-  sharedBackground?: boolean                   // false: no glass, out of its neighbours' capsule
-  id?: string                                  // keeps an item across pages so it moves with the morph; default its label
-  menu?: ReactNode                             // MenuItem, MenuSection, ...: a press opens them from the capsule
-/>
-<ToolbarItemGroup placement?>{items}</ToolbarItemGroup>
-<ToolbarSpacer variant?: "flexible" | "fixed" placement? />
-<NavigationLink value={v} disabled? className? style?>{label}</NavigationLink>   // pushes v; in a List, a row with a chevron
-useNavigation(): { path, push(value), pop() } | null
+| Prop | Type | |
+| --- | --- | --- |
+| `value` | `string \| number` | Required. |
+| `title` | `string` | Required. |
+| `icon` | `ReactNode` | Required. A 24 pt icon (a Lucide icon), drawn in `currentColor`. |
+| `badge` | `number \| string` | `.badge(_:)`. `0` and `""` hide it. |
+| `role` | `"search"` | `Tab(role: .search)`. |
+| `customizationId` | `string` | `.customizationID(_:)`. |
+| `customizationBehavior` | `TabCustomizationBehavior` | `disabled` is a bare row and a dimmed bar item; `reorderable` cannot be hidden. |
+| `tabPlacement` | `"automatic" \| "pinned" \| "sidebarOnly" \| "optional"` | `.tabPlacement(_:)`. `optional` starts off the bar. |
+| `defaultVisibility` | `"automatic" \| "hidden"` | `.defaultVisibility(.hidden, for: .tabBar)`: starts off the bar, in the sidebar. |
+| `sidebarItem` | `TabSidebarItem` | Extra sidebar row features. |
+| `children` | `ReactNode` | The tab's content. |
+
+`TabSection` props: `title: string` (required), `customizationId?: string`, `tabPlacement?: "automatic" | "sidebarOnly"`, `children` (tabs).
+
+```ts
+type TabViewStyle = "automatic" | "sidebarAdaptable" | "tabBarOnly";
+type TabBarMinimizeBehavior = "automatic" | "onScrollDown" | "onScrollUp" | "never";
+type TabBarPlacement = "automatic" | "sidebar" | "tabBar";
+type TabViewIdiom = "auto" | "phone" | "pad" | "duo";
+type TabCustomizationBehavior = "automatic" | "reorderable" | "disabled";
+type TabSidebarItem = {
+  onDelete?: () => void;    // the red minus in Edit mode; called once the row has gone
+  thumbnail?: string;       // the row's image URL, in place of the icon
+  wraps?: boolean;          // long titles wrap to two lines
+  locked?: boolean;         // a lock accessory
+  fixedInSection?: boolean; // no reorder control
+};
+type TabItem = Omit<TabProps, "children"> & { content: ReactNode; section?: string; sectionPlacement?: "automatic" | "sidebarOnly" };
+type TabProps<V>; type TabSectionProps; type TabViewProps<V>;
 ```
 
-The stack fills its box. Its bar is glass: items run into capsules (leading from the left, trailing from the right, 12 apart), a title centres when it clears them and leads otherwise, items that do not fit go under a More menu. A push slides the new page in over a dimmed, parallaxed page; the bar's capsules morph to the new page's items. Swipe from anywhere on a pushed page (not the bar's buttons) to go back; let go past half or with a flick to finish. A large title scrolls with the content and hands over to the inline title once it has gone under the bar. Pages beneath the top are `inert`; focus moves to the new page when it was inside the stack. Under reduced motion pages, titles and capsules change at once. Bar layout follows the provider's idiom (phone, pad). Inside a Sheet the bar takes the sheet's metrics.
+`TabItem` is the flattened form `TabView` reads its children into.
 
-## List and Form
+## Low-level and support exports
 
-```tsx
-<List
-  variant?: "automatic" | "insetGrouped" | "grouped" | "inset" | "plain" | "sidebar"   // automatic: insetGrouped
-  editing?: boolean                            // minus or selection circles leading, reorder handles trailing
-  selection?: ReadonlySet<string>              // rows' keys; while editing each row has a circle
-  onSelectionChange?: (next: Set<string>) => void
-  headerWeight?: 400 | 600                     // 400: headers lose their semibold, as a font set on the whole list does
-  aria-label? className? style?
->
-  <Section header?: ReactNode footer?: ReactNode onDelete?: (index) => void onMove?: (from, to) => void>
-    {rows}                                     // each child is a row; give rows keys
-  </Section>
-</List>
-<Form>...</Form>                               // a List with variant="insetGrouped" and form row metrics
+These are exported because research's own app uses them. Most apps will not need them.
 
-<Text subtitle?>{title}</Text>
-<Label icon={<Star />}>{title}</Label>         // icon 20 px in the accent colour
-<LabeledContent label value? />                // or children as the value
-<SwipeActions trailing?: SwipeAction[] leading?: SwipeAction[]>{row}</SwipeActions>
-type SwipeAction = { label: string; destructive?: boolean; tint?: string; icon?: ReactNode; onClick?: () => void }
-```
+### Color space: `SrgbFilter`, `SrgbBlend`, `useFilterSpace`
 
-What a row is depends on its element: a `NavigationLink` pushes on release and stays highlighted under the new page; a `Button` with no `variant` is the row's press in the accent colour (red with `destructive`); a `Link` opens on release; a `Switch`, `Slider`, `Stepper`, `Gauge`, `SegmentedControl` or a Button with a variant is drawn in the row and keeps its own touches. The press shows after 190 ms held still, a move of 5.5 px along the scroll axis ends it with no action, and a release off the row does nothing. `onDelete` adds swipe to delete and the minus circles; remove the row from your data and it fades while the rest close up. A full swipe acts on the outermost action. Inside a NavigationPage the list scrolls with the page and sets its background; alone it scrolls itself. Rows are `role="listitem"` in a `role="list"` per section; row presses are buttons (links are anchors) for the keyboard. Under reduced motion rows, edit controls and swipes settle at once.
+- `useFilterSpace(): "srgb" | "p3"`: the space backdrop filters run in on this display (`(color-gamut: p3)`). `"srgb"` on the server and in the first render.
+- `SrgbFilter`: an SVG `<filter>` (takes `SVGProps<SVGFilterElement>`) whose primitives run in sRGB whatever the display: on a P3 display the backdrop is converted to sRGB before `children` and back after. `children` must read the backdrop as the default input, not `SourceGraphic`.
+- `SrgbBlend({ active: boolean, live?: boolean, style?, children })`: children blended in sRGB on a P3 display, between a backdrop layer that converts what is under the box to sRGB and one that converts it back. Off (or on an sRGB display) it renders the children alone. The children must be positioned, and nothing between it and the page may be a backdrop root (opacity, filter, mask, clip-path). `live`: comes and goes with a touch, never baked.
 
-## Stepper, ProgressView, Gauge, Link
+### Exported constants
 
-These are flat, as on iOS: no glass, so they look the same in every browser and render mode.
-
-```tsx
-<Stepper
-  value?: number
-  defaultValue?: number                        // default 0
-  onValueChange?: (value: number) => void      // each step, including each repeat while held
-  min?: number                                 // default -Infinity; an end dims its side and stops there, a step past it lands on it
-  max?: number                                 // default Infinity
-  step?: number                                // default 1
-  onIncrement?: () => void                     // the manual form: no value of its own, neither side ever dims
-  onDecrement?: () => void
-  label?: ReactNode                            // at the leading edge, the control at the trailing one
-  labelHidden?: boolean                        // the label is only spoken; the control sits at the leading edge on its stronger fill
-  disabled?: boolean                           // stops responding; looks the same, as on iOS
-  incrementLabel?: string                      // the manual form's button names, default "Increment" / "Decrement"
-  decrementLabel?: string
-  name?: string                                // a hidden input holding the value
-  {...aria-* props, id, className, style}      // id and aria-* go on the role="spinbutton" (the manual form: on its role="group")
-/>
-```
-
-A press shows at once and acts when it lifts, on the side under the finger; released off the control it does nothing. Held, it repeats from touch-down: 506 ms, five at 501 ms, fourteen at 102 ms, then every 52 ms. With a value it is a `role="spinbutton"` (ArrowUp/ArrowRight step up, ArrowDown/ArrowLeft down, Home and End jump to a finite min or max); the manual form is two buttons in a `role="group"` (arrow keys step too).
-
-```tsx
-<ProgressView
-  value?: number | null                        // null or left out: indeterminate
-  max?: number                                 // default 1
-  variant?: "automatic" | "circular" | "linear"   // automatic: a bar with a value, a spinner without; circular always spins; linear without a value is an empty, still track
-  size?: "mini" | "small" | "regular" | "large" | "extraLarge"   // spinners: 14 px (mini, small), 20, 37 (large, extraLarge)
-  tint?: string                                // a bar's fill, a spinner's blades
-  label?: ReactNode                            // under a spinner (centered, secondary), over a bar
-  currentValueLabel?: ReactNode                // under a bar
-  {...aria-* props, id, className, style}      // on the role="progressbar" element
-/>
-```
-
-A `role="progressbar"`: with a value it has `aria-valuenow`, `aria-valuemin` 0 and `aria-valuemax`; without one it is `aria-busy` (a spinner is named "Loading" unless labelled). A bar's value changes in a step, never animated. The spinner is 16 frames stepped on the compositor, so it keeps time with the main thread busy; it keeps turning under reduced motion, since the turning is what says the work is going on.
-
-```tsx
-<Gauge
-  value: number
-  min?: number                                 // default 0; the value is clamped to min..max
-  max?: number                                 // default 1
-  variant?: "automatic" | "linearCapacity" | "accessoryLinear" | "accessoryLinearCapacity" | "accessoryCircular" | "accessoryCircularCapacity"   // automatic = linearCapacity
-  label?: ReactNode                            // centered over the bar; in the ring's opening; spoken only where a variant doesn't draw it
-  currentValueLabel?: ReactNode
-  minimumValueLabel?: ReactNode
-  maximumValueLabel?: ReactNode
-  tint?: string | string[]                     // a colour, or a gradient's colours across the whole bar
-  animated?: boolean                           // value changes ease on a critically damped spring (a step under reduced motion)
-  {...aria-* props, id, className, style}      // on the role="meter" element
-/>
-```
-
-```tsx
-<Link
-  href: string
-  tint?: string                                // default the accent blue
-  disabled?: boolean                           // the label at a quarter of its colour, no href, aria-disabled
-  onOpen?: (href: string) => boolean | void    // runs on click; return true when you've handled it and the browser doesn't follow
-  {...AnchorHTMLAttributes<HTMLAnchorElement>, ref}   // target, rel, onClick, aria-*, ...
->
-  {label}
-</Link>
-```
-
-A real `<a>`. Pressed, it dims a moment after the touch and fades back from the release.
-
-| SwiftUI | @adamexu/glass |
+| Name | What |
 | --- | --- |
-| `Stepper(title, value:, in:, step:)` | `<Stepper label value min max step onValueChange>` |
-| `Stepper(title) { } onDecrement: { }` | `<Stepper label onIncrement onDecrement>` |
-| `ProgressView()` / `ProgressView(value:, total:)` | `<ProgressView />` / `<ProgressView value max>` |
-| `.progressViewStyle(.circular / .linear)` | `variant="circular" / "linear"` |
-| `Gauge(value:, in:) { } currentValueLabel: { }` | `<Gauge value min max label currentValueLabel>` |
-| `.gaugeStyle(.accessoryCircular)` | `variant="accessoryCircular"` |
-| `withAnimation { value = x }` on a Gauge | `animated` |
-| `Link(title, destination:)` | `<Link href>` |
-| `.environment(\.openURL, OpenURLAction { })` | `onOpen` |
-| `.labelsHidden()` | `labelHidden` |
+| `COLORS` | List colors per scheme (see [List helpers](#list-helpers)). |
+| `SEGMENTED_COLORS` | Segmented control colors per scheme. |
+| `SLIDER_COLORS` | Slider colors per scheme. |
+| `SWITCH_COLORS` | Switch colors per scheme. |
+| `PHONE` | iPhone bar `Metrics`. |
+| `DEFAULT_SYSTEM_UI` | `{ statusBar: true, cutout: "on" }`. |
 
-## NavigationPicker
+### Index of exports
 
-```tsx
-<NavigationPicker<T extends string>
-  label: ReactNode                              // the row's title
-  title?: string                                // the pushed page's title, default the label when it is a string
-  options: { value: T; label: string; disabled?: boolean }[]
-  value?: T
-  defaultValue?: T                              // default: the first option
-  onValueChange?: (value: T) => void
-  disabled?: boolean
-  name?: string                                 // a hidden input holding the value
-/>
-```
-
-A row of a List or Form inside a NavigationStack: the label, the selected option's label and a disclosure chevron. Pressing it pushes an inline-titled page listing the options with a check on the selection; picking another selects it and goes back, picking the selection stays. The stack draws the page itself (no `destination` needed); while it is shown the stack's path holds an opaque entry for it.
-
-## WheelPicker
-
-```tsx
-<WheelPicker<T extends string>
-  options: { value: T; label: string }[]
-  value?: T
-  defaultValue?: T                              // default: the first option
-  onValueChange?: (value: T) => void            // once, when the wheel comes to rest on another option
-  width?: number                                // default 330 on a phone (a Form row's), 320 on an iPad
-  disabled?: boolean
-  name?: string                                 // a hidden input holding the value
-  {...aria-* props, id, className, style}       // aria-label names the column; id, className and style go on the wheel
-/>
-```
-
-One column of options on a cylinder (rows 30 apart, the band in gray). A finger or mouse drags it 1:1 past a 10 px gate and flings it on lift; a tap on a row turns it there; past an end it rubber-bands. A notched mouse wheel turns one row per notch, a trackpad follows 1:1 and rests on the nearest row 120 ms after it stops. The column is a `spinbutton`: ArrowUp/ArrowDown step, PageUp/PageDown step five, Home/End go to the ends. Under reduced motion it still follows the finger, but every settle (a lift, a tap, a key) lands at once.
-
-## DatePicker
-
-```tsx
-<DatePicker
-  value?: Date
-  defaultValue?: Date                           // default: now
-  onValueChange?: (date: Date) => void          // a day picked, a wheel come to rest
-  components?: "date" | "hourAndMinute" | "dateAndTime"   // default "dateAndTime"
-  variant?: "compact" | "graphical" | "wheel"  // default "compact"; graphical with hourAndMinute draws compact
-  min?: Date
-  max?: Date
-  locale?: string                               // BCP 47, default the browser's: names, column order, first weekday, 12 or 24 hours
-  tint?: string                                 // the accent: today, the open pill, the calendar's chevrons
-  disabled?: boolean
-  label?: ReactNode                             // or children
-  labelHidden?: boolean                         // not drawn; still names the control
-  name?: string                                 // a hidden input in local ISO 8601: "YYYY-MM-DD", "HH:MM" or "YYYY-MM-DDTHH:MM" by components
-  {...aria-* props, id, className, style}       // on the role="group" root, labelled by the label
-/>
-```
-
-- `compact`: the label and one or two pills (the date, the time). A pill (`aria-haspopup="dialog"`, `aria-expanded`) pops up a glass panel under it (over it when it sits below the window's middle) with the calendar or a time wheel; the panel grows from the pill on a spring, the other pill moves it across, a tap outside or Escape closes it and focus goes back to the pill. Held, a pill's text fades.
-- `graphical`: the month in place. Swipe it (a release past 215 px/s turns the page that way, slower goes to the nearest), or step it with the arrows; the title opens month and year wheels. A lone calendar's row is 22 px taller at each end until a day is first picked, then tight, as iOS's is. With `dateAndTime` a Time row with a pill follows.
-- `wheel`: the columns in place (date, time, or days with "Today" plus the time), under the label on a phone and beside it on an iPad. The hour wheel past its ends isn't a clock: 11 forward lands on AM, 12 back on PM.
-- Keyboard: the days are a `grid` of `gridcell` buttons (one tab stop); arrows move a day or a week, Home/End the week's ends, PageUp/PageDown a month (the page turns along), Enter/Space pick. Wheel columns are `spinbutton`s as in WheelPicker.
-- "Today" is read from the clock (`new Date()`); to pin it in a test or demo, fake the clock.
-- The pop-up is presentation glass (frosted, opaque or plain under the fallbacks, as Popover); under reduced motion it appears and goes at once, pages turn at once and wheels settle at once.
-
-## ColorPicker
-
-```tsx
-<ColorPicker
-  value?: string                                // "#RRGGBB", "#RRGGBBAA" or "color(display-p3 r g b / a)"; "#RGB" and "rgb()" are read too
-  defaultValue?: string                         // default: the accent blue
-  onValueChange?: (color: string) => void       // "#RRGGBB" ("#RRGGBBAA" when not opaque), or color(display-p3 ...) past sRGB
-  supportsOpacity?: boolean                     // default true
-  disabled?: boolean
-  label?: ReactNode                             // or children
-  labelHidden?: boolean
-  name?: string                                 // a hidden input holding the value as onValueChange gives it
-  open? defaultOpen? onOpenChange?
-  {...aria-* props, id, className, style}       // aria-label/labelledby name the well; id, className and style go on the row
-/>
-```
-
-The label and the well: a rainbow ring, a gap of the row's colour, the colour (28 px, 36 on an iPad). Clicking it (`aria-haspopup="dialog"`) opens a sheet on a phone (one detent, floating scaled) or a popover beside it on an iPad (no close button). Inside: a close button and Chrome's eyedropper (`EyeDropper`, disabled where the browser has none), Grid / Spectrum / Sliders tabs (a SegmentedControl; the last tab is kept), the grid as a `listbox` (arrow keys walk it), the spectrum and every track as `slider`s, RGB fields, a hex field whose label switches between sRGB and Display P3 (the values convert), the opacity track, the swatch and saved colours (`+` saves the current one). Sheet and popover share the presentations' behaviour and fallbacks.
-## TextField, SecureField, TextEditor
-
-```tsx
-<TextField
-  value?: string
-  defaultValue?: string
-  onValueChange?: (value: string) => void
-  placeholder?: string                          // SwiftUI's title / prompt
-  label?: ReactNode                             // drawn beside the field, 8 px before it (LabeledContent); names the field
-  variant?: "automatic" | "plain" | "roundedBorder"   // default "automatic" (= "plain")
-  axis?: "horizontal" | "vertical"              // default "horizontal"; "vertical" is a <textarea> that grows with its text
-  lineLimit?: number | [min: number, max: number]   // vertical only: rows jump (no animation); past max it scrolls
-  onSubmit?: (value: string) => void            // Return in a one-line field, which also ends editing
-  tint?: string                                 // caret, handles and selection; default iOS's caret blue
-  autoCorrect?: boolean                         // false: autocorrect="off" and spellCheck false
-  editMenu?: boolean                            // default true: the glass text-edit menu after a selection or a tap on the caret
-  ref?: Ref<HTMLInputElement | HTMLTextAreaElement>
-  {...InputHTMLAttributes}                      // name, form, required, disabled, readOnly, autoFocus, autoComplete, inputMode,
-                                                // autoCapitalize, spellCheck, enterKeyHint, maxLength, pattern, aria-*, data-*,
-                                                // onFocus, onBlur, onKeyDown, onChange, onPaste, onCompositionStart, ... go on the element
-  className? style?                             // on the outer box (the label's row when `label` is given)
-/>
-<SecureField {...the same, without axis and lineLimit} />    // a real type="password" input; autoCorrect off
-<TextEditor
-  value? defaultValue? onValueChange? tint? autoCorrect? editMenu? ref?
-  minHeight?: number                            // grows with its text from here
-  height?: number                               // fixed: scrolls inside
-  {...TextareaHTMLAttributes}                   // name, form, required, disabled, readOnly, aria-*, ... (no placeholder, as SwiftUI)
-  className? style?
-/>
-```
-
-Real `<input>` and `<textarea>` elements, so forms, autofill, IME, undo, spell checking and native selection are the browser's. What is drawn: a 2 px caret on half pixels that blinks in iOS's discrete steps (1 s, restarted solid by any move or key, first shown 180 ms after focus, gone at once on blur; it keeps blinking under reduced motion, as iOS's does), the selection fill (line-tall, to the text view's edge on wrapped lines) and its handles (the end handle is clipped by the field unless a touch made the selection), and a secure field's discs, where the last character typed shows for 2 s (not the first into an empty field, never on backspace or while composing). Return in a one-line field calls `onSubmit` and ends editing; inside a form the browser's own submission still runs. Composition (IME) never submits. A vertical field and an editor take Return as a new line. The accessible name is `aria-label`, else `label`, else the placeholder; `disabled` looks the same, as on iOS.
-
-The text-edit menu is glass, like a menu: a press-and-lift that makes a selection opens Cut, Copy, (Paste,) AutoFill, Look Up and a chevron; a tap on the caret where it already stood opens Select, Select All, (Paste,) AutoFill 305 ms later. Paste shows only when this page cut or copied text, or the clipboard can be read without a prompt. The chevron morphs the capsule into a menu (Cut, Copy, Paste; AutoFill; Look Up, Translate, Search Web; Share...). Look Up, Translate and Search Web open a search page in a new tab; Share is the browser's share sheet (off where there is none); AutoFill is drawn off. The menu follows the fallback modes and reduced motion as menus do. The browser's own context menu stays on a secondary click.
-
-## CSS
-
-- `@adamexu/glass/styles.css` holds every style the library needs. Import it once.
-- Fonts are not bundled: text inside glass uses `var(--glass-font, Inter, system-ui, sans-serif)`.
-- `--glass-alpha` (0..1) on a glass element fades its layers without creating a backdrop root.
-
-## SwiftUI mapping
-
-| SwiftUI | @adamexu/glass |
-| --- | --- |
-| `.glassEffect(.regular, in: .capsule)` | `<Glass>` |
-| `.glassEffect(.clear.tint(c).interactive(), in: .circle)` | `<Glass variant="clear" tint={c} interactive shape="circle">` |
-| `.glassEffect(in: .rect(cornerRadius: 16))` | `<Glass shape={{ radius: 16 }}>` |
-| `GlassEffectContainer(spacing: 20)` | `<GlassContainer spacing={20}>` |
-| `.glassEffectID(id, in: ns)` | `glassId={id}` |
-| `.glassEffectUnion(id:namespace:)` | `union={id}` |
-| `.glassEffectTransition(.materialize)` | `transition="materialize"` |
-| `Toggle(isOn:)` | `<Switch checked onCheckedChange>` |
-| `Slider(value:in:step:)` | `<Slider value min max step>` |
-| `Picker(...).pickerStyle(.segmented)` | `<SegmentedControl items value onValueChange>` |
-| `.buttonStyle(.glass)` / `.glassProminent` | `<Button variant="glass">` / `"glassProminent"` |
-| `.controlSize(.large)` | `size="large"` |
-| Settings > Liquid Glass > Tint Amount | `<GlassProvider tintAmount>` |
-| `.alert(title, isPresented:) { actions } message: { }` | `<Alert title message actions open onOpenChange>` |
-| `Button(title, role: .destructive / .cancel)` in a presentation | `{ label, role: "destructive" / "cancel", onAction }` |
-| `.confirmationDialog(title, isPresented:, titleVisibility:)` | `<ConfirmationDialog title titleVisibility actions trigger>` |
-| `.popover(isPresented:, arrowEdge: .top)` | `<Popover placement="bottom" trigger>` (arrowEdge names the bubble's side with the tail) |
-| `.presentationCompactAdaptation(.sheet)` | `compactAdaptation="sheet"` |
-| `.sheet(isPresented:)` + `.presentationDetents([.medium, .large], selection:)` | `<Sheet detents={["medium", "large"]} selectedDetent onSelectedDetentChange>` |
-| `.presentationDragIndicator(.visible)` | `dragIndicator="visible"` |
-| `.presentationCornerRadius(r)` / `.presentationBackground(c)` | `cornerRadius={r}` / `background={c}` |
-| `.interactiveDismissDisabled()` | `dismissible={false}` |
-| `.presentationContentInteraction(.scrolls)` | `contentInteraction="scrolls"` |
-| `.presentationSizing(.form / .page / .fitted)` | `sizing="form" / "page" / { fittedHeight }` |
-| `.fullScreenCover(isPresented:)` | `<FullScreenCover>` |
-| `Menu("Options") { Button(...) }` | `<Menu label="Options"><MenuItem onSelect>` |
-| `Menu { } label: { }` / `.menuOrder(.fixed)` | `<Menu trigger={...}>` / `order="fixed"` |
-| `Button(role: .destructive)` in a menu | `<MenuItem role="destructive">` |
-| `Toggle(isOn:)` in a menu | `<MenuCheckboxItem checked onCheckedChange>` |
-| `Picker(selection:)` inside a menu (inline) | `<MenuRadioGroup value onValueChange>` + `<MenuRadioItem>` |
-| `Divider()` / `Section("Title")` in a menu | `<MenuSeparator />` / `<MenuSection title="Title">` |
-| `Menu("More")` inside a menu | `<Submenu label="More">` |
-| `ControlGroup { }.controlGroupStyle(.compactMenu / .menu)` | `<MenuGroup size="small" / "medium">` |
-| `.contextMenu { } preview: { }` | `<ContextMenu menu={...} preview={...}>` |
-| `Picker(selection:).pickerStyle(.menu)` | `<MenuPicker options value onValueChange>` |
-| `Picker(selection:).pickerStyle(.navigationLink)` in a Form | `<NavigationPicker label options value onValueChange>` |
-| `NavigationStack(path:) { }.navigationDestination(for:)` | `<NavigationStack path onPathChange destination>` |
-| `.navigationTitle` / `.navigationSubtitle` | `<NavigationPage title subtitle>` |
-| `.navigationBarTitleDisplayMode(.inline)` | `titleDisplayMode="inline"` |
-| `.scrollEdgeEffectStyle(.soft, for: .top)` / `.scrollEdgeEffectHidden()` | `scrollEdgeEffect="soft"` / `"hidden"` |
-| `.toolbar { ToolbarItem(placement: .topBarTrailing) { Button } }` | `toolbar={<ToolbarItem placement="trailing" label icon onClick />}` |
-| `ToolbarItemGroup` / `ToolbarSpacer(.fixed)` | `<ToolbarItemGroup>` / `<ToolbarSpacer variant="fixed">` |
-| `Button(role: .close)` / `Button(role: .confirm)` in a toolbar | `<ToolbarItem role="close">` / `role="confirm"` |
-| `.sharedBackgroundVisibility(.hidden)` | `sharedBackground={false}` |
-| `.navigationBarBackButtonHidden()` | `hideBackButton` |
-| `.searchable(text:)` (its place in the bar) | `searchable` |
-| `NavigationLink(value:)` | `<NavigationLink value>` |
-| `@Environment(\.dismiss)` / path access | `useNavigation()` |
-| `List { Section(header:footer:) { } }.listStyle(.plain)` | `<List variant="plain"><Section header footer>` |
-| `Form { }` | `<Form>` |
-| `ForEach.onDelete` / `.onMove` | `<Section onDelete onMove>` |
-| `\.editMode` / `List(selection:)` | `editing` / `selection onSelectionChange` |
-| `.swipeActions(edge: .leading) { }` | `<SwipeActions leading={[...]}>` |
-| `Label("Wi-Fi", systemImage:)` / `LabeledContent("Name", value:)` | `<Label icon>` / `<LabeledContent label value>` |
-| `Toggle("Wi-Fi", isOn:)` | `<Switch>Wi-Fi</Switch>` |
-| `Slider(...) minimumValueLabel: maximumValueLabel:` | `<Slider minLabel maxLabel>` |
-| `Button("Delete", role: .destructive)` in a List | `<Button destructive>` (no variant: the row's press) |
-| `Picker(selection:).pickerStyle(.wheel)` | `<WheelPicker options value onValueChange>` |
-| `DatePicker(_:selection:in:displayedComponents:)` | `<DatePicker value onValueChange min max components>` |
-| `.datePickerStyle(.compact / .graphical / .wheel)` | `variant="compact" / "graphical" / "wheel"` |
-| `displayedComponents: [.date, .hourAndMinute]` | `components="dateAndTime"` (or `"date"`, `"hourAndMinute"`) |
-| `.environment(\.locale, Locale(identifier:))` on a DatePicker | `locale` |
-| `ColorPicker(_:selection:supportsOpacity:)` | `<ColorPicker value onValueChange supportsOpacity>` |
-| `TabView(selection:)` | `<TabView value onValueChange>` |
-| `Tab("Home", systemImage: "house", value: 0)` | `<Tab value={0} label="Home" icon={<House />}>` |
-| `Tab(role: .search)` | `<Tab role="search">` |
-| `.badge(3)` | `badge={3}` |
-| `TabSection("Albums")` | `<TabSection label="Albums">` |
-| `.tabViewStyle(.sidebarAdaptable)` | `variant="sidebarAdaptable"` |
-| `.tabBarMinimizeBehavior(.onScrollDown)` | `minimizeBehavior="onScrollDown"` |
-| `.tabViewBottomAccessory { }` | `accessory={...}` |
-| `.tabViewCustomization($c)` | `customizable` |
-| `.tabPlacement(.sidebarOnly)` | `placement="sidebarOnly"` |
-| `.defaultVisibility(.hidden, for: .tabBar)` | `defaultVisibility="hidden"` |
-| `.defaultTabBarPlacement(.sidebar)` | `placement="sidebar"` (TabView, duo) |
-| `TextField("Name", text: $name)` | `<TextField placeholder="Name" value onValueChange>` |
-| `TextField(..., prompt: Text("..."))` | `placeholder="..."` |
-| `TextField(..., axis: .vertical).lineLimit(3...6)` | `<TextField axis="vertical" lineLimit={[3, 6]}>` |
-| `.textFieldStyle(.roundedBorder / .plain)` | `variant="roundedBorder" / "plain"` |
-| `LabeledContent("Label") { TextField(...) }` | `<TextField label="Label">` |
-| `.onSubmit { }` | `onSubmit` |
-| `.textContentType(.emailAddress)` / `.keyboardType(.emailAddress)` | `autoComplete="email"` / `inputMode="email"` |
-| `.textInputAutocapitalization(.never)` / `.autocorrectionDisabled()` | `autoCapitalize="none"` / `autoCorrect={false}` |
-| `.submitLabel(.search)` | `enterKeyHint="search"` |
-| `.tint(c)` on a field | `tint={c}` |
-| `SecureField("Password", text:)` | `<SecureField placeholder="Password" value onValueChange>` |
-| `TextEditor(text:).frame(minHeight: 120)` / `.frame(height: 80)` | `<TextEditor minHeight={120}>` / `height={80}` |
-| `.disabled(true)` on a field | `disabled` |
+| Group | Values | Types |
+| --- | --- | --- |
+| Setup | `GlassProvider`, `useGlassSettings` | `GlassSettings` |
+| Glass | `GlassEffect`, `GlassEffectContainer`, `useGlassContainer`, `GlassGroup`, `OutOfGlassGroup`, `useGlassGroup`, `SrgbBlend`, `SrgbFilter`, `useFilterSpace`, `BakeProvider`, `useBakeRoot` | `Glass`, `GlassShape`, `CornerStyle`, `GlassAnimation`, `GlassTransition`, `GroupApi`, `GroupMemberSpec` |
+| Buttons | `Button`, `usePixelScale` | `ButtonProps`, `ButtonStyleName`, `ButtonRole`, `BorderShape`, `ControlSize` |
+| Controls | `Gauge`, `Link`, `openLink`, `ProgressView`, `Stepper` | `GaugeProps`, `GaugeStyle`, `LinkProps`, `ProgressViewProps`, `StepperProps` |
+| Input | `TextField`, `SecureField`, `TextEditor`, `useKeyboardInset` | `TextFieldProps`, `SecureFieldProps`, `TextEditorProps`, `TextFieldStyle` |
+| Lists | `List`, `Form`, `Section`, `Text`, `Label`, `LabeledContent`, `NavigationLink`, `SwipeActions`, `ListRowAction`, `listBackground`, `styleSpec`, `COLORS` | `ListProps`, `ListStyle`, `ListRowKind`, `SectionProps`, `SwipeAction`, `SwipeActionsProps` |
+| Menus | `Menu`, `MenuButton`, `MenuToggle`, `MenuDivider`, `MenuSection`, `Submenu`, `MenuControlGroup`, `ContextMenu`, `MenuPicker`, `MenuAnchor` | `MenuProps`, `MenuNode`, `MenuOrder`, `PickerOption` |
+| Navigation | `NavigationStack`, `NavigationPage`, `NavigationStackLink`, `ToolbarItem`, `ToolbarItemGroup`, `ToolbarSpacer`, `SystemBackChevron`, `useNavigation`, `useNavigationPage`, `EdgeEffect`, `PHONE`, `phoneMetrics`, `padMetrics`, `duoMetrics` | `NavigationStackProps`, `NavigationPageProps`, `TitleDisplayMode`, `ScrollEdgeEffectStyle`, `EdgeStyle`, `Metrics` |
+| Pickers | `Picker`, `pickerDestination`, `DatePicker`, `TimeWheel`, `ColorPicker`, `Calendar`, `Wheel` | `PickerStyle`, `DatePickerComponents`, `DatePickerStyle`, `CalendarLayout`, `WheelColumn` |
+| Presentation | `Alert`, `ConfirmationDialog`, `Popover`, `usePresentation`, `PresentationRoot`, `PresentationLayer`, `usePresentationEnvironment`, `VibrantFill`, `VibrantText`, `roomOf` | `PresentationAction`, `PresentationEnvironment`, `Frame`, `Idiom` |
+| Segmented | `SegmentedPicker`, `SEGMENTED_COLORS` | `Segment`, `SegmentedPickerProps` |
+| Sheet | `Sheet`, `FullScreenCover`, `useSheetMetrics`, `CloseGlyph`, `ConfirmGlyph` | `SheetProps`, `Detent`, `Sizing` |
+| Slider | `Slider`, `SLIDER_COLORS` | `SliderProps` |
+| Switch | `Toggle`, `Switch`, `SWITCH_COLORS` | `ToggleProps` |
+| System UI | `StatusBar`, `CameraCutout`, `useSystemUI`, `setSystemUI`, `DEFAULT_SYSTEM_UI`, `useEnvInsets` | `Signal`, `SystemUI`, `CutoutMode`, `Insets`, `Pose` |
+| Tab view | `TabView`, `Tab`, `TabSection` | `TabViewProps`, `TabProps`, `TabSectionProps`, `TabItem`, `TabSidebarItem`, `TabViewStyle`, `TabBarMinimizeBehavior`, `TabBarPlacement`, `TabCustomizationBehavior`, `TabViewIdiom` |
