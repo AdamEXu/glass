@@ -19,7 +19,8 @@ for (const name of names) {
   const dir = join(root, "examples", name);
   console.log(`\n== examples/${name}`);
   // npm keeps an installed file: tarball whose version did not change, so drop it to pick up the fresh pack.
-  rmSync(join(dir, "node_modules/@adamexu"), { recursive: true, force: true });
+  // Bundler caches key on that same unchanged version, so they go too.
+  for (const stale of ["node_modules/@adamexu", "node_modules/.vite", ".next"]) rmSync(join(dir, stale), { recursive: true, force: true });
   rmSync(join(dir, "package-lock.json"), { force: true });
   run(dir, "npm", ["install", "--no-audit", "--no-fund"]);
   run(dir, "npm", ["run", "build"]);
