@@ -1,0 +1,28 @@
+# Differences from research
+
+`packages/glass/src` is research's `web/ui` (glass repo), byte for byte. Every file that differs is listed in the table below, and `scripts/check-research-parity.mjs` fails on any difference the table does not list, and on any row that no longer matches a real difference.
+
+## Source differences
+
+| File | Change | What | Why |
+| --- | --- | --- | --- |
+| `index.ts` | added | Re-exports research's public components, hooks, props types and the support values research's app imports, under their research names. `navigation/NavigationStack`'s `NavigationLink` is exported as `NavigationStackLink`. | A package needs one entry point. Research has none because its app deep-imports `@/ui/...`. `list/List` and `navigation/NavigationStack` both export a `NavigationLink` (different components), and one entry point cannot hold both under one name. The List row keeps the name. |
+
+No research file is modified. research `web/ui` imports nothing from outside `web/ui` except `react`, `react-dom` and `lucide-react`, so nothing else was copied in.
+
+## Build-time differences (dist only)
+
+These are made by `build.ts` when it writes `dist`. They never touch `src`.
+
+| Where | What | Why |
+| --- | --- | --- |
+| every `.ts`/`.tsx` | Compiled one file to one `.js` file (esbuild transform, JSX automatic, ES2022). Relative specifiers get their extension: `../material` becomes `../material/index.js`, `./lens.worker.ts` in `new URL(...)` becomes `./lens.worker.js`. | Keeps research's module graph, so `new Worker(new URL("./lens.worker.js", import.meta.url), { type: "module" })`, the CSS side-effect imports and the JSON imports resolve in consumers' bundlers. webpack requires fully specified ESM imports inside a `"type": "module"` package. |
+| `*.worker.ts` | Each worker is bundled into one self-contained ESM file. | The lens workers (`switch`, `slider`, `segmented`, `tabview`) import `./lens`, which spawns the same worker. That cycle hangs Turbopack's production build (`next build` never leaves "Creating an optimized production build"). A bundled worker has no import back into its spawner. |
+| every `.css` with `url("/fonts/...")` | Rewritten to the relative path of `dist/fonts/...`. The eight Inter files (`fonts/`, identical to research's `web/public/fonts`) are copied to `dist/fonts`. | Research serves Inter from its app's `/fonts/`. A package cannot assume the consumer serves that path, so it ships the files and the bundler emits them. |
+| `.d.ts` | CSS side-effect imports are dropped and relative specifiers get `.js`. | tsc keeps `import "./x.css"` in declarations, which does not resolve for type checkers; extensionless specifiers fail under `node16` resolution. |
+
+## Package manifest
+
+- `lucide-react` 1.66.0 (research's version) is a dependency, because research ui imports it for glyphs.
+- `sideEffects: ["**/*.css"]`: modules import their own CSS.
+- One export, `.`, plus `./package.json`. The old `./styles.css` and `./worker.js` exports are gone: components import their own CSS and spawn their own workers, as in research.
