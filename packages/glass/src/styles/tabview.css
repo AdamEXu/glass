@@ -1,0 +1,316 @@
+.tab-view {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  width: 100%;
+  height: 100%;
+}
+
+/* The bars' text, not the tabs' content. */
+.tab-view > :not(.tab-view__content) {
+  font-family: var(--glass-font, Inter, system-ui, sans-serif);
+}
+
+.tab-view__font {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.tab-view__content {
+  position: absolute;
+  inset: 0;
+}
+
+.tab-view__page {
+  position: absolute;
+  inset: 0;
+}
+
+.tab-view__page[data-tab-hidden] {
+  content-visibility: hidden;
+}
+
+/* A tab being built ahead of its first show: laid out, so its glass gets its size and maps, and not drawn. */
+.tab-view__page[data-tab-preparing] {
+  content-visibility: visible;
+  visibility: hidden;
+}
+
+.tab-bar__layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-family: var(--glass-font, Inter, system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+  font-optical-sizing: none;
+  font-feature-settings: normal;
+}
+
+.tab-bar__pill,
+.tab-bar__ink,
+.tab-bar__icon,
+.tab-bar__title,
+.tab-bar__badge,
+.tab-bar__hit {
+  position: absolute;
+}
+
+.tab-bar__ink {
+  inset: 0;
+  pointer-events: none;
+}
+
+.tab-bar__icon {
+  display: block;
+}
+
+.tab-bar__defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.tab-bar__icon > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tab-bar__title {
+  white-space: nowrap;
+  /* Inter's own line box (ascender + descender), so the baseline sits one ascender below the top. */
+  line-height: normal;
+}
+
+.tab-bar__badge {
+  color: #fff;
+  font-weight: 400;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tab-bar__hit {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* iPad: the top bar's and sidebar's ink (SVG text and glyphs), the sidebar, its scrim and morph. */
+.pad-ink {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  -webkit-font-smoothing: antialiased;
+  font-optical-sizing: none;
+}
+
+.pad-sidebar__contents {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.pad-sidebar__selection {
+  position: absolute;
+}
+
+.pad-sidebar__scrim {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+
+.pad-sidebar__morph-clip {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pad-sidebar__vibrant {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+/* Glass faded without an opacity group around it (which would be a backdrop root and cut
+   the glass off from the page): the engine's filter layer itself takes the opacity. */
+.pad-fade > .glass-effect__layer {
+  opacity: var(--pad-glass-alpha, 1);
+}
+
+/* The sidebar's panel glass, revealed through a rounded clip as the morph grows. */
+.pad-sidebar__panel-clip {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The bottom accessory's content: a row, laid out like the SwiftUI HStack it stands for. */
+.tab-bar__accessory {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  font-family: var(--glass-font, Inter, system-ui, sans-serif);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The minimized bar's circles: the selected tab's icon, the search tab's. */
+.tab-bar__circle {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+/* iPad Edit mode: the top bar's items, each jiggling (three near-sine motions, PAD_EDIT.jiggle), and a held item. */
+.pad-edit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+
+.pad-edit__cell {
+  position: absolute;
+}
+
+.pad-edit__cell > div {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+}
+
+.pad-edit__lifted {
+  position: absolute;
+  top: 0;
+  border-radius: 999px;
+}
+
+.pad-edit__hit {
+  pointer-events: auto;
+}
+
+/* What a drag carries, moved without a render; frosted, over everything. */
+/* A dropped row landing: its capsule dark for a moment. */
+.pad-sidebar__flash {
+  background: rgba(0, 0, 0, 0.22);
+  animation: pad-row-flash 500ms ease-out 300ms both;
+}
+
+@keyframes pad-row-flash {
+  from { opacity: 0; }
+  30% { opacity: 1; }
+  to { opacity: 0; }
+}
+
+.pad-edit__copy {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.pad-edit__copy-body {
+  position: absolute;
+  backdrop-filter: blur(7px);
+  overflow: hidden;
+  transition: width 180ms ease-out, height 180ms ease-out, left 180ms ease-out, top 180ms ease-out;
+}
+
+.pad-edit__copy-row {
+  position: absolute;
+  transition: opacity 120ms linear;
+}
+
+/* A group scaled about a point (a pressed page button swells the whole top bar). */
+.pad-lean,
+.pad-scale {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+
+/* The same for a glass container's one filter layer (the sidebar's navigation bar buttons). */
+.pad-fade > .glass-container__glass > .glass-effect__layer {
+  opacity: var(--pad-glass-alpha, 1);
+}
+
+/* The liquid lens (TabBar.tsx LensLayer): a backdrop filter over the bar's glass and ink; and the copy of the
+   buttons over its glass (CopyLayer). */
+.tab-bar__lens,
+.tab-bar__copy {
+  position: absolute;
+  pointer-events: none;
+  transform-origin: center;
+}
+
+/* The bar's touch targets are transparent: a keyboard focus ring follows the capsule, not the box. */
+.tab-bar__hit:focus {
+  outline: none;
+}
+.tab-bar__hit:focus-visible {
+  outline: 2px solid rgba(0, 136, 255, 0.9);
+  outline-offset: -2px;
+  border-radius: 999px;
+}
+
+/* One button's selected ink (TabBar.tsx SelectedInk). */
+.tab-bar__ink-button {
+  position: absolute;
+  pointer-events: none;
+  transform-origin: center;
+}
+
+/* The lifted lens's shadow (TabBar.tsx). */
+.tab-bar__lens-shadow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+  will-change: transform, opacity;
+}
+
+/* The platter's press glow (TabBar.tsx): levels added to the platter and its ink, more around the finger. */
+/* WarmRehearsal: over the page, each of its layers at about a level. */
+.tab-bar__rehearsal {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The layer over the sidebar's glass passes presses through to its buttons (the glass's children). */
+.pad-sidebar__hits {
+  pointer-events: none;
+}
+
+.pad-sidebar__hits .tab-bar__hit {
+  pointer-events: auto;
+}
+
+.tab-bar__glow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  transform-origin: center;
+}

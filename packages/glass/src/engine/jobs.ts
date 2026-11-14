@@ -2,6 +2,7 @@ import type { Material } from "../material";
 import { encodeSegmentedMaps, type SegmentedMapRequest, type SegmentedMaps } from "../segmented/lens";
 import { encodeSliderMaps, type SliderMapRequest, type SliderMaps } from "../slider/lens";
 import { encodeSwitchMaps, type SwitchMapRequest, type SwitchMaps } from "../switch/lens";
+import { encodeLensMaps, type LensMaps, type LensRequest } from "../tabview/lens";
 import type { MaterialMaps } from "./maps";
 import { type MapRequest, rasterize } from "./rasterize";
 
@@ -13,6 +14,7 @@ export const JOBS = {
   switchLens: ((request) => encodeSwitchMaps(request.optics)) as Handler<SwitchMapRequest, SwitchMaps>,
   sliderLens: ((request) => encodeSliderMaps(request.optics)) as Handler<SliderMapRequest, SliderMaps>,
   segmentedLens: ((request) => encodeSegmentedMaps(request)) as Handler<SegmentedMapRequest, SegmentedMaps>,
+  tabLens: ((request) => encodeLensMaps(request)) as Handler<LensRequest, LensMaps>,
 };
 
 export type JobKind = keyof typeof JOBS;
