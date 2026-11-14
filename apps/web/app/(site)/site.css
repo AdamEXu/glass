@@ -809,12 +809,21 @@ html body {
 }
 
 .device {
+  --device-radius: 62px;
   position: relative;
   flex: none;
-  overflow: hidden;
-  border-radius: 62px;
+  border-radius: var(--device-radius);
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--line-2), 0 40px 80px -40px rgba(0, 0, 0, 0.35);
+}
+
+/* Rounded with clip-path, not overflow + border-radius: under a rounded overflow clip Chrome drops the tab bar's
+   selected-tab ink (a backdrop filter) on frames where the lens or the bar moves. */
+.device__screen {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 round var(--device-radius));
+  background: var(--surface);
 }
 
 .device--phone {
@@ -823,9 +832,9 @@ html body {
 }
 
 .device--pad {
+  --device-radius: 26px;
   width: 100%;
   height: 760px;
-  border-radius: 26px;
 }
 
 @media (max-width: 900px) {
@@ -839,9 +848,9 @@ html body {
 
 @media (max-width: 440px) {
   .device--phone {
+    --device-radius: 48px;
     width: 100%;
     height: 760px;
-    border-radius: 48px;
   }
 }
 

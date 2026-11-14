@@ -11,13 +11,13 @@ export function Device({ idiom, className, children }: { idiom: "phone" | "pad";
   return (
     <div ref={screen} data-snap className={`device device--${idiom} ${className ?? ""}`} data-scheme={scheme} style={{ colorScheme: scheme }}>
       {size ? (
-        <>
+        <div className="device__screen">
           <GlassProvider scheme={scheme} tintAmount={tintAmount} idiom={idiom}>
             {children}
           </GlassProvider>
           <StatusBar pose={idiom} scheme={scheme} cutout="on" width={size.width} />
           <CameraCutout pose={idiom} mode="on" width={size.width} />
-        </>
+        </div>
       ) : null}
     </div>
   );
