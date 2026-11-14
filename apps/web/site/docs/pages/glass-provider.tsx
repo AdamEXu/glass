@@ -1,10 +1,15 @@
 "use client";
 
-import { Button, GlassProvider, Slider, Switch } from "@adamexu/glass";
+import { Button, GlassProvider, Slider, Toggle, useGlassSettings } from "@adamexu/glass";
 import { useState } from "react";
 import { useTheme } from "../../theme";
 import { CodeBlock } from "../../ui/CodeBlock";
 import { DocHeader, Example, MappingTable, Note, PropsTable } from "../ui";
+
+function Settings() {
+  const { scheme, tintAmount, idiom } = useGlassSettings();
+  return <span className="doc-readout">{`{ scheme: "${scheme}", tintAmount: ${tintAmount}, idiom: "${idiom}" }`}</span>;
+}
 
 export default function GlassProviderDoc() {
   const { scheme } = useTheme();
@@ -13,19 +18,40 @@ export default function GlassProviderDoc() {
     <article className="doc">
       <DocHeader
         title="GlassProvider"
-        summary="Settings for every glass inside it: the colour scheme, the tint amount, the idiom, what to draw outside Chromium, and where the map worker comes from. Glass outside any provider uses the defaults."
+        summary="Settings for every glass inside it: the colour scheme, the Liquid Glass tint amount and the device idiom. Glass outside any provider uses the defaults."
         importLine={`import { GlassProvider } from "@adamexu/glass";`}
       />
 
       <h2>Setup</h2>
-      <p>Import the stylesheet once and wrap the app. Every prop is optional.</p>
+      <p>
+        Wrap the app. Every prop is optional. There is no stylesheet to import: each component imports its own CSS, and the Inter it draws with ships with the
+        package.
+      </p>
       <CodeBlock
-        code={`import "@adamexu/glass/styles.css";
-import { GlassProvider } from "@adamexu/glass";
+        code={`import { GlassProvider } from "@adamexu/glass";
 
 export function App({ children }) {
   return <GlassProvider>{children}</GlassProvider>;
 }`}
+      />
+
+      <h2>Colour scheme</h2>
+      <p>
+        <code>scheme</code> is <code>light</code> or <code>dark</code>, and glass draws for it whatever the page around it does. It does not follow{" "}
+        <code>prefers-color-scheme</code> by itself; to follow the system, pass it in:
+      </p>
+      <CodeBlock
+        code={`const dark = useSyncExternalStore(
+  (changed) => {
+    const query = matchMedia("(prefers-color-scheme: dark)");
+    query.addEventListener("change", changed);
+    return () => query.removeEventListener("change", changed);
+  },
+  () => matchMedia("(prefers-color-scheme: dark)").matches,
+  () => false,
+);
+
+<GlassProvider scheme={dark ? "dark" : "light"}>{children}</GlassProvider>`}
       />
 
       <h2>Tint amount</h2>
@@ -35,88 +61,89 @@ export function App({ children }) {
       <Example
         code={`const [amount, setAmount] = useState(0.5);
 
-<Slider aria-label="Tint amount" value={amount} onValueChange={setAmount} />
-<GlassProvider tintAmount={amount}>
-  <Button variant="glass">Cancel</Button>
-  <Button variant="glassProminent" tint="#ff5a1f">Continue</Button>
-  <Switch defaultChecked aria-label="Example" />
+<Slider aria-label="Tint amount" value={amount} onChange={setAmount} />
+<GlassProvider scheme={scheme} tintAmount={amount}>
+  <Button buttonStyle="glass">Cancel</Button>
+  <Button buttonStyle="glassProminent" tint="#ff5a1f">Continue</Button>
+  <Toggle aria-label="Example" defaultOn />
 </GlassProvider>`}
       >
         <div className="doc-stack">
-          <Slider aria-label="Tint amount" value={amount} onValueChange={setAmount} />
+          <Slider aria-label="Tint amount" value={amount} onChange={setAmount} />
           <span className="doc-readout">tintAmount = {amount.toFixed(2)}</span>
         </div>
         <GlassProvider scheme={scheme} tintAmount={amount}>
           <div className="example__row">
-            <Button variant="glass">Cancel</Button>
-            <Button variant="glassProminent" tint="#ff5a1f">
+            <Button buttonStyle="glass">Cancel</Button>
+            <Button buttonStyle="glassProminent" tint="#ff5a1f">
               Continue
             </Button>
-            <Switch defaultChecked aria-label="Example" />
+            <Toggle aria-label="Example" defaultOn />
           </div>
         </GlassProvider>
       </Example>
-      <Note>A provider does not read the one above it: each sets every setting, with the defaults for the props left out.</Note>
+      <Note>A provider does not read the one above it: each sets every setting, with the defaults for the props left out. Pass the scheme again in a nested one.</Note>
 
       <h2>Props</h2>
       <PropsTable
         rows={[
-          { name: "scheme", type: '"system" | "light" | "dark"', default: '"system"', description: "The colour scheme glass draws for. system follows prefers-color-scheme." },
-          { name: "tintAmount", type: "number", default: "0.5", description: "0 (clear) to 1 (tinted). 0.5 is the iOS default." },
-          { name: "idiom", type: '"auto" | "phone" | "pad"', default: '"auto"', description: "Phone or iPad layout and motion. auto: a window under 668 px wide is a phone." },
+          { name: "scheme", type: '"light" | "dark"', default: '"light"', description: "The colour scheme glass and controls draw for, as SwiftUI's preferredColorScheme." },
+          { name: "tintAmount", type: "number", default: "0.5", description: "Settings > Liquid Glass > Tint Amount: 0 (most clear) to 1 (most tinted). 0.5 is the iOS default." },
           {
-            name: "fallback",
-            type: '"frost" | "none"',
-            default: '"frost"',
-            description: "What non-Chromium browsers draw. frost is a frosted CSS material; none keeps the layout, content and press but draws no material.",
+            name: "idiom",
+            type: '"auto" | "phone" | "pad" | "duo"',
+            default: '"auto"',
+            description:
+              "The device, for what differs by it: how far a finger can slide off a pressed button before release cancels, and NavigationStack's layout. auto: a window under 668 px wide is a phone, otherwise an iPad. Controls with an idiom prop of their own take that instead.",
           },
-          { name: "workerUrl", type: "string", description: "Serve the map worker from this URL instead of an inline Blob, for a strict Content Security Policy." },
           { name: "children", type: "ReactNode", description: "Everything that uses these settings." },
         ]}
       />
 
+      <h2>useGlassSettings</h2>
+      <p>
+        <code>useGlassSettings(): GlassSettings</code> returns the settings of the nearest provider, or the defaults outside one: an object with{" "}
+        <code>scheme</code>, <code>tintAmount</code> and <code>idiom</code>. Use it to draw your own content to match the glass around it.
+      </p>
+      <Example
+        backdrop="plain"
+        code={`function Settings() {
+  const { scheme, tintAmount, idiom } = useGlassSettings();
+  return <span>{\`{ scheme: "\${scheme}", tintAmount: \${tintAmount}, idiom: "\${idiom}" }\`}</span>;
+}`}
+      >
+        <Settings />
+      </Example>
+
       <h2>Content Security Policy</h2>
       <p>
-        Glass maps are built in a Web Worker started from an inline <code>blob:</code> URL and drawn as <code>data:</code> images inside SVG filters. A strict
-        policy needs:
+        Glass maps are built in Web Workers that the components start from their own module files, and drawn as <code>data:</code> images inside SVG
+        filters. A strict policy needs:
       </p>
       <ul>
         <li>
           <code>img-src data:</code> for the maps.
         </li>
         <li>
-          <code>worker-src blob:</code>, or serve the worker from your own origin and pass its URL as <code>workerUrl</code>.
+          <code>worker-src &apos;self&apos;</code>, or wherever your bundler serves the worker files it emits next to the package&apos;s modules.
         </li>
       </ul>
-      <p>
-        The worker ships as <code>@adamexu/glass/worker.js</code> (the same file is at <code>node_modules/@adamexu/glass/dist/worker.js</code>). Copy it into
-        your public folder, or let the bundler give you its URL:
-      </p>
-      <CodeBlock label="Copied to public/" code={`<GlassProvider workerUrl="/glass-worker.js">`} />
-      <CodeBlock
-        label="Vite"
-        code={`import workerUrl from "@adamexu/glass/worker.js?url";
-
-<GlassProvider workerUrl={workerUrl}>`}
-      />
-      <p>
-        When no worker can start, maps are built on the main thread: the glass is identical, first paints are slower, and Chrome logs one violation.
-      </p>
+      <p>When a worker cannot start, its maps are built on the main thread: the glass is identical, and first paints are slower.</p>
 
       <h2>Browser support</h2>
       <ul>
-        <li>Chromium browsers (Chrome, Edge, Android Chrome, Electron) draw glass. Others draw the fallback, with the same layout and press behaviour.</li>
-        <li>The server render and the hydrating render draw no glass, only the same box and content. Glass, or its fallback, draws right after hydration, so markup always matches.</li>
-        <li>
-          Under <code>prefers-reduced-transparency: reduce</code>, glass draws as an opaque material in every browser.
-        </li>
-        <li>
-          Under <code>prefers-reduced-motion: reduce</code>, presses neither scale nor lean (the light stays), containers apply changes at once, and controls settle at once.
-        </li>
+        <li>Glass targets Chromium browsers: Chrome, Edge, Android Chrome and Electron. There is no fallback material for other browsers.</li>
+        <li>Glass draws on the client once its maps are built, so the server render and the hydrating render show the same box and content.</li>
       </ul>
 
       <h2>SwiftUI</h2>
-      <MappingTable rows={[["Settings > Liquid Glass > Tint Amount", "<GlassProvider tintAmount>"]]} />
+      <MappingTable
+        rows={[
+          ["Settings > Liquid Glass > Tint Amount", "<GlassProvider tintAmount>"],
+          [".preferredColorScheme(.dark)", '<GlassProvider scheme="dark">'],
+          ["@Environment(\\.colorScheme)", "useGlassSettings().scheme"],
+        ]}
+      />
     </article>
   );
 }

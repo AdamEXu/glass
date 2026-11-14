@@ -1,8 +1,7 @@
 "use client";
 
-import { Glass, GlassProvider, GlassSurface, SegmentedControl, Slider, Switch } from "@adamexu/glass";
-import { Moon, Sun } from "lucide-react";
-import { useState } from "react";
+import { GlassEffect, GlassProvider, type GlassShape, SegmentedPicker, Slider, Toggle } from "@adamexu/glass";
+import { useRef, useState } from "react";
 import { useTheme } from "./theme";
 import { CodeBlock } from "./ui/CodeBlock";
 
@@ -41,27 +40,31 @@ export function Playground() {
   const [tint, setTint] = useState("");
   const [tintAmount, setTintAmount] = useState(0.5);
   const [tintReadout, setTintReadout] = useState(0.5);
+  const editingTint = useRef(false);
+  const tintReadoutRef = useRef(0.5);
   const [interactive, setInteractive] = useState(true);
   const [backdrop, setBackdrop] = useState<Backdrop>("type");
   const stageScheme = scheme ?? pageScheme;
   const w = Math.round(width);
   const h = shape === "circle" ? w : Math.round(height);
   const r = Math.min(Math.round(radius), Math.floor(Math.min(w, h) / 2));
+  const amount = Math.round(tintAmount * 100) / 100;
+  const glassShape: GlassShape = shape === "circle" ? { type: "circle" } : shape === "rect" ? { type: "rect", cornerRadius: r } : { type: "capsule" };
 
+  const glass = [variant === "clear" ? 'variant: "clear"' : "", tint ? `tint: "${tint}"` : "", interactive ? "interactive: true" : ""].filter(Boolean).join(", ");
   const attrs = [
-    variant === "clear" ? ' variant="clear"' : "",
-    tint ? ` tint="${tint}"` : "",
-    interactive ? " interactive" : "",
-    shape === "circle" ? ' shape="circle"' : shape === "rect" ? ` shape={{ radius: ${r} }}` : "",
+    glass ? ` glass={{ ${glass} }}` : "",
+    shape === "circle" ? ' shape={{ type: "circle" }}' : shape === "rect" ? ` shape={{ type: "rect", cornerRadius: ${r} }}` : "",
     ` width={${w}}`,
     ` height={${h}}`,
   ].join("");
-  const provider = [stageScheme === "dark" ? ' scheme="dark"' : "", tintAmount !== 0.5 ? ` tintAmount={${Number(tintAmount.toFixed(2))}}` : ""].join("");
-  const code = `<GlassProvider${provider}>\n  <Glass${attrs} />\n</GlassProvider>`;
+  const provider = [stageScheme === "dark" ? ' scheme="dark"' : "", amount !== 0.5 ? ` tintAmount={${amount}}` : ""].join("");
+  const element = `<GlassEffect${attrs} />`;
+  const code = provider ? `<GlassProvider${provider}>\n  ${element}\n</GlassProvider>` : element;
 
   return (
     <div className="pg">
-      <GlassSurface rigid className={`pg-stage pg-stage--${backdrop}`} data-scheme={stageScheme}>
+      <div className={`pg-stage pg-stage--${backdrop}`} data-scheme={stageScheme}>
         <div className="pg-stage__art" aria-hidden="true">
           {backdrop === "type" ? (
             <span className="pg-stage__type">
@@ -77,68 +80,79 @@ export function Playground() {
             </>
           ) : null}
         </div>
-        <GlassProvider scheme={stageScheme} tintAmount={tintAmount}>
-          <Glass
+        <GlassProvider scheme={stageScheme} tintAmount={amount}>
+          <GlassEffect
             className="pg-stage__glass"
-            variant={variant}
-            tint={tint || undefined}
-            interactive={interactive}
-            shape={shape === "rect" ? { radius: r } : shape}
-            style={{ width: w, height: h }}
+            glass={{ variant, tint: tint || undefined, interactive }}
+            shape={glassShape}
+            width={w}
+            height={h}
           />
         </GlassProvider>
-      </GlassSurface>
+      </div>
 
       <div className="pg-panel">
         <Row label="Appearance">
-          <SegmentedControl
+          <SegmentedPicker
             aria-label="Appearance"
-            items={[
-              { value: "light", label: "Light", icon: <Sun size={15} strokeWidth={2.25} /> },
-              { value: "dark", label: "Dark", icon: <Moon size={15} strokeWidth={2.25} /> },
+            segments={[
+              { value: "light", label: "Light" },
+              { value: "dark", label: "Dark" },
             ]}
-            value={stageScheme}
-            onValueChange={setScheme}
+            selection={stageScheme}
+            onChange={setScheme}
           />
         </Row>
         <Row label="Variant">
-          <SegmentedControl
+          <SegmentedPicker
             aria-label="Variant"
-            items={[
+            segments={[
               { value: "regular", label: "Regular" },
               { value: "clear", label: "Clear" },
             ]}
-            value={variant}
-            onValueChange={setVariant}
+            selection={variant}
+            onChange={setVariant}
           />
         </Row>
         <Row label="Shape">
-          <SegmentedControl
+          <SegmentedPicker
             aria-label="Shape"
-            items={[
+            segments={[
               { value: "capsule", label: "Capsule" },
               { value: "circle", label: "Circle" },
-              { value: "rect", label: "Rounded" },
+              { value: "rect", label: "Rect" },
             ]}
-            value={shape}
-            onValueChange={setShape}
+            selection={shape}
+            onChange={setShape}
           />
         </Row>
         <Row label={shape === "circle" ? "Diameter" : "Width"} value={`${w}`}>
-          <Slider aria-label="Width" min={40} max={400} value={width} onValueChange={setWidth} />
+          <Slider aria-label="Width" in={[40, 400]} value={width} onChange={setWidth} />
         </Row>
         {shape === "circle" ? null : (
           <Row label="Height" value={`${h}`}>
-            <Slider aria-label="Height" min={40} max={200} value={height} onValueChange={setHeight} />
+            <Slider aria-label="Height" in={[40, 200]} value={height} onChange={setHeight} />
           </Row>
         )}
         {shape === "rect" ? (
           <Row label="Corner radius" value={`${r}`}>
-            <Slider aria-label="Corner radius" min={0} max={100} value={radius} onValueChange={setRadius} />
+            <Slider aria-label="Corner radius" in={[0, 100]} value={radius} onChange={setRadius} />
           </Row>
         ) : null}
         <Row label="Tint amount" value={`${Math.round(tintReadout * 100)}%`}>
-          <Slider aria-label="Tint amount" defaultValue={0.5} onValueChange={setTintReadout} onValueCommit={setTintAmount} />
+          <Slider
+            aria-label="Tint amount"
+            value={tintReadout}
+            onChange={(value) => {
+              setTintReadout(value);
+              tintReadoutRef.current = value;
+              if (!editingTint.current) setTintAmount(value);
+            }}
+            onEditingChanged={(editing) => {
+              editingTint.current = editing;
+              if (!editing) setTintAmount(tintReadoutRef.current);
+            }}
+          />
         </Row>
         <Row label="Tint colour">
           <div className="pg-swatches" role="radiogroup" aria-label="Tint colour">
@@ -157,21 +171,21 @@ export function Playground() {
           </div>
         </Row>
         <Row label="Backdrop">
-          <SegmentedControl
+          <SegmentedPicker
             aria-label="Backdrop"
-            items={[
+            segments={[
               { value: "type", label: "Type" },
               { value: "stripes", label: "Stripes" },
               { value: "shapes", label: "Shapes" },
             ]}
-            value={backdrop}
-            onValueChange={setBackdrop}
+            selection={backdrop}
+            onChange={setBackdrop}
           />
         </Row>
         <div className="pg-row pg-row--inline">
-          <Switch checked={interactive} onCheckedChange={setInteractive}>
+          <Toggle isOn={interactive} onChange={setInteractive}>
             Interactive
-          </Switch>
+          </Toggle>
         </div>
       </div>
 
