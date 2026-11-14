@@ -10,7 +10,7 @@
   --glass-pick-selected: #000;
   --glass-pick-on-selected: #fff;
   --glass-pick-off: rgba(60, 60, 67, 0.3);
-  --glass-pick-row: var(--glass-row-background, #fff);
+  --glass-pick-row: var(--glass-list-row, #fff);
 }
 
 .glass-picker[data-scheme="dark"],
@@ -25,15 +25,15 @@
   --glass-pick-selected: #fff;
   --glass-pick-on-selected: #000;
   --glass-pick-off: rgba(235, 235, 245, 0.3);
-  --glass-pick-row: var(--glass-row-background, rgb(28, 28, 30));
+  --glass-pick-row: var(--glass-list-row, rgb(28, 28, 30));
 }
 
-/* The row a picker draws: a List row provides --glass-row-line (its line, ceiled to device pixels) and --glass-row-background. */
+/* The row a picker draws. Inside a List it takes the list's line (ceiled to device pixels) and row colour. */
 .glass-picker {
   position: relative;
   box-sizing: border-box;
   width: 100%;
-  font: 400 17px / var(--glass-row-line, 20.667px) var(--glass-font, Inter, system-ui, sans-serif);
+  font: 400 17px / var(--glass-list-line, 20.667px) var(--glass-font, Inter, system-ui, sans-serif);
   color: var(--glass-pick-label);
   -webkit-font-smoothing: antialiased;
   user-select: none;
