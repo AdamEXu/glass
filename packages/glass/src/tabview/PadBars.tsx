@@ -1,0 +1,2360 @@
+"use client";
+
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { GlassEffect } from "../internal/primitive";
+import { GlassEffectContainer } from "../internal/container-impl";
+import { glassShadow } from "../motion/motion";
+import { type DragFrame, DragPhysics, PAD_DRAG, PAD_TAP, padTapBump } from "./dragPhysics";
+import { useGlassSettings } from "../internal/settings";
+import type { MeasureText } from "./layout";
+import { DUO_SIDEBAR, INTER_ASCENT, inkMatrix, PAD_EDIT, PAD_PAGING, PAD_SIDEBAR, PAD_TOP_BAR, PILL_BLUR, pillMatrix, pillTable, SIDEBAR_MORPH } from "./metrics";
+import {
+  type EditBarHandle,
+  type EditState,
+  editSettled,
+  editState,
+  EditTopBar,
+  type EditTransition,
+  useClock,
+  useFrame,
+  wrapText,
+} from "./PadEdit";
+import { glowLevel } from "../motion/motion";
+import { PAD_LENS_OPTICS } from "./lens";
+import { type Insets, type PadMode, padMode, type SidebarLayout, type SidebarRow, sidebarLayout, type TopBarCell, type TopBarLayout, topBarLayout } from "./padLayout";
+import { springProgress, springSettled } from "../engine/spring";
+import { CopyLayer, FlatGlow, LensLayer, LensShadow, titleImage, useTextMeasure, useLensMaps, useWarmUp, WARM } from "./TabBar";
+import type { TabItem, TabViewStyle } from "./TabView";
+import { PAD_TAP_DURATION, type Rect, samplePadTap } from "./tapAnimation";
+import { SrgbFilter } from "../internal/srgb";
+import { now as clock } from "../internal/testing";
+import { useTabFont } from "./font";
+import { tablistKeyDown, useTabA11y } from "./a11y";
+import { PILL_FILL, useTabFilters } from "./render";
+import { CheckGlyph, ChevronGlyph, DoneGlyph, HideSidebarGlyph, LockGlyph, SidebarGlyph } from "./icons";
+
+type Scheme = "light" | "dark";
+
+// UIKit lands the baseline ~1/4 pt lower; Chrome rounds SVG baselines to device pixels and ignores sub-pixel text transforms, so that half pixel stays.
+const baselineOf = (top: number, size: number) => top + size * INTER_ASCENT;
+
+export function PadTabBar({
+  tabs,
+  selection,
+  onSelect,
+  style,
+  width,
+  height,
+  safeArea,
+  cellWidths,
+  forceSidebar = false,
+  customizable = false,
+  debugEditing = false,
+  sidebarFocus = true,
+  content,
+}: {
+  tabs: TabItem[];
+  selection: string | number | undefined;
+  onSelect: (value: string | number) => void;
+  style: TabViewStyle;
+  width: number;
+  height: number;
+  safeArea: Insets;
+  cellWidths?: number[];
+  forceSidebar?: boolean;
+  customizable?: boolean;
+  debugEditing?: boolean;
+  sidebarFocus?: boolean;
+  content?: RefObject<HTMLElement | null>;
+}) {
+  const measure = useTextMeasure();
+  const { scheme } = useGlassSettings();
+  const mode = forceSidebar ? "sidebar" : (padMode({ width, height }, style) as Exclude<PadMode, "compact">);
+  const adaptable = style === "sidebarAdaptable";
+
+  // A window crossing the sidebar width resets it at once, as iPadOS does live while resizing.
+  const [shown, setShown] = useState(mode === "sidebar" || (debugEditing && style === "sidebarAdaptable"));
+  const [lastMode, setLastMode] = useState(mode);
+  if (lastMode !== mode) {
+    setLastMode(mode);
+    setShown(mode === "sidebar");
+  }
+  const docked = mode === "sidebar";
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const [page, setPage] = useState({ first: 0, width });
+  const firstVisible = page.width === width ? page.first : 0;
+  const [morph, setMorph] = useState<{ kind: "open" | "close"; start: number } | null>(null);
+  const [now, setNow] = useState(0);
+  const [swell, setSwell] = useState({ dw: 0, dh: 0, dx: 0, dy: 0 });
+
+  const [editing, setEditing] = useState(debugEditing && style === "sidebarAdaptable");
+  const [editAnim, setEditAnim] = useState<EditTransition | null>(null);
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const [order, setOrder] = useState<string[] | null>(null);
+  const offBarAtFirst = useMemo<ReadonlySet<string>>(() => new Set(tabs.filter((tab) => tab.defaultVisibility === "hidden" || tab.tabPlacement === "optional").map(tabKey)), [tabs]);
+  const [offBarChanges, setOffBar] = useState<ReadonlySet<string> | null>(null);
+  const offBar = offBarChanges ?? offBarAtFirst;
+  const editBar = useRef<EditBarHandle>(null);
+  const [liftedRow, setLiftedRow] = useState<number | null>(null);
+  const [rowDragOut, setRowDragOut] = useState(false);
+  const [sectionOrder, setSectionOrder] = useState<ReadonlyMap<string, string[]>>(() => new Map());
+  const [liveOrder, setLiveOrder] = useState<{ section: string; keys: string[]; inside: boolean } | null>(null);
+  const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set());
+  const [flashRow, setFlashRow] = useState<number | null>(null);
+  const [pressedRow, setPressedRow] = useState<number | null>(null);
+  const frameNow = useFrame([editAnim], (now) => editAnim !== null && !editSettled(editAnim, now));
+  const edit = editState(editAnim, editing, frameNow);
+  const [barOnly, setBarOnly] = useState(false);
+  const sidebarEdit: EditState = barOnly ? { rows: 0, bar: edit.bar, indent: 0, chrome: false } : edit;
+  // The bar outside Edit mode is hidden during it and takes the customization only after: its glass would rasterize on every change.
+  const [applied, setApplied] = useState<{ hidden: ReadonlySet<string>; order: string[] | null; offBar: ReadonlySet<string> }>({ hidden, order, offBar });
+  const settledOut = !editing && (editAnim === null || editSettled(editAnim, frameNow));
+  if (settledOut && (applied.hidden !== hidden || applied.order !== order || applied.offBar !== offBar)) setApplied({ hidden, order, offBar });
+
+  const regular = tabs.filter((tab) => tab.role !== "search");
+  const search = tabs.find((tab) => tab.role === "search");
+  const allTopItems = useMemo(() => topBarItems(regular), [regular]);
+  const topItems = useMemo(() => customizedTopItems(regular, applied), [regular, applied]);
+  const editItems = useMemo(() => customizedTopItems(regular, { hidden, order, offBar }), [regular, hidden, order, offBar]);
+  const editPool = useMemo(() => customizedTopItems(regular, { hidden, order, offBar: NONE }), [regular, hidden, order]);
+  const sidebarItems = useMemo(() => [...regular, ...(search ? [search] : [])], [regular, search]);
+
+  const bar = useMemo(
+    () =>
+      measure
+        ? topBarLayout(
+            topItems.map((item) => ({ title: item.title, badge: badgeText(item.badge) })),
+            { toggle: adaptable, search: Boolean(search) },
+            { width },
+            safeArea.top,
+            measure,
+            firstVisible,
+            cellWidths ? topItems.map((item, i) => comparisonWidth(cellWidths, topItems, allTopItems, item, i)) : undefined,
+          )
+        : null,
+    [measure, topItems, allTopItems, adaptable, search, width, safeArea.top, cellWidths, firstVisible],
+  );
+  // The pages a page button leads to: their bars' glass is rasterized ahead (hidden), so paging does not stall.
+  const neighbors = useMemo(() => {
+    if (!bar || !measure) return [];
+    return [bar.nextPage, bar.previousPage]
+      .filter((first): first is number => first !== null)
+      .map(
+        (first) =>
+          topBarLayout(
+            topItems.map((item) => ({ title: item.title, badge: badgeText(item.badge) })),
+            { toggle: adaptable, search: Boolean(search) },
+            { width },
+            safeArea.top,
+            measure,
+            first,
+            cellWidths ? topItems.map((item, i) => comparisonWidth(cellWidths, topItems, allTopItems, item, i)) : undefined,
+          ).platter,
+      )
+      .filter((rect) => rect.width !== bar.platter.width);
+  }, [bar, measure, topItems, allTopItems, adaptable, search, width, safeArea.top, cellWidths]);
+  const sideItems = useMemo(
+    () => sidebarItems.map((tab) => ({ title: tab.title, badge: badgeText(tab.badge), section: tab.section, lines: measure ? titleLines(tab, measure) : undefined })),
+    [sidebarItems, measure],
+  );
+  const listOrder = useMemo(() => {
+    const present = sidebarItems.map((_, i) => i).filter((i) => !deleted.has(tabKey(sidebarItems[i])));
+    const out = [...present];
+    const sections = new Set(present.map((i) => sidebarItems[i].section).filter(Boolean) as string[]);
+    for (const section of sections) {
+      const keys = liveOrder?.section === section ? liveOrder.keys : sectionOrder.get(section);
+      if (!keys) continue;
+      const places = out.map((index, at) => (sidebarItems[index].section === section ? at : -1)).filter((at) => at >= 0);
+      const rank = (index: number) => {
+        const at = keys.indexOf(tabKey(sidebarItems[index]));
+        return at < 0 ? keys.length : at;
+      };
+      const members = places.map((at) => out[at]).sort((a, b) => rank(a) - rank(b));
+      places.forEach((at, k) => (out[at] = members[k]));
+    }
+    return out;
+  }, [sidebarItems, deleted, liveOrder, sectionOrder]);
+  const sideNormal = useMemo(
+    () =>
+      sidebarLayout(sideItems, { height }, safeArea.top, docked, collapsed, false, (index) => hidden.has(tabKey(sidebarItems[index])), forceSidebar ? "duo" : "pad", listOrder),
+    [sideItems, sidebarItems, height, safeArea.top, docked, collapsed, hidden, forceSidebar, listOrder],
+  );
+  const sideEdit = useMemo(
+    () => sidebarLayout(sideItems, { height }, safeArea.top, docked, collapsed, true, undefined, forceSidebar ? "duo" : "pad", listOrder),
+    [sideItems, height, safeArea.top, docked, collapsed, forceSidebar, listOrder],
+  );
+  const laidOut = edit.rows === 0 ? sideNormal : edit.rows === 1 ? sideEdit : mixSidebar(sideNormal, sideEdit, edit.rows);
+  const moved = useRowMotion(laidOut, (index) => (sidebarItems[index] ? tabKey(sidebarItems[index]) : ""), (index) => sidebarItems[index]?.section, edit.rows === 0 || edit.rows === 1);
+  const scroller = useSidebarScroll(laidOut, height);
+  const side = useMemo(() => scrolled(moved, scroller.y), [moved, scroller.y]);
+  const latestSide = useRef({ side, sideEdit, liveOrder, listOrder });
+  useLayoutEffect(() => {
+    latestSide.current = { side, sideEdit, liveOrder, listOrder };
+  });
+
+  // A tab unchecked in Edit mode cannot stay selected once it is done.
+  useEffect(() => {
+    if (editing || selection === undefined) return;
+    const tab = sidebarItems.find((t) => t.value === selection);
+    const first = sidebarItems.find((t) => !hidden.has(tabKey(t)));
+    if (tab && hidden.has(tabKey(tab)) && first) onSelect(first.value);
+  }, [editing, hidden, selection, sidebarItems, onSelect]);
+
+  const editControls: EditControls = {
+    available: customizable,
+    state: sidebarEdit,
+    checked: (index) => !hidden.has(tabKey(sidebarItems[index])),
+    selectionFocus: sidebarFocus && !forceSidebar,
+    liftedRow,
+    pressRow: (index, frame, contents, onHandle, event) => {
+      const tab = sidebarItems[index];
+      const key = allTopItems.find((item) => item.values.includes(tab.value as never))?.key ?? tabKey(tab);
+      editBar.current?.pressRow({ index, key, frame, contents, onHandle, noBar: tab.tabPlacement === "sidebarOnly", title: tab.title, pans: scroller.max > 0 }, event);
+    },
+    flashRow,
+    pressedRow,
+    press: (index) => {
+      setPressedRow(index);
+      const clear = () => {
+        setPressedRow(null);
+        window.removeEventListener("pointerup", clear);
+        window.removeEventListener("pointercancel", clear);
+      };
+      window.addEventListener("pointerup", clear);
+      window.addEventListener("pointercancel", clear);
+    },
+    deleteRow: (index) => {
+      const tab = sidebarItems[index];
+      setDeleted((last) => new Set(last).add(tabKey(tab)));
+      window.setTimeout(() => tab.sidebarItem?.onDelete?.(), PAD_EDIT.deleteMs);
+    },
+    scroller,
+    rowDragOut,
+    takeRowClick: () => editBar.current?.takeRowClick() ?? false,
+    enter: (time) => {
+      setBarOnly(false);
+      setEditing(true);
+      setEditAnim({ kind: "enter", start: Math.min(time, clock()) });
+    },
+    exit: (time) => {
+      setEditing(false);
+      setEditAnim({ kind: "exit", start: Math.min(time, clock()) });
+    },
+    reset: () => {
+      setHidden(new Set());
+      setOrder(null);
+      setOffBar(null);
+      setSectionOrder(new Map());
+    },
+    toggle: (index) =>
+      setHidden((last) => {
+        const next = new Set(last);
+        const key = tabKey(sidebarItems[index]);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      }),
+  };
+
+  const toggle = (open: boolean, touchTime: number) => {
+    const start = Math.min(touchTime, clock());
+    setShown(open);
+    setMorph({ kind: open ? "open" : "close", start });
+    setNow(clock());
+  };
+
+  useEffect(() => {
+    if (!morph) return;
+    let frame = 0;
+    const tick = (time: number) => {
+      flushSync(() => setNow(time));
+      if (morphDone(morph.kind, time - morph.start)) setMorph(null);
+      else frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [morph]);
+
+  // A docked sidebar takes its width from the content's leading side; an overlaid one covers the content instead.
+  const insets = bar
+    ? { top: shown ? safeArea.top : bar.platter.y + bar.platter.height + CONTENT_BELOW_BAR, left: docked && shown ? side.panel.x + side.panel.width : 0, right: 0, bottom: safeArea.bottom }
+    : null;
+  useContentInsets(content, insets, lastMode === mode ? morph?.start ?? null : null);
+
+  if (!bar || !measure) return null;
+  const topSelected = topItems.findIndex((item) => item.values.includes(selection as never));
+  const sidebarSelected = sidebarItems.findIndex((tab) => tab.value === selection);
+  const overlay = !docked;
+  const geometry = morph ? morphGeometry(morph.kind, now - morph.start, bar.platter, side.panel) : null;
+  const state = geometry ?? (shown ? SIDEBAR_STATE : BAR_STATE);
+  const sidebarVisible = shown || morph !== null;
+  const scrim = overlay && sidebarVisible ? SIDEBAR_MORPH.scrim[scheme] * state.scrim : 0;
+  const dim = scrim + (PAD_EDIT.dim[scheme] - scrim) * edit.bar;
+  const barEditing = barOnly && (editing || edit.bar > 0);
+  const holdToEdit = (time: number) => {
+    setBarOnly(true);
+    setEditing(true);
+    // The bar's spring starts at the hold.
+    setEditAnim({ kind: "enter", start: time - PAD_EDIT.enter.bar.delay });
+  };
+  const endBarEdit = (time: number) => {
+    setEditing(false);
+    setEditAnim({ kind: "exit", start: time - PAD_EDIT.tapExitLead });
+  };
+
+  return (
+    <>
+      {(overlay && sidebarVisible) || edit.bar > 0 ? (
+        <div
+          className="pad-sidebar__scrim"
+          style={{ opacity: dim }}
+          // On release, as on iOS: a press dragged away from it doesn't dismiss.
+          onClick={
+            barEditing && editing
+              ? (event) => endBarEdit(Math.min(event.timeStamp, clock()))
+              : morph || editing || !overlay
+                ? undefined
+                : (event) => toggle(false, event.timeStamp)
+          }
+        />
+      ) : null}
+      <MorphGlass
+        bar={bar.platter}
+        panel={side.panel}
+        state={barEditing ? { ...state, barGlass: 0 } : state}
+        swell={geometry ? undefined : swell}
+        adaptable={adaptable}
+        scheme={scheme}
+        variant={side.variant}
+      />
+      {neighbors.map((rect) => (
+        <GlassEffect
+          key={`${rect.x}:${rect.width}`}
+          width={rect.width}
+          height={rect.height}
+          className="pad-fade"
+          scales
+          style={{ position: "absolute", left: rect.x, top: rect.y, visibility: "hidden" }}
+        />
+      ))}
+      {adaptable || docked ? (
+        // One instance throughout: its glass buttons would otherwise rebuild their maps mid-morph.
+        <div
+          className="pad-sidebar__morph-clip"
+          style={
+            geometry
+              ? { left: geometry.rect.x, top: geometry.rect.y, width: geometry.rect.width, height: geometry.rect.height, borderRadius: geometry.radius }
+              : { left: side.panel.x, top: side.panel.y, width: side.panel.width, height: side.panel.height, visibility: shown ? "visible" : "hidden" }
+          }
+        >
+          <div style={{ position: "absolute", left: side.panel.x - (geometry ? geometry.rect.x : side.panel.x), top: side.panel.y - (geometry ? geometry.rect.y : side.panel.y) }}>
+            <SidebarContents
+              side={side}
+              items={sidebarItems}
+              selected={sidebarSelected}
+              scheme={scheme}
+              measure={measure}
+              alpha={geometry ? geometry.sidebarInk : shown ? 1 : 0}
+              edit={editControls}
+              onHide={shown && !geometry ? (time) => toggle(false, time) : undefined}
+            />
+          </div>
+        </div>
+      ) : null}
+      {geometry ? (
+        <div className="pad-sidebar__morph-clip" style={{ left: geometry.rect.x, top: geometry.rect.y, width: geometry.rect.width, height: geometry.rect.height, borderRadius: geometry.radius }}>
+          <TopBarInk
+            bar={bar}
+            items={topItems}
+            selected={topSelected}
+            search={search}
+            scheme={scheme}
+            origin={{ x: bar.platter.x, y: geometry.rect.y }}
+            style={{ opacity: geometry.barInk, filter: geometry.barInk < 1 ? `blur(${SIDEBAR_FADE.barBlur * (1 - geometry.barInk)}px)` : undefined }}
+          />
+        </div>
+      ) : shown ? (
+        <Sidebar
+          side={side}
+          items={sidebarItems}
+          selected={sidebarSelected}
+          onSelect={(index, time) => {
+            onSelect(sidebarItems[index].value);
+            if (overlay) toggle(false, time);
+          }}
+          onToggleSection={(title) =>
+            setCollapsed((last) => {
+              const next = new Set(last);
+              if (!next.delete(title)) next.add(title);
+              return next;
+            })
+          }
+          edit={editControls}
+          scheme={scheme}
+        />
+      ) : (
+        <TopBar
+          bar={bar}
+          items={topItems}
+          selected={topSelected}
+          search={search}
+          scheme={scheme}
+          glass={false}
+          onSwell={setSwell}
+          onSelect={(index) => onSelect(topItems[index].values[0])}
+          onSearch={search ? () => onSelect(search.value) : undefined}
+          onToggle={adaptable ? (time) => toggle(true, time) : undefined}
+          onToggleHold={
+            adaptable && customizable
+              ? (time) => {
+                  toggle(true, time);
+                  editControls.enter(time);
+                }
+              : undefined
+          }
+          onPage={(first) => setPage({ first, width })}
+          onHold={customizable ? holdToEdit : undefined}
+          fade={barEditing ? 1 - edit.bar : 1}
+        />
+      )}
+      {/* Mounted (hidden) whenever Edit mode can come, so its glass is ready before the click. */}
+      {measure ? (
+        <EditTopBar
+          ref={editBar}
+          items={editItems.map((item, i) => ({
+            key: item.key,
+            title: item.title,
+            badge: badgeText(item.badge),
+            cellWidth: cellWidths ? comparisonWidth(cellWidths, editItems, allTopItems, item, i) : undefined,
+            fixed: item.fixed,
+          }))}
+          pool={editPool.map((item, i) => ({
+            key: item.key,
+            title: item.title,
+            badge: badgeText(item.badge),
+            cellWidth: cellWidths ? comparisonWidth(cellWidths, editPool, allTopItems, item, i) : undefined,
+            fixed: item.fixed,
+          }))}
+          sidebarWidth={side.panel.width}
+          search={Boolean(search)}
+          width={width}
+          safeTop={safeArea.top}
+          measure={measure}
+          scheme={scheme}
+          appear={edit.bar}
+          glassAppear={barEditing ? 1 : edit.bar}
+          onDrop={(next, left) => {
+            setOrder(left ? [...next, left] : next);
+            setOffBar((last) => {
+              const updated = new Set(last ?? offBarAtFirst);
+              if (left) updated.add(left);
+              else for (const key of next) updated.delete(key);
+              return updated;
+            });
+          }}
+          onRowLift={setLiftedRow}
+          rowFrame={(index) => {
+            const row = latestSide.current.side.rows.find((r) => r.kind === "tab" && r.index === index);
+            return row ? row.frame : null;
+          }}
+          onRowMove={(index, x, y) => {
+            const { sideEdit: list } = latestSide.current;
+            const section = sidebarItems[index].section;
+            const out = x > list.panel.width + PAD_EDIT.drag.capsuleAfter;
+            setRowDragOut(out);
+            if (out || !section) {
+              setLiveOrder(null);
+              return;
+            }
+            // Within its own section only (iOS refuses other sections): past its rows it waits at the end, and a drop there goes home.
+            const ly = y + scroller.y;
+            const rows = list.rows.filter((r): r is Extract<SidebarRow, { kind: "tab" }> => r.kind === "tab" && sidebarItems[r.index].section === section);
+            const others = rows.filter((r) => r.index !== index);
+            let slot = 0;
+            for (const r of others) if (ly > r.frame.y + r.frame.height / 2) slot++;
+            const keys = others.map((r) => tabKey(sidebarItems[r.index]));
+            const firstKeptAtTop = others.filter((r) => sidebarItems[r.index].sidebarItem?.fixedInSection).length;
+            keys.splice(Math.max(slot, firstKeptAtTop), 0, tabKey(sidebarItems[index]));
+            const inside = rows.length > 0 && ly > rows[0].frame.y - 24 && ly < rows[rows.length - 1].frame.y + rows[rows.length - 1].frame.height + 24;
+            setLiveOrder((last) => (last && last.inside === inside && last.keys.join() === keys.join() ? last : { section, keys, inside }));
+          }}
+          onRowDrop={(index, committed) => {
+            const live = latestSide.current.liveOrder;
+            setRowDragOut(false);
+            const landsInList = committed && live?.inside;
+            if (landsInList) setSectionOrder((last) => new Map(last).set(live.section, live.keys));
+            setLiveOrder(null);
+            if (landsInList) return;
+            setFlashRow(index);
+            window.setTimeout(() => setFlashRow(null), PAD_EDIT.flashMs);
+          }}
+          onPan={(event) => {
+            setPressedRow(null);
+            scroller.pan(event);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function comparisonWidth(widths: number[], shown: TopItem[], all: TopItem[], item: TopItem, position: number) {
+  return widths.length === shown.length ? widths[position] : widths[all.findIndex((full) => full.key === item.key)];
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+function customizedTopItems(regular: TabItem[], custom: { hidden: ReadonlySet<string>; order: string[] | null; offBar: ReadonlySet<string> }) {
+  const shown = topBarItems(regular.filter((tab) => !custom.hidden.has(tabKey(tab)) && tab.tabPlacement !== "sidebarOnly")).filter((item) => !custom.offBar.has(item.key));
+  const order = custom.order;
+  if (!order) return shown;
+  const rank = (item: TopItem) => (order.includes(item.key) ? order.indexOf(item.key) : order.length + shown.indexOf(item));
+  return [...shown].sort((a, b) => rank(a) - rank(b));
+}
+
+/** UIKit's 20.5 pt label sits 11.5 down in a 44 pt button. */
+const labelTop = (button: Rect) => 11.5 + (button.height - 44) / 2;
+
+const shownIf = (shown: boolean): CSSProperties => (shown ? {} : { visibility: "hidden" });
+
+const tabKey = (tab: TabItem) => tab.customizationId ?? tab.title;
+
+const CONTENT_BELOW_BAR = 20;
+
+/** The content's insets spring with the sidebar from `start`, its toggle's touch-down; a resize moves them at once. Written as CSS custom properties every frame, without re-rendering the content. */
+function useContentInsets(content: RefObject<HTMLElement | null> | undefined, target: Insets | null, start: number | null) {
+  const state = useRef<{ from: Insets; to: Insets; start: number } | null>(null);
+  const key = target ? `${target.top},${target.left},${target.right},${target.bottom}` : "";
+  useLayoutEffect(() => {
+    const element = content?.current;
+    if (!element || !target) return;
+    const write = (insets: Insets) => {
+      for (const side of ["top", "left", "right", "bottom"] as const) element.style.setProperty(`--tab-view-inset-${side}`, `${insets[side]}px`);
+    };
+    const last = state.current;
+    if (!last || start === null) {
+      state.current = { from: target, to: target, start: 0 };
+      write(target);
+      return;
+    }
+    // An interrupted spring continues from its current value.
+    const at = (time: number, s: { from: Insets; to: Insets; start: number }): Insets => {
+      const t = Math.max(0, time - s.start) / 1000;
+      const k = (1 + CONTENT_SPRING * t) * Math.exp(-CONTENT_SPRING * t);
+      return { top: s.to.top + (s.from.top - s.to.top) * k, left: s.to.left + (s.from.left - s.to.left) * k, right: s.to.right + (s.from.right - s.to.right) * k, bottom: s.to.bottom + (s.from.bottom - s.to.bottom) * k };
+    };
+    const now = clock();
+    state.current = { from: at(now, last), to: target, start };
+    let frame = 0;
+    const tick = (time: number) => {
+      const s = state.current!;
+      write(at(time, s));
+      if (time - s.start < CONTENT_SETTLE) frame = requestAnimationFrame(tick);
+      else write(s.to);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+    // The key holds the target.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, content]);
+}
+
+// Critically damped, in rad/s, and when it counts as settled (ms).
+const CONTENT_SPRING = 20;
+const CONTENT_SETTLE = 600;
+
+type EditControls = {
+  liftedRow: number | null;
+  selectionFocus: boolean;
+  pressRow: (index: number, frame: Rect, contents: ReactNode, onHandle: boolean, event: ReactPointerEvent<HTMLElement>) => void;
+  flashRow: number | null;
+  pressedRow: number | null;
+  press: (index: number) => void;
+  deleteRow: (index: number) => void;
+  scroller: ReturnType<typeof useSidebarScroll>;
+  rowDragOut: boolean;
+  takeRowClick: () => boolean;
+  available: boolean;
+  state: EditState;
+  checked: (index: number) => boolean;
+  enter: (time: number) => void;
+  exit: (time: number) => void;
+  reset: () => void;
+  toggle: (index: number) => void;
+};
+
+const rowKey = (row: SidebarRow, keyOf: (index: number) => string) => (row.kind === "tab" ? `tab:${keyOf(row.index)}` : `header:${row.title}`);
+
+function useRowMotion(side: SidebarLayout, keyOf: (index: number) => string, sectionOf: (index: number) => string | undefined, active: boolean): SidebarLayout {
+  const p = PAD_EDIT.listSpring;
+  const signature = side.rows.map((row) => `${rowKey(row, keyOf)}:${row.frame.y}:${row.kind === "header" ? row.collapsed : ""}`).join("|");
+  const drawn = useRef(new Map<string, SidebarRow>());
+  const [anim, setAnim] = useState<{ from: Map<string, SidebarRow>; start: number } | null>(null);
+  const last = useRef(signature);
+  useLayoutEffect(() => {
+    if (last.current === signature) return;
+    last.current = signature;
+    if (active && drawn.current.size) setAnim({ from: new Map(drawn.current), start: clock() });
+    // Only a new layout starts one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature]);
+  const running = (time: number) => anim !== null && !springSettled(time - anim.start, p.response, p.damping);
+  const now = useFrame([anim], running);
+  const live = anim !== null && active && running(now) ? anim : null;
+  const t = live ? springProgress(now - live.start, p.response, p.damping) : 1;
+  const out: SidebarRow[] = side.rows.map((row) => {
+    const from = live?.from.get(rowKey(row, keyOf));
+    if (!live) return row.kind === "header" ? { ...row, turn: row.collapsed ? 1 : 0 } : row;
+    const turnTo = row.kind === "header" && row.collapsed ? 1 : 0;
+    const turn = Math.min(1, (now - live.start) / PAD_EDIT.chevronMs);
+    if (!from) {
+      // Coming in: down from the header above, as the block they're in.
+      const block = side.rows.filter((r) => !live.from.has(rowKey(r, keyOf))).reduce((sum, r) => sum + r.frame.height, 0);
+      const dy = -block * (1 - t);
+      return { ...row, frame: { ...row.frame, y: row.frame.y + dy }, titleY: row.titleY + dy, alpha: t * (row.kind === "tab" ? (row.alpha ?? 1) : 1) } as SidebarRow;
+    }
+    const dy = (from.frame.y - row.frame.y) * (1 - t);
+    const base = { ...row, frame: { ...row.frame, y: row.frame.y + dy }, titleY: row.titleY + dy };
+    if (row.kind !== "header") return base as SidebarRow;
+    const fromTurn = from.kind === "header" ? (from.turn ?? (from.collapsed ? 1 : 0)) : turnTo;
+    return { ...base, turn: fromTurn + (turnTo - fromTurn) * turn } as SidebarRow;
+  });
+  if (live) {
+    // Leaving: fading where they are (a delete), or sliding up too with several at once (a collapse).
+    const keys = new Set(side.rows.map((row) => rowKey(row, keyOf)));
+    // A row whose index no longer names its tab left with its list: the app swapped its tabs.
+    const gone = [...live.from].filter(([key, row]) => !keys.has(key) && rowKey(row, keyOf) === key).map(([, row]) => row);
+    const block = gone.length > 1 ? gone.reduce((sum, r) => sum + r.frame.height, 0) : 0;
+    for (const row of gone) {
+      if (row.kind !== "tab") continue;
+      const dy = -block * t;
+      out.unshift({ ...row, frame: { ...row.frame, y: row.frame.y + dy }, titleY: row.titleY + dy, alpha: (row.alpha ?? 1) * (1 - t), gone: true });
+    }
+  }
+  useLayoutEffect(() => {
+    if (!live) {
+      drawn.current = new Map(out.map((row) => [rowKey(row, keyOf), row]));
+      return;
+    }
+    const keys = new Set(side.rows.map((row) => rowKey(row, keyOf)));
+    drawn.current = new Map(out.filter((row) => keys.has(rowKey(row, keyOf))).map((row) => [rowKey(row, keyOf), row]));
+  });
+  // A row sliding under its section's header goes as it reaches it (iOS clips it there).
+  const bottoms = new Map(out.flatMap((row) => (row.kind === "header" ? [[row.title, row.frame.y + row.frame.height] as const] : [])));
+  const clipped = out.map((row) => {
+    if (!live || row.kind !== "tab") return row;
+    const section = sectionOf(row.index);
+    const bottom = section ? bottoms.get(section) : undefined;
+    if (bottom === undefined || row.frame.y >= bottom) return row;
+    const shown = Math.max(0, Math.min(1, (row.frame.y + row.frame.height - bottom) / row.frame.height));
+    return { ...row, alpha: Math.round((row.alpha ?? 1) * shown * 10) / 10 };
+  });
+  return { ...side, rows: clipped };
+}
+
+function scrolled(side: SidebarLayout, y: number): SidebarLayout {
+  if (y === 0) return side;
+  return {
+    ...side,
+    hint: { ...side.hint, y: side.hint.y - y },
+    rows: side.rows.map((row) => ({ ...row, frame: { ...row.frame, y: row.frame.y - y }, titleY: row.titleY - y })),
+  };
+}
+
+function useSidebarScroll(side: SidebarLayout, height: number) {
+  const bottom = Math.max(0, ...side.rows.map((row) => row.frame.y + row.frame.height));
+  const max = Math.max(0, bottom + PAD_EDIT.listBottom - height);
+  const [raw, setY] = useState(0);
+  const y = Math.min(raw, max);
+  const state = useRef({ y, max });
+  useLayoutEffect(() => {
+    state.current = { y, max };
+  });
+  const momentum = useRef(0);
+  const set = (next: number) => setY(Math.max(0, Math.min(state.current.max, next)));
+  const follow = (pointerId: number, fromY: number) => {
+    const start = state.current.y;
+    let lastY = fromY;
+    let lastT = clock();
+    let v = 0;
+    const move = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      const dt = Math.max(1, event.timeStamp - lastT);
+      v = 0.7 * ((lastY - event.clientY) / dt) + 0.3 * v;
+      lastY = event.clientY;
+      lastT = event.timeStamp;
+      set(start + fromY - event.clientY);
+    };
+    const end = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      let t0 = clock();
+      const glide = (time: number) => {
+        const dt = time - t0;
+        t0 = time;
+        v *= Math.exp(-dt / 325);
+        if (Math.abs(v) < 0.02) return;
+        set(state.current.y + v * dt);
+        momentum.current = requestAnimationFrame(glide);
+      };
+      momentum.current = requestAnimationFrame(glide);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  };
+  const suppress = useRef(false);
+  return {
+    y,
+    max,
+    onWheel: (event: { deltaY: number }) => set(state.current.y + event.deltaY),
+    press: (event: ReactPointerEvent<HTMLElement>) => {
+      cancelAnimationFrame(momentum.current);
+      if (event.pointerType !== "touch" || state.current.max === 0) return;
+      const { pointerId, clientY } = event;
+      const watch = (move: PointerEvent) => {
+        if (move.pointerId !== pointerId) return;
+        if (Math.abs(move.clientY - clientY) < PAD_EDIT.drag.start * 2) return;
+        stop();
+        suppress.current = true;
+        follow(pointerId, move.clientY);
+      };
+      const stop = () => {
+        window.removeEventListener("pointermove", watch);
+        window.removeEventListener("pointerup", stop);
+        window.removeEventListener("pointercancel", stop);
+      };
+      window.addEventListener("pointermove", watch);
+      window.addEventListener("pointerup", stop);
+      window.addEventListener("pointercancel", stop);
+    },
+    pan: (event: PointerEvent) => {
+      cancelAnimationFrame(momentum.current);
+      follow(event.pointerId, event.clientY);
+    },
+    /** Swallows the click a pan's lift would make. */
+    takeClick: () => {
+      const taken = suppress.current;
+      suppress.current = false;
+      return taken;
+    },
+  };
+}
+
+function mixSidebar(normal: SidebarLayout, edit: SidebarLayout, t: number): SidebarLayout {
+  const lerp = (a: number, b: number) => a + (b - a) * t;
+  const rows = edit.rows.map((row) => {
+    const from = normal.rows.find((r) => r.kind === row.kind && (row.kind === "tab" ? r.kind === "tab" && r.index === row.index : r.kind === "header" && r.title === row.title));
+    if (!from) return row.kind === "tab" ? { ...row, alpha: t } : row;
+    return { ...row, frame: { ...row.frame, y: lerp(from.frame.y, row.frame.y) }, titleY: lerp(from.titleY, row.titleY) };
+  });
+  return { ...edit, rows };
+}
+
+type TopItem = { key: string; title: string; badge?: number | string; values: (string | number)[]; fixed?: boolean };
+
+/** What a tab's row has in Edit mode, as iOS draws it. Only rows in a section have a handle. */
+function rowKind(tab: TabItem) {
+  const behavior = tab.customizationBehavior ?? "automatic";
+  const handle = Boolean(tab.section) && !tab.sidebarItem?.fixedInSection;
+  if (behavior === "disabled") return { check: false, capsule: false, handle, draggable: false };
+  if (behavior === "reorderable") {
+    const inBarToo = tab.tabPlacement === "optional" || ((!tab.tabPlacement || tab.tabPlacement === "automatic") && tab.sectionPlacement !== "sidebarOnly");
+    return { check: false, capsule: inBarToo, handle, draggable: true };
+  }
+  return { check: true, capsule: true, handle, draggable: true };
+}
+
+function titleLines(tab: TabItem, measure: MeasureText) {
+  if (!tab.sidebarItem?.wraps) return undefined;
+  const m = PAD_SIDEBAR;
+  const e = PAD_EDIT;
+  const lead = rowKind(tab).check || tab.sidebarItem.onDelete ? e.indent : 0;
+  const wrap = (limit: number, x: number) => wrapText(tab.title, limit - x, (line) => measure(line, m.titleWeight, m.titleSize)).slice(0, 2);
+  return {
+    rest: wrap(tab.sidebarItem.locked ? e.titleLimit.lockRest : e.titleLimit.rest, m.titleX),
+    edit: wrap(tab.sidebarItem.locked ? e.titleLimit.lockEdit : e.titleLimit.handle, m.titleX + lead),
+  };
+}
+
+function topBarItems(tabs: TabItem[]): TopItem[] {
+  const sections: TopItem[] = [];
+  const loose: TopItem[] = [];
+  for (const tab of tabs) {
+    if (tab.section && tab.sectionPlacement !== "sidebarOnly") {
+      const group = sections.find((item) => item.title === tab.section);
+      if (group) group.values.push(tab.value);
+      else sections.push({ key: `section:${tab.section}`, title: tab.section, values: [tab.value] });
+    } else {
+      loose.push({ key: tabKey(tab), title: tab.title, badge: tab.badge, values: [tab.value], fixed: tab.customizationBehavior === "disabled" });
+    }
+  }
+  return [...sections, ...loose];
+}
+
+function badgeText(badge: number | string | undefined) {
+  return badge === undefined || badge === 0 || badge === "" ? undefined : String(badge);
+}
+
+const PAD_TOGGLE_PRESSED = 0.55;
+
+/** How far off a glass button a press still counts on release (pt). */
+const BUTTON_SLOP = 30;
+
+const TOGGLE_REACH = { x: 100, y: 84 };
+
+/** A touch on the top bar that strays less than this (pt) still counts as a hold. */
+const TOUCH_SLOP = 10;
+const ZERO_RECT: Rect = { x: 0, y: 0, width: 1, height: 1 };
+const PAD_LENS_SHADOW = { below: 8.5, grow: 3, sigma: 2, alpha: 0.043 };
+/** A title takes the selected ink once the lens is this far (pt) past the midpoint to it. */
+const INK_HYSTERESIS = 6;
+function lensTitles(bar: TopBarLayout, items: TopItem[], selected: number, inked: boolean) {
+  const m = PAD_TOP_BAR;
+  return bar.cells
+    .filter((c) => (c.index === selected) === inked)
+    .map((c) => ({
+      text: items[c.index].title,
+      x: c.frame.x + c.frame.width / 2,
+      y: baselineOf(c.titleY, m.titleSize) - m.titleSize * TITLE_MIDDLE,
+      size: m.titleSize,
+      weight: c.index === selected ? m.selectedTitleWeight : m.titleWeight,
+      alpha: 1,
+    }));
+}
+/** How far (em) a canvas's middle baseline is above the alphabetic one, for Inter. */
+const TITLE_MIDDLE = 0.26;
+/** `titleImage`'s font size and its side margins, in that size's points. */
+const TITLE_IMAGE_SIZE = 16;
+const TITLE_IMAGE_PAD = 1;
+
+/** A press on the top bar shows after this long (ms) unless it moves first. */
+const PRESS_SHOWS = 60;
+/** iOS holds a quick touch's lens up as if the finger had stayed this long from touch-down (ms). */
+const PAD_TAP_HOLD = 215;
+
+function TopBar({
+  bar,
+  items,
+  selected,
+  search,
+  scheme,
+  onSelect,
+  onSearch,
+  onToggle,
+  onToggleHold,
+  glass = true,
+  onSwell,
+  onPage,
+  onHold,
+  fade = 1,
+}: {
+  bar: TopBarLayout;
+  items: TopItem[];
+  selected: number;
+  search: TabItem | undefined;
+  scheme: Scheme;
+  onSelect: (index: number) => void;
+  onSearch?: () => void;
+  onToggle?: (time: number) => void;
+  onToggleHold?: (time: number) => void;
+  /** False where PadTabBar draws the platter's glass itself, to morph it. */
+  glass?: boolean;
+  onSwell?: (growth: { dw: number; dh: number; dx: number; dy: number }) => void;
+  onPage?: (first: number) => void;
+  onHold?: (time: number) => void;
+  fade?: number;
+}) {
+  const filters = useTabFilters();
+  const a11y = useTabA11y();
+  const cell = bar.cells.find((c) => c.index === selected);
+  const target = cell?.frame ?? null;
+  const [animation, setAnimation] = useState<{ from: Rect; to: Rect; start: number } | null>(null);
+  const [now, setNow] = useState(0);
+  const shown = useRef<{ index: number; rect: Rect } | null>(null);
+  const state = animation ? samplePadTap(animation.from, animation.to, now - animation.start) : null;
+  const tapStart = useRef<number | null>(null);
+
+  const physics = useRef<DragPhysics | null>(null);
+  const touch = useRef<{ id: number; x: number; y: number; time: number; moved: number; downX: number } | null>(null);
+  const [drag, setDrag] = useState<DragFrame | null>(null);
+  const [pressShown, setPressShown] = useState(false);
+  const [touchedCell, setTouchedCell] = useState<number | null>(null);
+  const [dragInk, setDragInk] = useState<number | null>(null);
+  const glowClock = useRef<{ down: number; up?: number } | null>(null);
+  const [glow, setGlow] = useState(0);
+  const dragInkNow = useRef<number | null>(null);
+  const tap = useRef<{ down: number; travel: number; quick: boolean } | null>(null);
+  const [togglePressed, setTogglePressed] = useState(false);
+  const toggleTimer = useRef(0);
+  const toggleDown = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => () => window.clearTimeout(toggleTimer.current), []);
+  const pressTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(pressTimer.current), []);
+  const [dragging, setDragging] = useState(false);
+  /** A selection made by a drag's lift-off: the physics animates it, not the tap morph. */
+  const dragSelected = useRef<number | null>(null);
+  /** A quick touch has chosen at its lift: the physics' lift-off, later, chooses nothing. */
+  const choseAtLift = useRef(false);
+  const swallowClick = useRef(false);
+  const latest = useRef({ selected, onSelect, cells: bar.cells });
+  useEffect(() => {
+    latest.current = { selected, onSelect, cells: bar.cells };
+  });
+
+  const clock = useClock();
+  const [paging, setPaging] = useState<{ from: TopBarLayout; start: number } | null>(null);
+  const [pagePress, setPagePress] = useState<{ down: number; up: number | null; atUp: number } | null>(null);
+  const lastBar = useRef(bar);
+  const pageClick = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const last = lastBar.current;
+    lastBar.current = bar;
+    if (last.cells[0]?.index === bar.cells[0]?.index || last.platter.y !== bar.platter.y) return;
+    setPaging({ from: last, start: pageClick.current ?? clock() });
+    pageClick.current = null;
+    // A later tap's morph starts from where the selection now is.
+    const moved = bar.cells.find((c) => c.index === shown.current?.index);
+    if (shown.current && moved) shown.current.rect = moved.frame;
+  }, [bar, clock]);
+  const pageNow = useFrame([paging, pagePress], (time) => (paging !== null && time - paging.start < pagingDuration) || (pagePress !== null && !pageSwellSettled(pagePress, time)));
+  const paged = paging && pageNow - paging.start < pagingDuration ? pagingProgress(pageNow - paging.start) : 1;
+  const shownBar = paging && paged < 1 ? mixPages(paging.from, bar, paged) : null;
+  const swellScale = 1 + PAD_PAGING.swell * pageSwell(pagePress, pageNow);
+  const pressPage = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    // Not a drag of the selection.
+    event.stopPropagation();
+    setPagePress({ down: Math.min(event.timeStamp, clock()), up: null, atUp: 0 });
+  };
+  const releasePage = () =>
+    setPagePress((last) => {
+      if (!last || last.up !== null) return last;
+      const now = clock();
+      return { ...last, up: now, atUp: pageSwell(last, now) };
+    });
+  const turnPage = (first: number, event: { detail: number; timeStamp: number }) => {
+    pageClick.current = event.detail === 0 ? clock() : Math.min(event.timeStamp, clock());
+    onPage?.(first);
+  };
+
+  useLayoutEffect(() => {
+    const last = shown.current;
+    if (dragSelected.current === selected) {
+      dragSelected.current = null;
+    } else if (target && last && last.index !== selected) {
+      const start = Math.min(tapStart.current ?? Infinity, clock());
+      tapStart.current = null;
+      setAnimation({ from: last.rect, to: target, start });
+      setNow(clock());
+    }
+    shown.current = target ? { index: selected, rect: target } : null;
+    // Only a new selection starts a morph.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+
+  useEffect(() => {
+    if (!animation) return;
+    let frame = 0;
+    const tick = (time: number) => {
+      flushSync(() => setNow(time));
+      if (time - animation.start >= PAD_TAP_DURATION) setAnimation(null);
+      else frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [animation]);
+
+  useEffect(() => {
+    if (state && shown.current) shown.current.rect = state.lens;
+  });
+
+  useEffect(() => {
+    if (!dragging) return;
+    let frame = 0;
+    const tick = (time: number) => {
+      const model = physics.current;
+      if (!model) return;
+      let next = model.advance(time);
+      if (tap.current?.quick) {
+        const { taller, narrower } = padTapBump(time - tap.current.down, tap.current.travel, PAD_TAP);
+        const { x, y, width, height } = next.lens;
+        next = { ...next, lens: { x: x + narrower / 2, y: y - taller / 2, width: width - narrower, height: height + taller } };
+      }
+      const released = model.takeRelease();
+      const { selected: current, onSelect: select, cells } = latest.current;
+      const taken = released !== null && choseAtLift.current;
+      if (released !== null) choseAtLift.current = false;
+      if (!taken && released !== null && cells[released] && cells[released].index !== current) {
+        dragSelected.current = cells[released].index;
+        select(cells[released].index);
+      }
+      const shine = glowClock.current;
+      const glowNow = !shine ? 0 : shine.up === undefined ? glowLevel(true, time - shine.down, 0) : glowLevel(false, time - shine.up, glowLevel(true, shine.up - shine.down, 0));
+      if (model.settled) {
+        physics.current = null;
+        flushSync(() => {
+          setGlow(0);
+          setDrag(null);
+          setDragging(false);
+          setTouchedCell(null);
+        });
+        if (shown.current) shown.current.rect = next.lens;
+        return;
+      }
+      const lensAt = next.lens.x + next.lens.width / 2;
+      const centerOf = (c: TopBarCell) => c.frame.x + c.frame.width / 2;
+      const held = cells.find((c) => c.index === (dragInkNow.current ?? current));
+      const nearest = cells.reduce((best, c) => (Math.abs(centerOf(c) - lensAt) < Math.abs(centerOf(best) - lensAt) ? c : best));
+      if (!held || Math.abs(centerOf(held) - lensAt) - Math.abs(centerOf(nearest) - lensAt) > 2 * INK_HYSTERESIS) dragInkNow.current = nearest.index;
+      flushSync(() => {
+        setGlow(glowNow);
+        setDrag(next);
+        setDragInk(dragInkNow.current);
+      });
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [dragging]);
+
+  // Under a finger the selection lifts into a lens and follows it; a quick touch on another cell is a tap; held still, the bar goes into Edit mode.
+  const holdTimer = useRef(0);
+  useEffect(() => () => window.clearTimeout(holdTimer.current), []);
+  const pointer = {
+    onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+      if (touch.current || !target || (event.pointerType === "mouse" && event.button !== 0)) return;
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic events have no pointer to capture.
+      }
+      const box = event.currentTarget.getBoundingClientRect();
+      const x = event.clientX - box.left + bar.platter.x;
+      const y = event.clientY - box.top + bar.platter.y;
+      touch.current = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp, moved: 0, downX: x };
+      glowClock.current = { down: event.timeStamp };
+      // The cell under the finger takes the selected ink at once; the lens only follows from PRESS_SHOWS.
+      setTouchedCell(bar.cells.find((c) => x >= c.frame.x && x < c.frame.x + c.frame.width)?.index ?? null);
+      setPressShown(false);
+      window.clearTimeout(pressTimer.current);
+      pressTimer.current = window.setTimeout(() => setPressShown(true), PRESS_SHOWS);
+      if (!physics.current) {
+        const from = state ? state.lens : target;
+        physics.current = new DragPhysics(
+          {
+            tabs: bar.cells.map((c) => c.frame.x + c.frame.width / 2),
+            widths: bar.cells.map((c) => c.frame.width),
+            button: { width: target.width, height: target.height, cy: target.y + target.height / 2 },
+            platter: { cx: bar.platter.x + bar.platter.width / 2, cy: bar.platter.y + bar.platter.height / 2, width: bar.platter.width, height: bar.platter.height },
+          },
+          from.x + from.width / 2,
+          Math.max(0, bar.cells.findIndex((c) => c.index === selected)),
+          event.timeStamp,
+          PAD_DRAG,
+        );
+        setAnimation(null);
+      } else {
+        // Still settling from a tap (its stretch rings for seconds): this touch is a drag's until it turns out a tap again.
+        physics.current.use(PAD_DRAG);
+      }
+      physics.current.input(event.timeStamp, x, y, "began");
+      dragInkNow.current = null;
+      tap.current = { down: event.timeStamp, travel: Math.abs(x - (target ? target.x + target.width / 2 : x)), quick: false };
+      setDragging(true);
+      window.clearTimeout(holdTimer.current);
+      if (onHold) {
+        const id = event.pointerId;
+        holdTimer.current = window.setTimeout(() => {
+          const active = touch.current;
+          if (!active || active.id !== id || active.moved >= TOUCH_SLOP) return;
+          touch.current = null;
+          swallowClick.current = true;
+          setTouchedCell(null);
+          physics.current?.input(clock(), 0, 0, "cancelled");
+          onHold(active.time + PAD_EDIT.hold);
+        }, PAD_EDIT.hold);
+      }
+    },
+    onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+      const active = touch.current;
+      if (!active || active.id !== event.pointerId || !physics.current) return;
+      const box = event.currentTarget.getBoundingClientRect();
+      active.moved = Math.max(active.moved, Math.hypot(event.clientX - active.x, event.clientY - active.y));
+      if (active.moved >= TOUCH_SLOP) {
+        setPressShown(true);
+        setTouchedCell(null);
+      }
+      physics.current.input(event.timeStamp, event.clientX - box.left + bar.platter.x, event.clientY - box.top + bar.platter.y, "moved");
+    },
+    onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+      const active = touch.current;
+      if (!active || active.id !== event.pointerId) return;
+      touch.current = null;
+      window.clearTimeout(holdTimer.current);
+      swallowClick.current = true;
+      const box = event.currentTarget.getBoundingClientRect();
+      // A quick touch is a press too: the lens goes to the touched cell and lifts, held up as if the finger had stayed.
+      if (event.timeStamp < active.time + PAD_TAP_HOLD) {
+        physics.current?.use(PAD_TAP);
+        if (tap.current) tap.current.quick = true;
+      }
+      if (glowClock.current) glowClock.current.up = event.timeStamp;
+      physics.current?.input(Math.max(event.timeStamp, active.time + PAD_TAP_HOLD), event.clientX - box.left + bar.platter.x, event.clientY - box.top + bar.platter.y, "ended");
+      // The page changes now, whatever the lens still has to do. A quick touch chooses the cell under it, even on a lens still lifted from the last one, whose offset would keep the old cell.
+      const liftX = event.clientX - box.left + bar.platter.x;
+      const { selected: current, onSelect: select, cells } = latest.current;
+      const under = active.moved < TOUCH_SLOP && event.timeStamp < active.time + PAD_TAP_HOLD ? cells.findIndex((c) => liftX >= c.frame.x && liftX < c.frame.x + c.frame.width) : -1;
+      const chosen = under >= 0 ? under : physics.current?.chosenBy(liftX);
+      choseAtLift.current = under >= 0;
+      if (chosen !== undefined && cells[chosen] && cells[chosen].index !== current) {
+        dragSelected.current = cells[chosen].index;
+        select(cells[chosen].index);
+      }
+    },
+    onPointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
+      const active = touch.current;
+      if (!active || active.id !== event.pointerId) return;
+      touch.current = null;
+      window.clearTimeout(holdTimer.current);
+      setTouchedCell(null);
+      if (glowClock.current) glowClock.current.up = event.timeStamp;
+      physics.current?.input(event.timeStamp, 0, 0, "cancelled");
+    },
+  };
+  const drawn = shownBar ?? bar;
+  const shownDrag = drag && pressShown ? drag : null;
+  const dw = (shownDrag ? shownDrag.platter.dw : state ? state.platter.dw : 0) + drawn.platter.width * swellScale - bar.platter.width;
+  const dh = (shownDrag ? shownDrag.platter.dh : state ? state.platter.dh : 0) + bar.platter.height * (swellScale - 1);
+  const leanX = shownDrag?.platter.dx ?? 0;
+  const leanY = shownDrag?.platter.dy ?? 0;
+  useEffect(() => onSwell?.({ dw, dh, dx: leanX, dy: leanY }), [dw, dh, leanX, leanY, onSwell]);
+  // Under a finger the labels go with the glass (the lens and its fill are already drawn in its frame).
+  const inkW = shownDrag ? shownDrag.platter.dw : state ? state.platter.dw : 0;
+  const inkH = shownDrag ? shownDrag.platter.dh : state ? state.platter.dh : 0;
+
+  const drawnCell = shownBar ? clipRect(shownBar.cells.find((c) => c.index === selected)?.frame ?? null, shownBar.clip) : null;
+  const pill = shownDrag ? shownDrag.lens : state ? state.lens : shownBar ? drawnCell : target;
+  const lens = shownDrag ? shownDrag.lens : null;
+  // A quick tap's cell keeps the selected ink through the release, when the selection arrives.
+  const inked = touchedCell !== null ? touchedCell : shownDrag ? (dragInk ?? selected) : selected;
+  const inkedCell = drawn.cells.find((c) => c.index === inked);
+  const origin = bar.platter;
+  const center = { x: origin.x + origin.width / 2, y: origin.y + origin.height / 2 };
+  const warming = useWarmUp(`pad ${scheme}`, Boolean(drag || animation));
+  const lensMaps = useLensMaps(padLensSize(bar, target?.height ?? 36), PAD_LENS_OPTICS);
+  // The titles' copy and the shadow scale from a size of their own: the nearest cell's lifted lens, without its stretch.
+  const lensShape = shownDrag?.shape;
+  const copySize = padLifted((lensShape ? bar.cells.reduce((best, c) => (Math.abs(padLifted(c.frame.width, 36).width - lensShape.width) < Math.abs(padLifted(best.frame.width, 36).width - lensShape.width) ? c : best), bar.cells[0]) : (bar.cells.find((c) => c.index === selected) ?? bar.cells[0]))?.frame.width ?? 80, target?.height ?? 36);
+  const copyMaps = useLensMaps(copySize, PAD_LENS_OPTICS);
+  const inkScaleX = 1 + inkW / origin.width;
+  const inkScaleY = 1 + inkH / origin.height;
+  const inkLean = inkW || inkH || leanX || leanY ? { transform: `translate(${leanX.toFixed(2)}px, ${leanY.toFixed(2)}px) scale(${inkScaleX.toFixed(5)}, ${inkScaleY.toFixed(5)})`, transformOrigin: `${center.x}px ${center.y}px` } : undefined;
+  const leanTitle = (title: ReturnType<typeof lensTitles>[number]) => ({ ...title, x: center.x + leanX + (title.x - center.x) * inkScaleX, y: center.y + leanY + (title.y - center.y) * inkScaleY, size: title.size * inkScaleX, sizeY: title.size * inkScaleY });
+  return (
+    <>
+      {warming !== null && target ? <PadRehearsal step={warming} bar={bar} target={target} items={items} selected={selected} search={search} scheme={scheme} /> : null}
+      {glass ? (
+        <GlassEffect width={origin.width} height={origin.height} className="tab-bar pad-top-bar" style={{ position: "absolute", left: origin.x, top: origin.y, boxShadow: glassShadow(origin.height, scheme) }} />
+      ) : null}
+      <div className="pad-scale" style={swellScale !== 1 ? { transform: `scale(${swellScale})`, transformOrigin: `${center.x}px ${center.y}px` } : undefined}>
+      {pill ? (
+        <SelectionPill rect={pill} radius={pill.height / 2} scheme={scheme} opacity={fade * (shownDrag ? shownDrag.pillAlpha : state ? state.pillAlpha : 1)} />
+      ) : null}
+      <div className="pad-lean" style={inkLean}>
+        <TopBarInk hole={lens} bar={drawn} items={items} selected={inked} search={search} scheme={scheme} origin={{ x: 0, y: 0 }} selectedInk={filters ? "filter" : "solid"} clip={shownBar?.clip} togglePressed={togglePressed} style={fade < 1 ? { opacity: fade } : undefined} />
+        {inkedCell ? <SelectedTitle hole={lens} bar={bar} title={items[inked].title} x={inkedCell.selectedTitleX} y={inkedCell.titleY} scheme={scheme} clip={shownBar?.clip} opacity={fade} /> : null}
+      </div>
+      {glow > 0 ? <FlatGlow shape={{ x: origin.x - dw / 2 + leanX, y: origin.y - dh / 2 + leanY, width: origin.width + dw, height: origin.height + dh }} levels={PAD_GLOW_LEVELS} opacity={glow} /> : null}
+      {/* iOS's titles aren't refracted: a copy of them lies over the lens, 1:1 but for its rim, where they curl. */}
+      {copyMaps ? <LensShadow rect={lens ?? target ?? ZERO_RECT} maps={copyMaps} shadow={PAD_LENS_SHADOW} alpha={lens ? 1 - shownDrag!.pillAlpha : 0} /> : null}
+      {lens ? <LensLayer rect={lens} maps={lensMaps} shape={lensShape} lift={1 - shownDrag!.pillAlpha} /> : null}
+      {lens ? (
+        <>
+          <CopyLayer rect={lens} maps={copyMaps} glass={1 - shownDrag!.pillAlpha} alpha={1} scheme={scheme} glyphs={[]} plain titles={lensTitles(drawn, items, inked, false).map(leanTitle)} />
+          <CopyLayer rect={lens} maps={copyMaps} glass={1 - shownDrag!.pillAlpha} alpha={1} scheme={scheme} glyphs={[]} titles={lensTitles(drawn, items, inked, true).map(leanTitle)} />
+        </>
+      ) : null}
+      </div>
+      <div
+        className="tab-bar__layer"
+        style={{ left: origin.x, top: origin.y, width: origin.width, height: origin.height, touchAction: "none" }}
+        {...pointer}
+      >
+        <div role="tablist" aria-label={a11y?.label} style={{ display: "contents" }} onKeyDown={tablistKeyDown}>
+          {bar.cells.map((c) => (
+            <button
+              key={c.index}
+              type="button"
+              role="tab"
+              id={a11y?.tabId(items[c.index].values[0])}
+              aria-controls={a11y?.panelId(items[c.index].values[0])}
+              aria-selected={c.index === selected}
+              tabIndex={c.index === selected ? 0 : -1}
+              className="tab-bar__hit"
+              aria-label={items[c.index].title}
+              style={{ left: c.frame.x - origin.x, top: c.frame.y - origin.y, width: c.frame.width, height: c.frame.height }}
+              // Touches are the layer's (above); a click without one (the keyboard) selects.
+              onClick={(event) => {
+                if (swallowClick.current) swallowClick.current = false;
+                else if (event.detail === 0) onSelect(c.index);
+              }}
+            />
+          ))}
+        </div>
+        {bar.toggle && onToggle ? (
+          <button
+            type="button"
+            className="tab-bar__hit"
+            aria-label="Show Sidebar"
+            style={{ left: bar.toggle.x - origin.x, top: bar.toggle.y - origin.y, width: bar.toggle.width, height: bar.toggle.height }}
+            // Not the bar's touch: acts on release within TOGGLE_REACH, and a press dragged further cancels. Moved, it no longer holds.
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture(event.pointerId);
+              toggleDown.current = { x: event.clientX, y: event.clientY };
+              setTogglePressed(true);
+              pressPage(event);
+              if (onToggleHold) toggleTimer.current = window.setTimeout(() => onToggleHold(clock()), PAD_EDIT.toggleHold);
+            }}
+            onPointerMove={(event) => {
+              const down = toggleDown.current;
+              if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > TOUCH_SLOP) window.clearTimeout(toggleTimer.current);
+            }}
+            onPointerUp={() => {
+              window.clearTimeout(toggleTimer.current);
+              setTogglePressed(false);
+              releasePage();
+            }}
+            onPointerCancel={() => {
+              window.clearTimeout(toggleTimer.current);
+              setTogglePressed(false);
+              releasePage();
+            }}
+            onClick={(event) => {
+              if (event.detail === 0) return onToggle(clock());
+              const box = event.currentTarget.getBoundingClientRect();
+              if (Math.abs(event.clientX - (box.left + box.right) / 2) <= TOGGLE_REACH.x && Math.abs(event.clientY - (box.top + box.bottom) / 2) <= TOGGLE_REACH.y) onToggle(event.timeStamp);
+            }}
+          />
+        ) : null}
+        {bar.pageButton && bar.nextPage !== null && onPage ? (
+          <button
+            type="button"
+            className="tab-bar__hit"
+            aria-label="Next Page"
+            style={{ left: bar.pageButton.x - origin.x - 10, top: bar.pageButton.y - origin.y, width: bar.pageButton.width + 10, height: bar.pageButton.height }}
+            onPointerDown={pressPage}
+            onPointerUp={releasePage}
+            onPointerCancel={releasePage}
+            onClick={(event) => turnPage(bar.nextPage!, event)}
+          />
+        ) : null}
+        {bar.backButton && bar.previousPage !== null && onPage ? (
+          <button
+            type="button"
+            className="tab-bar__hit"
+            aria-label="Previous Page"
+            style={{ left: bar.backButton.x - origin.x, top: bar.backButton.y - origin.y, width: bar.backButton.width + 10, height: bar.backButton.height }}
+            onPointerDown={pressPage}
+            onPointerUp={releasePage}
+            onPointerCancel={releasePage}
+            onClick={(event) => turnPage(bar.previousPage!, event)}
+          />
+        ) : null}
+        {bar.search && onSearch ? (
+          <button
+            type="button"
+            className="tab-bar__hit"
+            aria-label={search?.title ?? "Search"}
+            style={{ left: bar.search.x - origin.x, top: bar.search.y - origin.y, width: bar.search.width, height: bar.search.height }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={onSearch}
+          />
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/** Levels the press glow adds to the platter. */
+const PAD_GLOW_LEVELS = 13;
+
+const padLifted = (cellWidth: number, cellHeight: number) => ({ width: cellWidth + PAD_DRAG.liftWidth + PAD_DRAG.liftWidthScale * cellWidth, height: cellHeight + PAD_DRAG.liftHeight });
+
+/** One lens capsule for the whole bar, sized for its widest cell: a narrower lens is barely lifted, and its glass doesn't show yet. */
+function padLensSize(bar: TopBarLayout, cellHeight: number) {
+  const { width, height } = padLifted(Math.max(0, ...bar.cells.map((c) => c.frame.width)), cellHeight);
+  return { width: Math.ceil(width / 10) * 10 + 10, height };
+}
+
+function PadRehearsal({ step, bar, target, items, selected, search, scheme }: { step: number; bar: TopBarLayout; target: Rect; items: TopItem[]; selected: number; search: TabItem | undefined; scheme: Scheme }) {
+  const opaque = step >= WARM.frames / 2;
+  const u = opaque ? step - WARM.frames / 2 : step;
+  const phase = Math.min(2, Math.floor((u / (WARM.frames / 2)) * 3));
+  const t = (u / (WARM.frames / 2)) * 3 - phase;
+  const ghost = opaque ? undefined : WARM.alpha;
+  const [first, last] = [bar.cells[0].frame, bar.cells[bar.cells.length - 1].frame];
+  const across = phase === 1 ? 0 : t;
+  const off = phase === 1 ? 0 : 0.37;
+  const cx = first.x + first.width / 2 + (last.x + last.width / 2 - first.x - first.width / 2) * across + off;
+  const cy = first.y + first.height / 2 + off;
+  const stretch = phase === 2 ? Math.sin(Math.PI * 2 * t) * 0.22 : 0;
+  const rise = phase === 0 ? 0 : phase === 1 ? Math.min(1, t * 1.5) : 1;
+  const lens = { width: target.width * (1 + 0.2 * rise) * (1 + stretch), height: target.height * (1 + 0.2 * rise) * (1 - stretch / 2) };
+  const swell = phase === 2 ? 1 + 0.02 * Math.sin(Math.PI * t) : 1;
+  const origin = bar.platter;
+  const rect = { x: cx - lens.width / 2, y: cy - lens.height / 2, ...lens };
+  const maps = useLensMaps(padLensSize(bar, target.height), PAD_LENS_OPTICS);
+  const copyMaps = useLensMaps(padLifted(target.width, target.height), PAD_LENS_OPTICS);
+  const shape = { width: lens.width / (1 + stretch), height: lens.height / (1 - stretch / 2) };
+  return (
+    <div className="tab-bar__rehearsal" inert style={opaque ? { clipPath: `xywh(${cx}px ${cy}px ${1 / devicePixelRatio}px ${1 / devicePixelRatio}px)` } : undefined}>
+      <div className="pad-scale" style={swell !== 1 ? { transform: `scale(${swell})`, transformOrigin: `${origin.x + origin.width / 2}px ${origin.y + origin.height / 2}px` } : undefined}>
+        <SelectionPill rect={phase === 0 ? { x: cx - target.width / 2, y: cy - target.height / 2, width: target.width, height: target.height } : { x: cx - lens.width / 2, y: cy - lens.height / 2, ...lens }} radius={target.height / 2} scheme={scheme} opacity={(ghost ?? 1) * (phase === 0 ? 0.3 + 0.7 * t : 1 - rise / 2)} />
+        <TopBarInk hole={phase > 0 ? rect : null} bar={bar} items={items} selected={selected} search={search} scheme={scheme} origin={{ x: 0, y: 0 }} selectedInk="filter" style={{ opacity: ghost }} />
+        {phase > 0 ? (
+          <>
+            <FlatGlow shape={origin} levels={PAD_GLOW_LEVELS} opacity={ghost ?? 1} />
+            {copyMaps ? <LensShadow rect={rect} maps={copyMaps} shadow={PAD_LENS_SHADOW} alpha={(ghost ?? 1) * rise} /> : null}
+            <LensLayer rect={rect} maps={maps} shape={shape} lift={rise} alpha={ghost} />
+            <CopyLayer rect={rect} maps={copyMaps} glass={rise} alpha={ghost ?? 1} scheme={scheme} glyphs={[]} plain titles={lensTitles(bar, items, selected, false)} />
+            <CopyLayer rect={rect} maps={copyMaps} glass={rise} alpha={ghost ?? 1} scheme={scheme} glyphs={[]} titles={lensTitles(bar, items, selected, true)} />
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function pagingProgress(elapsed: number) {
+  const t = elapsed - PAD_PAGING.delay;
+  return t <= 0 ? 0 : 1 - Math.exp(-t / PAD_PAGING.tau);
+}
+/** Within 0.2% of the end (a fraction of a point on the widest page). */
+const pagingDuration = PAD_PAGING.delay + PAD_PAGING.tau * Math.log(500);
+
+function pageSwell(press: { down: number; up: number | null; atUp: number } | null, now: number) {
+  if (!press) return 0;
+  const { press: down, release } = PAD_PAGING;
+  if (press.up === null) return springProgress(now - press.down - down.delay, down.response, down.damping);
+  return press.atUp * (1 - springProgress(now - press.up - release.delay, release.response, release.damping));
+}
+
+function pageSwellSettled(press: { up: number | null }, now: number) {
+  const { release } = PAD_PAGING;
+  return press.up !== null && springSettled(now - press.up - release.delay, release.response, release.damping);
+}
+
+function clipRect(rect: Rect | null, clip: Rect): Rect | null {
+  if (!rect) return null;
+  const left = Math.max(rect.x, clip.x);
+  const right = Math.min(rect.x + rect.width, clip.x + clip.width);
+  return right - left > 0.5 ? { ...rect, x: left, width: right - left } : null;
+}
+
+function mixPages(from: TopBarLayout, to: TopBarLayout, p: number): TopBarLayout & { clip: Rect } {
+  const lerp = (a: number, b: number) => a + (b - a) * p;
+  const common = to.cells.find((c) => from.cells.some((f) => f.index === c.index));
+  const shift = common ? common.frame.x - from.cells.find((f) => f.index === common.index)!.frame.x : to.platter.x - from.platter.x;
+  const move = (c: TopBarCell, dx: number): TopBarCell => ({
+    ...c,
+    frame: { ...c.frame, x: c.frame.x + dx },
+    titleX: c.titleX + dx,
+    selectedTitleX: c.selectedTitleX + dx,
+    badge: c.badge ? { ...c.badge, x: c.badge.x + dx } : null,
+  });
+  const indices = [...new Set([...from.cells, ...to.cells].map((c) => c.index))].sort((a, b) => a - b);
+  const cells = indices.map((index) => {
+    const a = from.cells.find((c) => c.index === index);
+    const b = to.cells.find((c) => c.index === index);
+    const base = (b ?? a)!;
+    const start = a ? a.frame.x : b!.frame.x - shift;
+    const end = b ? b.frame.x : a!.frame.x + shift;
+    return move(base, lerp(start, end) - base.frame.x);
+  });
+  const region = (layout: TopBarLayout) => {
+    const first = layout.cells[0];
+    const last = layout.cells[layout.cells.length - 1];
+    return first ? { x: first.frame.x, width: last.frame.x + last.frame.width - first.frame.x } : { x: layout.platter.x, width: 0 };
+  };
+  const ra = region(from);
+  const rb = region(to);
+  const platter = { ...to.platter, x: lerp(from.platter.x, to.platter.x), width: lerp(from.platter.width, to.platter.width) };
+  const w = PAD_TOP_BAR.pageButtonWidth;
+  // A page button's offset from its platter edge; one coming or going sits a button's width past it.
+  const button = (a: Rect | null, b: Rect | null, edge: (l: Rect) => number, out: number) => {
+    if (!a && !b) return null;
+    const offA = a ? a.x - edge(from.platter) : b!.x - edge(to.platter) + out;
+    const offB = b ? b.x - edge(to.platter) : a!.x - edge(from.platter) + out;
+    return { ...(b ?? a)!, x: edge(platter) + lerp(offA, offB) };
+  };
+  return {
+    ...to,
+    platter,
+    cells,
+    pageButton: button(from.pageButton, to.pageButton, (l) => l.x + l.width, w),
+    backButton: button(from.backButton, to.backButton, (l) => l.x, -w),
+    clip: { x: lerp(ra.x, rb.x), y: to.platter.y, width: lerp(ra.width, rb.width), height: to.platter.height },
+  };
+}
+
+/** Drawn as SVG so baselines land where UIKit's do: Chrome snaps HTML text to whole CSS pixels. */
+function TopBarInk({
+  bar,
+  items,
+  selected,
+  search,
+  scheme,
+  origin,
+  selectedInk = "solid",
+  style,
+  clip,
+  togglePressed,
+  hole,
+}: {
+  hole?: Rect | null;
+  bar: TopBarLayout;
+  items: TopItem[];
+  selected: number;
+  search: TabItem | undefined;
+  scheme: Scheme;
+  origin: { x: number; y: number };
+  /** "filter" leaves the selected title to SelectedTitle: exact, but a backdrop filter, which sees nothing inside a translucent group like the morph's fading layers. */
+  selectedInk?: "solid" | "filter";
+  style?: CSSProperties;
+  togglePressed?: boolean;
+  clip?: Rect;
+}) {
+  const clipId = `top-ink-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const ink = scheme === "dark" ? "#fff" : "#000";
+  const tint = SELECTED_TITLE[scheme];
+  const m = PAD_TOP_BAR;
+  const box = bar.platter;
+  // Chrome places an SVG box at whole CSS pixels: put it on one and shift the view box instead.
+  const pad = 8;
+  const left = Math.floor(box.x - pad - origin.x);
+  const top = Math.floor(box.y - pad - origin.y);
+  const width = Math.ceil(box.width + pad * 2) + 1;
+  const height = Math.ceil(box.height + pad * 2) + 1;
+  return (
+    <svg
+      className="pad-ink"
+      width={width}
+      height={height}
+      viewBox={`${left + origin.x} ${top + origin.y} ${width} ${height}`}
+      style={{ left, top, ...style }}
+      aria-hidden="true"
+    >
+      {hole ? (
+        <defs>
+          <clipPath id={`${clipId}-hole`}>
+            <path
+              clipRule="evenodd"
+              d={`M${left + origin.x} ${top + origin.y}h${width}v${height}h${-width}Z M${hole.x + hole.height / 2} ${hole.y}h${hole.width - hole.height}a${hole.height / 2} ${hole.height / 2} 0 0 1 0 ${hole.height}h${hole.height - hole.width}a${hole.height / 2} ${hole.height / 2} 0 0 1 0 ${-hole.height}Z`}
+            />
+          </clipPath>
+        </defs>
+      ) : null}
+      {clip ? (
+        <defs>
+          {/* Badges overhang the cells: the cells' clip reaches past the bar's height. */}
+          <clipPath id={`${clipId}-cells`}>
+            <rect x={clip.x} y={box.y - pad} width={clip.width} height={box.height + pad * 2} />
+          </clipPath>
+          <clipPath id={`${clipId}-platter`}>
+            <rect x={box.x} y={box.y} width={box.width} height={box.height} />
+          </clipPath>
+        </defs>
+      ) : null}
+      <g clipPath={hole ? `url(#${clipId}-hole)` : undefined}>
+      <g clipPath={clip ? `url(#${clipId}-cells)` : undefined}>
+      {bar.cells.map((c) =>
+        c.index === selected && selectedInk === "filter" ? null : (
+        <text
+          key={c.index}
+          x={c.index === selected ? c.selectedTitleX : c.titleX}
+          y={baselineOf(c.titleY, m.titleSize)}
+          fill={c.index === selected ? tint : ink}
+          fontSize={m.titleSize}
+          fontWeight={c.index === selected ? m.selectedTitleWeight : m.titleWeight}
+        >
+          {items[c.index].title}
+        </text>
+        ),
+      )}
+      </g>
+      </g>
+      {bar.toggle ? (
+        <g transform={`translate(${bar.toggle.x + 16} ${bar.toggle.y + 9})`} color={ink} opacity={togglePressed ? PAD_TOGGLE_PRESSED : undefined}>
+          <SidebarGlyph />
+        </g>
+      ) : null}
+      {bar.search && search ? (
+        <svg x={bar.search.x + 12} y={bar.search.y + 10} width={24} height={24} viewBox="0 0 24 24" overflow="visible" color={ink}>
+          {search.icon}
+        </svg>
+      ) : null}
+      <g clipPath={clip ? `url(#${clipId}-platter)` : undefined}>
+      {bar.pageButton ? (
+        <g transform={`translate(${bar.pageButton.x + 2} ${bar.pageButton.y + 9})`} color={ink}>
+          <ChevronGlyph direction="right" />
+        </g>
+      ) : null}
+      {bar.backButton ? (
+        <g transform={`translate(${bar.backButton.x + 12} ${bar.backButton.y + 9})`} color={ink}>
+          <ChevronGlyph direction="left" />
+        </g>
+      ) : null}
+      </g>
+      <g clipPath={clip ? `url(#${clipId}-cells)` : undefined}>
+      {bar.cells.map((c) =>
+        c.badge ? (
+          <g key={`badge-${c.index}`}>
+            <rect x={c.badge.x} y={c.badge.y} width={c.badge.width} height={c.badge.height} rx={c.badge.height / 2} fill={m.badge.color} />
+            <text
+              x={c.badge.x + c.badge.width / 2}
+              y={c.badge.y + c.badge.height / 2 + (m.badge.size * (INTER_ASCENT - 494 / 2048)) / 2}
+              textAnchor="middle"
+              fill="#fff"
+              fontSize={m.badge.size}
+              fontWeight={m.badge.weight}
+            >
+              {c.badge.text}
+            </text>
+          </g>
+        ) : null,
+      )}
+      </g>
+    </svg>
+  );
+}
+
+/** A flat stand-in for the selected title's ink where the filter cannot run. */
+const SELECTED_TITLE = { light: "rgb(0, 130, 248)", dark: "rgb(58, 203, 255)" };
+
+/** The selected title: the color under it through the bars' affine ink, as a backdrop filter masked to the glyphs. */
+function SelectedTitle({
+  bar,
+  title,
+  x,
+  y,
+  scheme,
+  clip,
+  opacity = 1,
+  hole,
+}: {
+  hole?: Rect | null;
+  bar: TopBarLayout;
+  title: string;
+  x: number;
+  y: number;
+  scheme: Scheme;
+  clip?: Rect;
+  opacity?: number;
+}) {
+  const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const family = useTabFont();
+  if (!useTabFilters()) return null;
+  const box = bar.platter;
+  const m = PAD_TOP_BAR;
+  const image = titleImage(title, m.selectedTitleWeight, family);
+  const k = m.titleSize / TITLE_IMAGE_SIZE;
+  const area = { x: clip ? clip.x - box.x : 0, y: 0, width: clip ? clip.width : box.width, height: box.height };
+  // The ink only through the title, in one filter: a CSS mask is a tile of its own, and without the filter some
+  // Chromium builds draw the whole box solid. The lens's hole is a clip of this box.
+  const holePath = hole
+    ? `M0 0H${box.width}V${box.height}H0Z M${hole.x - box.x + hole.height / 2} ${hole.y - box.y}h${hole.width - hole.height}a${hole.height / 2} ${hole.height / 2} 0 0 1 0 ${hole.height}h${hole.height - hole.width}a${hole.height / 2} ${hole.height / 2} 0 0 1 0 ${-hole.height}Z`
+    : null;
+  return (
+    <div
+      className="tab-bar__ink"
+      style={{
+        inset: "auto",
+        left: box.x,
+        top: box.y,
+        width: box.width,
+        height: box.height,
+        backdropFilter: `url(#ink-${id})`,
+        clipPath: holePath ? `path(evenodd, "${holePath}")` : undefined,
+        opacity,
+      }}
+    >
+      <svg className="tab-bar__defs" width="0" height="0" aria-hidden="true">
+        <SrgbFilter id={`ink-${id}`} {...area} filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse">
+          <feColorMatrix type="matrix" values={inkMatrix(scheme)} result="ink" />
+          <feImage
+            href={image.url}
+            x={x - box.x - TITLE_IMAGE_PAD * k}
+            y={baselineOf(y, m.titleSize) - box.y - m.titleSize * TITLE_MIDDLE - (image.height * k) / 2}
+            width={image.width * k}
+            height={image.height * k}
+            preserveAspectRatio="none"
+            result="title"
+          />
+          <feComposite in="ink" in2="title" operator="in" />
+        </SrgbFilter>
+      </svg>
+    </div>
+  );
+}
+
+function SelectionPill({ rect, radius, scheme, opacity = 1 }: { rect: Rect; radius: number; scheme: Scheme; opacity?: number }) {
+  const id = `pill-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  if (!useTabFilters()) return <div className="tab-bar__pill" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height, borderRadius: radius, background: PILL_FILL[scheme], opacity }} />;
+  return (
+    <div
+      className="tab-bar__pill"
+      style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height, borderRadius: radius, backdropFilter: `url(#${id})`, opacity }}
+    >
+      <svg className="tab-bar__defs" width="0" height="0" aria-hidden="true">
+        <SrgbFilter id={id}>
+          <feGaussianBlur stdDeviation={PILL_BLUR} edgeMode="duplicate" />
+          {scheme === "light" ? (
+            <feColorMatrix type="matrix" values={pillMatrix()} />
+          ) : (
+            <feComponentTransfer>
+              <feFuncR type="table" tableValues={pillTable()} />
+              <feFuncG type="table" tableValues={pillTable()} />
+              <feFuncB type="table" tableValues={pillTable()} />
+            </feComponentTransfer>
+          )}
+        </SrgbFilter>
+      </svg>
+    </div>
+  );
+}
+
+function Sidebar({
+  side,
+  items,
+  selected,
+  onSelect,
+  onToggleSection,
+  edit,
+  scheme,
+}: {
+  side: SidebarLayout;
+  items: TabItem[];
+  scheme: Scheme;
+  selected: number;
+  onSelect: (index: number, time: number) => void;
+  onToggleSection: (title: string) => void;
+  edit: EditControls;
+}) {
+  const a11y = useTabA11y();
+  const { panel } = side;
+  const editing = edit.state.chrome;
+  const rowContents = (row: { frame: Rect; index: number; lines?: string[] }, tab: TabItem) => {
+    const m = PAD_SIDEBAR;
+    const e = PAD_EDIT;
+    const h = row.frame.height;
+    const kind = rowKind(tab);
+    const checked = edit.checked(row.index);
+    const lead = kind.check || tab.sidebarItem?.onDelete ? e.indent : 0;
+    const lines = row.lines ?? [tab.title];
+    return (
+      <svg className="pad-ink" width={row.frame.width} height={h} style={{ left: 0, top: 0 }} aria-hidden="true">
+        {kind.check ? (
+          <g transform={`translate(${e.check.x} ${(h - e.check.size) / 2})`}>
+            <CheckGlyph checked={checked} tint={m.tint[scheme]} off={e.checkOff[scheme]} />
+          </g>
+        ) : null}
+        {tab.sidebarItem?.onDelete ? (
+          <g transform={`translate(${e.check.x + e.check.size / 2} ${h / 2})`}>
+            <circle r={e.minus.r} fill={e.minus.color[scheme]} />
+            <rect x={-e.minus.bar / 2} y={-1} width={e.minus.bar} height={2} rx={1} fill="#fff" />
+          </g>
+        ) : null}
+        {kind.handle ? (
+          <g stroke={e.handle.color[scheme]} strokeWidth={1} strokeLinecap="round">
+            {[-1, 0, 1].map((k) => (
+              <line key={k} x1={e.handle.x} x2={e.handle.x + e.handle.width} y1={h / 2 + k * e.handle.step} y2={h / 2 + k * e.handle.step} />
+            ))}
+          </g>
+        ) : null}
+        {tab.sidebarItem?.thumbnail ? (
+          <image href={tab.sidebarItem.thumbnail} x={lead + m.iconX} y={(h - 24) / 2} width={24} height={24} />
+        ) : (
+          <svg x={lead + m.iconX} y={(h - 24) / 2} width={24} height={24} viewBox="0 0 24 24" overflow="visible" color={m.tint[scheme]}>
+            {tab.icon}
+          </svg>
+        )}
+        {lines.map((line, k) => (
+          <text key={k} x={lead + m.titleX} y={(h - m.titleSize * 1.235 - (lines.length - 1) * e.lineStep) / 2 + m.titleSize * INTER_ASCENT + k * e.lineStep} fill={scheme === "dark" ? "#fff" : "#000"} fontSize={m.titleSize} fontWeight={m.titleWeight}>
+            {line}
+          </text>
+        ))}
+      </svg>
+    );
+  };
+  return (
+    <>
+      <div
+        className="tab-bar__layer pad-sidebar__hits"
+        style={{ left: 0, top: 0, width: panel.width, height: panel.height, touchAction: "none", clipPath: edit.scroller.y > 0 ? `inset(${side.edit.y + side.edit.height}px 0 0 0)` : undefined }}
+        onWheel={edit.scroller.onWheel}
+        onPointerDown={edit.scroller.press}
+      >
+        <div role={editing ? undefined : "tablist"} aria-label={a11y?.label} aria-orientation="vertical" style={{ display: "contents" }} onKeyDown={editing ? undefined : tablistKeyDown}>
+        {side.rows.filter((row) => !(row.kind === "tab" && row.gone)).map((row) =>
+          row.kind === "tab" ? (
+            <button
+              key={`tab-${row.index}`}
+              type="button"
+              role={editing ? undefined : "tab"}
+              id={editing ? undefined : a11y?.tabId(items[row.index].value)}
+              aria-controls={editing ? undefined : a11y?.panelId(items[row.index].value)}
+              aria-selected={editing ? undefined : row.index === selected}
+              tabIndex={editing || row.index === selected ? 0 : -1}
+              className="tab-bar__hit"
+              aria-label={items[row.index].title}
+              aria-pressed={editing ? edit.checked(row.index) : undefined}
+              style={{ left: row.frame.x, top: row.frame.y, width: row.frame.width, height: row.frame.height }}
+              onClick={(event) => {
+                if (edit.scroller.takeClick()) return;
+                if (!editing) return onSelect(row.index, event.detail === 0 ? clock() : event.timeStamp);
+                if (!edit.takeRowClick() && rowKind(items[row.index]).check) edit.toggle(row.index);
+              }}
+              onPointerDown={
+                editing && rowKind(items[row.index]).draggable
+                  ? (event) => {
+                      event.stopPropagation();
+                      edit.press(row.index);
+                      const handle = rowKind(items[row.index]).handle && event.clientX - event.currentTarget.getBoundingClientRect().x > PAD_EDIT.handle.x - 8;
+                      edit.pressRow(row.index, row.frame, rowContents(row, items[row.index]), handle, event);
+                    }
+                  : undefined
+              }
+            />
+          ) : (
+            <button
+              key={`header-${row.title}`}
+              type="button"
+              className="tab-bar__hit"
+              aria-label={row.title}
+              aria-expanded={!row.collapsed}
+              style={{ left: row.frame.x, top: row.frame.y, width: row.frame.width, height: row.frame.height }}
+              onClick={() => onToggleSection(row.title)}
+            />
+          ),
+        )}
+        </div>
+        {editing
+          ? side.rows.map((row) =>
+              row.kind === "tab" && !row.gone && items[row.index].sidebarItem?.onDelete ? (
+                <button
+                  key={`delete-${row.index}`}
+                  type="button"
+                  className="tab-bar__hit"
+                  aria-label={`Delete ${items[row.index].title}`}
+                  style={{ left: row.frame.x, top: row.frame.y, width: PAD_EDIT.check.x + PAD_EDIT.check.size + 8, height: row.frame.height }}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={() => edit.deleteRow(row.index)}
+                />
+              ) : null,
+            )
+          : null}
+      </div>
+    </>
+  );
+}
+
+function SidebarContents({
+  side,
+  items,
+  selected,
+  scheme,
+  measure,
+  vibrant: vibrantShown = true,
+  alpha = 1,
+  style,
+  edit,
+  onHide,
+}: {
+  side: SidebarLayout;
+  items: TabItem[];
+  selected: number;
+  scheme: Scheme;
+  measure: MeasureText;
+  onHide?: (time: number) => void;
+  edit?: EditControls;
+  /** False inside translucent groups, where backdrop filters see nothing: flat stand-ins instead. */
+  vibrant?: boolean;
+  /** Applied to each piece: an opacity group around glass would cut it off from the page. */
+  alpha?: number;
+  style?: CSSProperties;
+}) {
+  const vibrant = vibrantShown && useTabFilters();
+  const m = PAD_SIDEBAR;
+  const e = PAD_EDIT;
+  const fade = { "--pad-glass-alpha": alpha } as CSSProperties;
+  // Fading rows blur and slide through their ink's masks and text only, never a backdrop filter's parent.
+  const sigma = SIDEBAR_FADE.blur * (1 - alpha);
+  const slide = SIDEBAR_FADE.slide * (1 - alpha);
+  const moved = slide > 0 ? `translateY(${slide}px)` : undefined;
+  const editState = edit?.state ?? { rows: 0, bar: 0, indent: 0, chrome: false };
+  const editing = editState.chrome;
+  const focus = edit?.selectionFocus ?? false;
+  const blue = (index: number) => focus && index === selected && (!editing || ((edit?.checked(index) ?? true) && rowKind(items[index]).capsule));
+  const blueFill = editState.selectionFill ?? m.focusFill[scheme];
+  // A lifted row is a gap over the list, dimmed at home while its copy is out of it.
+  const rowAlpha = (row: { index: number; alpha?: number }) => (row.alpha ?? 1) * (edit?.liftedRow === row.index ? (edit.rowDragOut ? e.drag.sourceAlpha : 0) : editing && edit?.pressedRow === row.index ? e.drag.pressedAlpha : 1);
+  const indentOf = (tab: TabItem) => (rowKind(tab).check || tab.sidebarItem?.onDelete ? e.indent * editState.indent : 0);
+  // The buttons' labels and targets are their glass's children: pressed, all of it grows, glows and stretches as one.
+  const labelStyle: CSSProperties = { position: "absolute", left: 0, top: 0, overflow: "visible", pointerEvents: "none", userSelect: "none", opacity: alpha, filter: sigma > 0 ? `blur(${sigma}px)` : undefined };
+  const buttonLabel = (text: string, rect: Rect) => (
+    <svg aria-hidden="true" width={rect.width} height={rect.height} style={labelStyle}>
+      <text x={(rect.width - measure(text, m.headerWeight, m.titleSize)) / 2} y={labelTop(rect) + baseline} fill={ink} fontSize={m.titleSize} fontWeight={m.headerWeight}>
+        {text}
+      </text>
+    </svg>
+  );
+  // Acts on release over the button (pressed glass captures the pointer, so a click comes wherever it lifts).
+  const target = (label: string, action: (time: number) => void) => (
+    <button
+      type="button"
+      className="tab-bar__hit"
+      aria-label={label}
+      style={{ left: 0, top: 0, width: "100%", height: "100%" }}
+      onClick={(event) => {
+        if (event.detail === 0) return action(clock());
+        const box = event.currentTarget.getBoundingClientRect();
+        if (event.clientX >= box.left - BUTTON_SLOP && event.clientX <= box.right + BUTTON_SLOP && event.clientY >= box.top - BUTTON_SLOP && event.clientY <= box.bottom + BUTTON_SLOP) action(event.timeStamp);
+      }}
+    />
+  );
+  const ink = scheme === "dark" ? "#fff" : "#000";
+  const secondary = vibrant ? "#fff" : m.secondary[scheme];
+  const tint = m.tint[scheme];
+  const baseline = m.titleSize * INTER_ASCENT;
+  const editWidth = measure("Edit", m.headerWeight, m.titleSize);
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  // The vibrant layers cover only what they mask (each is a backdrop filter, re-run every frame of a morph).
+  const tabs = side.rows.filter((row) => row.kind === "tab");
+  const tabsTop = Math.min(...tabs.map((row) => row.frame.y));
+  const iconBox = tabs.length
+    ? { x: tabs[0].frame.x + m.iconX - 2, y: tabsTop, width: 28 + e.indent, height: Math.max(...tabs.map((row) => row.frame.y + row.frame.height)) - tabsTop }
+    : null;
+  const secondaryRows = side.rows.filter((row) => row.kind === "header" || badgeText(items[row.index].badge) || items[row.index].sidebarItem?.locked);
+  const secondaryBox = secondaryRows.length
+    ? {
+        x: secondaryRows[0].frame.x,
+        y: Math.min(...secondaryRows.map((row) => row.frame.y)),
+        width: secondaryRows[0].frame.width,
+        height: Math.max(...secondaryRows.map((row) => row.frame.y + row.frame.height)) - Math.min(...secondaryRows.map((row) => row.frame.y)),
+      }
+    : null;
+  const capsuleGroups: { opacity: number; solid?: string; path: string }[] = [];
+  if (editing) {
+    for (const row of side.rows) {
+      if (row.kind !== "tab") continue;
+      const kind = rowKind(items[row.index]);
+      const shown = edit?.checked(row.index);
+      if (!kind.capsule || !(shown || (focus && row.index === selected))) continue;
+      const opacity = alpha * rowAlpha(row) * (shown ? 1 : e.drag.sourceAlpha);
+      const solid = blue(row.index) ? blueFill : undefined;
+      let group = capsuleGroups.find((g) => g.opacity === opacity && g.solid === solid);
+      if (!group) capsuleGroups.push((group = { opacity, solid, path: "" }));
+      const { x, y, width: w, height: h } = row.frame;
+      const r = PAD_EDIT.rowRadius;
+      group.path += `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}Z`;
+    }
+  }
+  const scrolledUnder = edit && edit.scroller.y > 0 ? side.edit.y + side.edit.height : 0;
+  const ids = { fill: `fill-${uid}`, secondary: `secondary-${uid}`, mask: `vibrant-${uid}`, ink: `ink-${uid}`, icons: `icons-${uid}` };
+  return (
+    <div className="pad-sidebar__contents" style={{ width: side.panel.width, height: side.panel.height, ...style }}>
+      {/* The panel takes what its buttons and rows don't: nothing goes through to the scrim or the page. */}
+      {onHide ? <div style={{ position: "absolute", inset: 0, pointerEvents: "auto" }} /> : null}
+      {/* Glass of their own for the navigation bar's buttons, far enough apart never to merge: in one container, a press
+          rebuilt the shared layer's maps every frame. All four stay mounted; the hidden ones are left out of the glass. */}
+      <div className="pad-fade" style={{ position: "absolute", inset: 0, pointerEvents: "none", transform: moved, ...fade }}>
+        <GlassEffect
+          standalone
+          glass={{ tint: e.doneTint[scheme], interactive: true }}
+          shape={{ type: "circle" }}
+          width={side.done.width}
+          height={side.done.height}
+          className="pad-fade"
+          style={{ position: "absolute", left: side.done.x, top: side.done.y, pointerEvents: "auto", ...fade, ...shownIf(editing) }}
+        >
+          {e.doneFill[scheme] && editing ? <div style={{ position: "absolute", inset: 0, borderRadius: "50%", background: e.doneFill[scheme]!, opacity: alpha }} /> : null}
+          <svg aria-hidden="true" width={side.done.width} height={side.done.height} style={labelStyle}>
+            <g transform={`translate(${side.done.width / 2} ${side.done.height / 2})`}>
+              <g color="#fff">
+                <DoneGlyph />
+              </g>
+            </g>
+          </svg>
+          {onHide && edit && editing ? target("Done", edit.exit) : null}
+        </GlassEffect>
+        <GlassEffect
+          standalone
+          glass={{ interactive: true }}
+          width={side.reset.width}
+          height={side.reset.height}
+          className="pad-fade"
+          style={{ position: "absolute", left: side.reset.x, top: side.reset.y, pointerEvents: "auto", ...fade, ...shownIf(editing) }}
+        >
+          {buttonLabel("Reset", side.reset)}
+          {onHide && edit && editing ? target("Reset", () => edit.reset()) : null}
+        </GlassEffect>
+        <GlassEffect
+          standalone
+          glass={{ interactive: true }}
+          width={side.edit.width}
+          height={side.edit.height}
+          className="pad-fade"
+          style={{ position: "absolute", left: side.edit.x, top: side.edit.y, pointerEvents: "auto", ...fade, ...shownIf(!editing && (edit?.available ?? false)) }}
+        >
+          {edit?.available ? buttonLabel("Edit", side.edit) : null}
+          {onHide && edit?.available && !editing ? target("Edit", edit.enter) : null}
+        </GlassEffect>
+        <GlassEffect
+          standalone
+          glass={{ interactive: true }}
+          shape={{ type: "circle" }}
+          width={side.toggle.width}
+          height={side.toggle.height}
+          className="pad-fade"
+          style={{ position: "absolute", left: side.toggle.x, top: side.toggle.y, pointerEvents: "auto", ...fade, ...shownIf(!editing) }}
+        >
+          <svg aria-hidden="true" width={side.toggle.width} height={side.toggle.height} color={ink} style={labelStyle}>
+            {side.variant === "duo" ? (
+              // Centered on the glyph's ink and scaled into a 30.67 x 24 view.
+              <g transform={`translate(${side.toggle.width / 2} ${side.toggle.height / 2}) scale(1.29) translate(-11.8 -9.2)`}>
+                <SidebarGlyph />
+              </g>
+            ) : (
+              <g transform="translate(6.5 10)">
+                <HideSidebarGlyph />
+              </g>
+            )}
+          </svg>
+          {onHide && !editing ? target("Hide Sidebar", onHide) : null}
+        </GlassEffect>
+      </div>
+      {editing && edit?.flashRow != null
+        ? side.rows.map((row) =>
+            row.kind === "tab" && row.index === edit.flashRow && rowKind(items[row.index]).capsule ? (
+              <div key="flash" className="pad-sidebar__selection pad-sidebar__flash" style={{ left: row.frame.x, top: row.frame.y, width: row.frame.width, height: row.frame.height, borderRadius: e.rowRadius }} />
+            ) : null,
+          )
+        : null}
+      {/* Capsules of one strength share one filter: a filter per row was too costly on a long list. */}
+      {editing
+        ? capsuleGroups.map(({ opacity, path, solid }) => (
+            <div
+              key={`${opacity}-${solid ?? ""}`}
+              className="pad-sidebar__selection"
+              style={{
+                left: 0,
+                top: 0,
+                width: side.panel.width,
+                height: side.panel.height,
+                clipPath: `path("${path}")`,
+                opacity,
+                ...(solid ? { background: solid } : vibrant ? { backdropFilter: `url(#${ids.fill})` } : { background: m.selectedFill[scheme] }),
+              }}
+            />
+          ))
+        : null}
+      {side.rows.map((row) =>
+        !editing && row.kind === "tab" && row.index === selected ? (
+          <div
+            key="selected"
+            className="pad-sidebar__selection"
+            style={{
+              left: row.frame.x,
+              top: row.frame.y,
+              width: row.frame.width,
+              height: row.frame.height,
+              borderRadius: row.frame.height / 2,
+              opacity: alpha,
+              transform: moved,
+              ...(blue(row.index) ? { background: blueFill } : vibrant ? { backdropFilter: `url(#${ids.fill})` } : { background: m.selectedFill[scheme] }),
+            }}
+          />
+        ) : null,
+      )}
+      {vibrant ? (
+        <>
+          <svg className="tab-bar__defs" width="0" height="0" aria-hidden="true">
+            <OffsetFilter id={ids.fill} offset={m.selectedOffset[scheme]} />
+            <OffsetFilter id={ids.secondary} offset={m.secondaryOffset[scheme]} />
+            {/* A mask's user space is the masked element's box: shift the ink to it. */}
+            {sigma > 0 ? (
+              <filter id={`${ids.mask}-soft`} x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation={sigma} />
+              </filter>
+            ) : null}
+            <mask id={ids.mask} maskUnits="userSpaceOnUse" x="0" y="0" width={side.panel.width} height={side.panel.height}>
+              <g transform={secondaryBox ? `translate(${-secondaryBox.x} ${-secondaryBox.y + slide})` : undefined} filter={sigma > 0 ? `url(#${ids.mask}-soft)` : undefined}>
+                <SecondaryInk side={side} items={items} fill="#fff" editing={editing} />
+              </g>
+            </mask>
+            <SrgbFilter id={ids.ink}>
+              <feColorMatrix type="matrix" values={inkMatrix(scheme)} />
+            </SrgbFilter>
+            <mask id={ids.icons} maskUnits="userSpaceOnUse" x="0" y="0" width={side.panel.width} height={side.panel.height} style={{ color: "#fff" }}>
+              <g transform={iconBox ? `translate(${-iconBox.x} ${-iconBox.y + slide})` : undefined} filter={sigma > 0 ? `url(#${ids.mask}-soft)` : undefined}>
+              {side.rows.map((row) =>
+                row.kind === "tab" && !blue(row.index) && !items[row.index].sidebarItem?.thumbnail ? (
+                  <svg key={row.index} opacity={rowAlpha(row)} x={row.frame.x + indentOf(items[row.index]) + m.iconX} y={row.frame.y + (row.frame.height - 24) / 2} width={24} height={24} viewBox="0 0 24 24" overflow="visible">
+                    {items[row.index].icon}
+                  </svg>
+                ) : null,
+              )}
+              </g>
+            </mask>
+          </svg>
+          {secondaryBox ? (
+            <div
+              className="pad-sidebar__vibrant"
+              style={{
+                left: secondaryBox.x,
+                top: secondaryBox.y,
+                width: secondaryBox.width,
+                height: secondaryBox.height,
+                backdropFilter: `url(#${ids.secondary})`,
+                mask: `url(#${ids.mask})`,
+                opacity: alpha,
+              }}
+            />
+          ) : null}
+          {iconBox ? (
+            <div
+              className="pad-sidebar__vibrant"
+              style={{
+                left: iconBox.x,
+                top: iconBox.y,
+                width: iconBox.width,
+                height: iconBox.height,
+                backdropFilter: `url(#${ids.ink})`,
+                mask: `url(#${ids.icons})`,
+                opacity: alpha,
+              }}
+            />
+          ) : null}
+        </>
+      ) : null}
+      <svg className="pad-ink" width={side.panel.width} height={side.panel.height} style={{ left: 0, top: 0, opacity: alpha, transform: moved, clipPath: scrolledUnder ? `inset(${scrolledUnder}px 0 0 0)` : undefined, filter: sigma > 0 ? `blur(${sigma}px)` : undefined }} aria-hidden="true">
+        {editing ? (
+          <g fill={e.hintColor[scheme]} opacity={editState.rows}>
+            {wrapText(e.hint.text, e.hint.width, (line) => measure(line, 400, e.hint.size)).map((line, i) => (
+              <text key={i} x={side.hint.x} y={side.hint.y + i * e.hint.lineHeight + e.hint.size * INTER_ASCENT} fontSize={e.hint.size} fontWeight={400}>
+                {line}
+              </text>
+            ))}
+          </g>
+        ) : null}
+        {editState.indent > 0
+          ? side.rows.map((row) => {
+              if (row.kind !== "tab") return null;
+              const tab = items[row.index];
+              const kind = rowKind(tab);
+              const y = row.frame.y + (row.frame.height - e.check.size) / 2;
+              const at = row.frame.x + e.check.x - e.check.from * (1 - editState.indent);
+              const middle = row.frame.y + row.frame.height / 2;
+              return (
+                <g key={`edit-${row.index}`} opacity={editState.indent * rowAlpha(row)}>
+                  {kind.check ? (
+                    <g transform={`translate(${at} ${y})`}>
+                      <CheckGlyph checked={edit?.checked(row.index) ?? true} tint={blue(row.index) ? "#fff" : m.tint[scheme]} off={e.checkOff[scheme]} mark={blue(row.index) ? m.focusFill[scheme] : "#fff"} />
+                    </g>
+                  ) : null}
+                  {tab.sidebarItem?.onDelete ? (
+                    <g transform={`translate(${at + e.check.size / 2} ${middle})`}>
+                      <circle r={e.minus.r} fill={e.minus.color[scheme]} />
+                      <rect x={-e.minus.bar / 2} y={-1} width={e.minus.bar} height={2} rx={1} fill="#fff" />
+                    </g>
+                  ) : null}
+                  {kind.handle ? (
+                    <g stroke={e.handle.color[scheme]} strokeWidth={1} strokeLinecap="round">
+                      {[-1, 0, 1].map((k) => (
+                        <line key={k} x1={row.frame.x + e.handle.x} x2={row.frame.x + e.handle.x + e.handle.width} y1={middle + k * e.handle.step} y2={middle + k * e.handle.step} />
+                      ))}
+                    </g>
+                  ) : null}
+                </g>
+              );
+            })
+          : null}
+        {vibrant ? null : <SecondaryInk side={side} items={items} fill={secondary} editing={editing} />}
+        {side.rows.map((row) => {
+          if (row.kind === "header") return null;
+          const tab = items[row.index];
+          return (
+            <g key={`tab-${row.index}`}>
+              {tab.sidebarItem?.thumbnail ? (
+                <image href={tab.sidebarItem.thumbnail} x={row.frame.x + indentOf(tab) + m.iconX} y={row.frame.y + (row.frame.height - 24) / 2} width={24} height={24} opacity={rowAlpha(row)} preserveAspectRatio="xMidYMid slice" />
+              ) : null}
+              {(vibrant && !blue(row.index)) || tab.sidebarItem?.thumbnail ? null : (
+                <svg x={row.frame.x + indentOf(tab) + m.iconX} y={row.frame.y + (row.frame.height - 24) / 2} width={24} height={24} viewBox="0 0 24 24" overflow="visible" color={blue(row.index) ? "#fff" : tint}>
+                  {tab.icon}
+                </svg>
+              )}
+              {(row.lines ?? [tab.title]).map((line, k) => (
+                <text
+                  key={k}
+                  x={row.frame.x + indentOf(tab) + m.titleX}
+                  // The selected (Medium) title's UILabel is 20.5 tall, not 21: centered, it lands half a point lower. Edit mode selects nothing.
+                  y={row.titleY + baseline + k * e.lineStep + (!editing && row.index === selected ? 0.5 : 0)}
+                  fill={blue(row.index) ? "#fff" : ink}
+                  opacity={rowAlpha(row)}
+                  fontSize={m.titleSize}
+                  fontWeight={!editing && row.index === selected ? m.selectedTitleWeight : m.titleWeight}
+                >
+                  {line}
+                </text>
+              ))}
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
+function SecondaryInk({ side, items, fill, editing }: { side: SidebarLayout; items: TabItem[]; fill: string; editing: boolean }) {
+  const m = PAD_SIDEBAR;
+  const baseline = m.titleSize * INTER_ASCENT;
+  return (
+    <g fill={fill} color={fill}>
+      {side.rows.map((row) => {
+        if (row.kind === "header") {
+          return (
+            <g key={`header-${row.title}`}>
+              <text x={row.frame.x + m.iconX} y={row.titleY + baseline} fontSize={m.titleSize} fontWeight={m.headerWeight}>
+                {row.title}
+              </text>
+              <g transform={`translate(${row.frame.x + m.chevronX} ${row.frame.y + row.frame.height / 2 - 5.25})`}>
+                <g transform={`rotate(${-90 * (row.turn ?? (row.collapsed ? 1 : 0))} 7 5.25)`}>
+                  <ChevronGlyph direction="down" />
+                </g>
+              </g>
+            </g>
+          );
+        }
+        const badge = badgeText(items[row.index].badge);
+        if (items[row.index].sidebarItem?.locked) {
+          return (
+            <g key={`lock-${row.index}`} transform={`translate(${row.frame.x + (editing ? PAD_EDIT.lock.edit : PAD_EDIT.lock.rest)} ${row.frame.y + row.frame.height / 2})`}>
+              <LockGlyph />
+            </g>
+          );
+        }
+        return badge ? (
+          <text
+            key={`badge-${row.index}`}
+            x={row.frame.x + row.frame.width - m.badgeTrailing}
+            y={row.titleY + baseline}
+            textAnchor="end"
+            fontSize={m.titleSize}
+            fontWeight={m.titleWeight}
+          >
+            {badge}
+          </text>
+        ) : null;
+      })}
+    </g>
+  );
+}
+
+function OffsetFilter({ id, offset }: { id: string; offset: number }) {
+  return (
+    <SrgbFilter id={id}>
+      <feComponentTransfer>
+        <feFuncR type="linear" slope={1} intercept={offset} />
+        <feFuncG type="linear" slope={1} intercept={offset} />
+        <feFuncB type="linear" slope={1} intercept={offset} />
+      </feComponentTransfer>
+    </SrgbFilter>
+  );
+}
+
+function SidebarGlassCorrection({ rect, scheme, opacity = 1 }: { rect: Rect; scheme: Scheme; opacity?: number }) {
+  const id = `sidebar-glass-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  if (!useTabFilters()) return null;
+  const m = PAD_SIDEBAR;
+  const rows = (matrix: number[][]) => `${matrix.map(([r, g, b, k]) => `${r} ${g} ${b} 0 ${k}`).join("  ")}  0 0 0 1 0`;
+  return (
+    <div
+      className="pad-sidebar__vibrant"
+      data-role="sidebar-material"
+      style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height, backdropFilter: `url(#${id})`, opacity }}
+    >
+      <svg className="tab-bar__defs" width="0" height="0" aria-hidden="true">
+        <SrgbFilter id={id}>
+          <feColorMatrix type="matrix" values={rows(scheme === "light" ? m.glassLight : m.glassDark)} />
+        </SrgbFilter>
+      </svg>
+    </div>
+  );
+}
+
+function morphProgress(kind: "open" | "close", elapsed: number) {
+  const t = elapsed - SIDEBAR_MORPH.latency;
+  if (kind === "open") {
+    const { slide, grow } = SIDEBAR_MORPH.open;
+    return { first: springProgress(t, slide.response, slide.damping), second: springProgress(t - grow.delay, grow.response, grow.damping) };
+  }
+  const { shrink, slide } = SIDEBAR_MORPH.close;
+  return { first: springProgress(t, shrink.response, shrink.damping), second: springProgress(t - slide.delay, slide.response, slide.damping) };
+}
+
+function morphDone(kind: "open" | "close", elapsed: number) {
+  const t = elapsed - SIDEBAR_MORPH.latency;
+  const m = SIDEBAR_MORPH;
+  return kind === "open"
+    ? springSettled(t - m.open.grow.delay, m.open.grow.response, m.open.grow.damping) && springSettled(t, m.open.slide.response, m.open.slide.damping)
+    : springSettled(t - m.close.slide.delay, m.close.slide.response, m.close.slide.damping) && springSettled(t, m.close.shrink.response, m.close.shrink.damping);
+}
+
+/** Blur sigma and slide (pt) at zero opacity, in proportion to the fade. */
+const SIDEBAR_FADE = { blur: 9, slide: 36, barBlur: 6 };
+
+type MorphState = {
+  rect: Rect;
+  radius: number;
+  barGlass: number;
+  capsuleGlass: number;
+  panelGlass: number;
+  barInk: number;
+  sidebarInk: number;
+  scrim: number;
+};
+
+const BAR_STATE = { barGlass: 1, capsuleGlass: 0, panelGlass: 0, scrim: 0 };
+const SIDEBAR_STATE = { barGlass: 0, capsuleGlass: 0, panelGlass: 1, scrim: 1 };
+
+const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
+
+function morphGeometry(kind: "open" | "close", elapsed: number, from: Rect, to: Rect): MorphState {
+  const { first, second } = morphProgress(kind, elapsed);
+  let rect: Rect;
+  let barInk: number;
+  let sidebarInk: number;
+  let scrim: number;
+  if (kind === "open") {
+    rect = {
+      x: from.x + (to.x - from.x) * first,
+      width: from.width + (to.width - from.width) * first,
+      y: from.y + (to.y - from.y) * second,
+      height: from.height + (to.height - from.height) * second,
+    };
+    barInk = clamp01(1 - first) ** 0.7;
+    sidebarInk = clamp01(second) ** 0.7;
+    scrim = clamp01(first);
+  } else {
+    rect = {
+      y: to.y + (from.y - to.y) * first,
+      height: to.height + (from.height - to.height) * first,
+      x: to.x + (from.x - to.x) * second,
+      width: to.width + (from.width - to.width) * second,
+    };
+    // The bar's titles come in late in the slide, while the capsule is still narrower than they are.
+    barInk = clamp01((second - 0.4) / 0.5);
+    sidebarInk = clamp01(1 - first * 2);
+    scrim = 1 - clamp01(second);
+  }
+  const narrowed = clamp01((from.width - rect.width) / (from.width - to.width || 1));
+  const grown = clamp01((rect.height - from.height) / (to.height - from.height || 1));
+  // Fixed-size glass pieces, so nothing rebuilds per frame: the bar's capsule hands over to the sidebar-wide capsule as it
+  // narrows, which hands over to the panel within 60 pt of growth.
+  const panelGlass = clamp01((rect.height - from.height) / 60);
+  const capsule = 1 - panelGlass;
+  const radius = Math.min(from.height / 2, rect.width / 2) * (1 - grown);
+  return {
+    rect,
+    radius,
+    barGlass: capsule * (1 - narrowed),
+    capsuleGlass: capsule * narrowed,
+    panelGlass,
+    barInk,
+    sidebarInk,
+    scrim,
+  };
+}
+
+/**
+ * Three fixed-size glass pieces: rebuilding a glass's maps every frame is far too slow. Faded through their filter
+ * layers only (`.pad-fade`): an opacity or clip-path group around glass is a backdrop root.
+ */
+function MorphGlass({
+  bar,
+  panel,
+  state,
+  swell,
+  adaptable,
+  scheme,
+}: {
+  bar: Rect;
+  panel: Rect;
+  variant: "pad" | "duo";
+  swell?: { dw: number; dh: number; dx?: number; dy?: number };
+  state: Partial<MorphState> & { barGlass: number; capsuleGlass: number; panelGlass: number };
+  adaptable: boolean;
+  scheme: Scheme;
+}) {
+  const rect = state.rect;
+  const capsule = { width: panel.width, height: bar.height };
+  const fade = (alpha: number) => ({ "--pad-glass-alpha": alpha, visibility: alpha > 0 ? "visible" : "hidden" }) as CSSProperties;
+  const scaled = (base: { width: number; height: number }) =>
+    rect
+      ? {
+          left: rect.x + rect.width / 2 - base.width / 2,
+          top: rect.y,
+          transform: `scale(${rect.width / base.width}, 1)`,
+        }
+      : null;
+  return (
+    <>
+      <GlassEffect
+        width={bar.width}
+        height={bar.height}
+        className="tab-bar pad-top-bar pad-fade"
+        scales
+        style={{
+          position: "absolute",
+          left: bar.x,
+          top: bar.y,
+          transform: swell && (swell.dw || swell.dh) ? `translate(${swell.dx ?? 0}px, ${swell.dy ?? 0}px) scale(${1 + swell.dw / bar.width}, ${1 + swell.dh / bar.height})` : undefined,
+          ...scaled(bar),
+          ...fade(state.barGlass),
+        }}
+      />
+      {adaptable ? (
+        <GlassEffect
+          width={capsule.width}
+          height={capsule.height}
+          margin={12}
+          className="pad-fade"
+          style={{ position: "absolute", left: panel.x, top: bar.y, ...scaled(capsule), ...fade(state.capsuleGlass) }}
+        />
+      ) : null}
+      {adaptable || state.panelGlass > 0 ? (
+        <div
+          className="pad-sidebar__panel-clip"
+          style={
+            rect
+              ? { left: rect.x, top: rect.y, width: rect.width, height: rect.height, borderRadius: state.radius, visibility: state.panelGlass > 0 ? "visible" : "hidden" }
+              : { left: panel.x, top: panel.y, width: panel.width, height: panel.height, visibility: state.panelGlass > 0 ? "visible" : "hidden" }
+          }
+        >
+          <div style={{ position: "absolute", left: panel.x - (rect ? rect.x : panel.x), top: panel.y - (rect ? rect.y : panel.y) }}>
+            <GlassEffect
+              shape={{ type: "rect", cornerRadius: 0 }}
+              width={panel.width}
+              height={panel.height}
+              className="pad-sidebar pad-fade"
+              style={{ position: "absolute", left: 0, top: 0, ...fade(state.panelGlass) }}
+            />
+            <SidebarGlassCorrection rect={{ x: 0, y: 0, width: panel.width, height: panel.height }} scheme={scheme} opacity={state.panelGlass} />
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}

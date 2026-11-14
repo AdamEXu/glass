@@ -4,7 +4,7 @@ This is the frozen contract the v0.1 work builds against. Anything not listed he
 
 ```ts
 import "@adamexu/glass/styles.css";
-import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover, Menu, MenuItem, ContextMenu, MenuPicker } from "@adamexu/glass";
+import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover, Menu, MenuItem, ContextMenu, MenuPicker, TabView, Tab, TabSection } from "@adamexu/glass";
 ```
 
 Every component is a client component (`"use client"`). Sizes are CSS px, which the library treats as iOS points.
@@ -313,6 +313,50 @@ A long press lifts the content: it creeps up under the finger, and at 0.7 s the 
 The value and an up-down chevron; its menu checks the selection (`menuitemradio` rows).
 
 Menus share the presentations' behaviour (portal, focus, Escape, controlled or not, fallbacks, reduced motion). Under `fallback="none"` the panel is drawn opaque, since a menu over the page needs a backing to be read.
+## TabView
+
+```tsx
+<TabView<T extends string | number>
+  value?: T
+  defaultValue?: T                             // default: the first tab
+  onValueChange?: (value: T) => void           // a tap, a drag's lift-off, the keyboard, a More row
+  variant?: "automatic" | "sidebarAdaptable" | "tabBarOnly"   // sidebarAdaptable: wide pad windows show a sidebar, the top bar a sidebar toggle
+  minimizeBehavior?: "automatic" | "onScrollDown" | "onScrollUp" | "never"   // phone: the bar shrinks into the selected tab's circle while the content scrolls
+  accessory?: ReactNode                        // phone: glass above the bar (a now-playing row), beside the minimized bar
+  idiom?: "auto" | "phone" | "pad" | "duo"     // default "auto": the provider's idiom; "duo": the foldable layouts
+  placement?: "automatic" | "sidebar" | "tabBar"   // duo with variant="sidebarAdaptable": "sidebar" floats a sidebar
+  customizable?: boolean                       // pad: the sidebar's Edit, and holding a top-bar item to customize the bar
+  sidebarFocused?: boolean                     // pad: the selected sidebar row as with keyboard focus (blue, default) or without (gray)
+  safeAreaInsets?: Partial<{ top; left; bottom; right }>   // overrides env(safe-area-inset-*) per side
+  icons?: Partial<TabViewIcons>                // the pad bars' glyphs (sidebar, hideSidebar, chevronLeft/Right/Down, done, lock) as 24-unit SVG content
+  aria-label?: string                          // names the tablist
+  className? style?
+>
+  <Tab<T>
+    value: T
+    label: string
+    icon: ReactNode                            // 24 px, currentColor (Lucide icons fit)
+    badge?: number | string                    // 0 and "" hide it
+    role?: "search"                            // the search tab: its own circle on phones, the bar's trailing button on pads
+    customizationId?: string
+    customizationBehavior?: "automatic" | "reorderable" | "disabled"
+    placement?: "automatic" | "pinned" | "sidebarOnly" | "optional"
+    defaultVisibility?: "automatic" | "hidden"
+    sidebarItem?: { onDelete?; thumbnail?; wraps?; locked?; fixedInSection? }
+  >
+    {content}
+  </Tab>
+  <TabSection label customizationId? placement?: "automatic" | "sidebarOnly">  <Tab /> ...  </TabSection>
+</TabView>
+```
+
+The TabView fills its box; the selected tab's content fills it under the bar. The layout follows the idiom and the TabView's own size:
+
+- phone: the floating bottom bar, items stacked (inline when the box is wider than tall); more than five tabs put the fifth and later under More, a list with its own back button.
+- pad: a floating top bar from 668 px wide, a sidebar too with `variant="sidebarAdaptable"` in a landscape box over 1024 px wide (toggled from the bar); a narrower box keeps a bottom bar with the pad's spacing.
+- duo: a vertical strip at the trailing edge, or a floating sidebar.
+
+Press and drag across the bar to move the lens; a tab once shown keeps its state and scroll. The content's insets under the pad bars are set on the content as `--tab-view-inset-top|left|bottom|right`. The bars are one `role="tablist"` with arrow keys, Home and End; each panel is a `role="tabpanel"` labelled by its tab. Under reduced motion a new selection and the minimized bar settle at once; where glass does not render, the bars draw a flat selection and no lens.
 
 ## CSS
 
@@ -359,3 +403,15 @@ Menus share the presentations' behaviour (portal, focus, Escape, controlled or n
 | `ControlGroup { }.controlGroupStyle(.compactMenu / .menu)` | `<MenuGroup size="small" / "medium">` |
 | `.contextMenu { } preview: { }` | `<ContextMenu menu={...} preview={...}>` |
 | `Picker(selection:).pickerStyle(.menu)` | `<MenuPicker options value onValueChange>` |
+| `TabView(selection:)` | `<TabView value onValueChange>` |
+| `Tab("Home", systemImage: "house", value: 0)` | `<Tab value={0} label="Home" icon={<House />}>` |
+| `Tab(role: .search)` | `<Tab role="search">` |
+| `.badge(3)` | `badge={3}` |
+| `TabSection("Albums")` | `<TabSection label="Albums">` |
+| `.tabViewStyle(.sidebarAdaptable)` | `variant="sidebarAdaptable"` |
+| `.tabBarMinimizeBehavior(.onScrollDown)` | `minimizeBehavior="onScrollDown"` |
+| `.tabViewBottomAccessory { }` | `accessory={...}` |
+| `.tabViewCustomization($c)` | `customizable` |
+| `.tabPlacement(.sidebarOnly)` | `placement="sidebarOnly"` |
+| `.defaultVisibility(.hidden, for: .tabBar)` | `defaultVisibility="hidden"` |
+| `.defaultTabBarPlacement(.sidebar)` | `placement="sidebar"` (TabView, duo) |
