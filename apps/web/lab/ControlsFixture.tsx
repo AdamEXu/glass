@@ -5,6 +5,7 @@ import { Star } from "lucide-react";
 import { type ReactElement, type ReactNode, useCallback, useEffect, useState } from "react";
 import { useScene } from "./controlScene";
 import "./controls-lab.css";
+import { fallbackMode } from "./forceFallback";
 import "./fonts-woff2.css";
 
 // The research controls fixture's standalone mode (`"container": "none"`, `"nav": 0`), same scene JSON. List and Form
@@ -127,7 +128,7 @@ export function ControlsFixture() {
   const pad = scene.device === "padFull";
   return (
     <main data-scheme={scheme} style={{ position: "fixed", inset: 0, colorScheme: scheme, background: scheme === "dark" ? "#000" : "#fff" }}>
-      <GlassProvider scheme={scheme}>
+      <GlassProvider scheme={scheme} fallback={fallbackMode()}>
         <div className="controls-page" style={{ position: "absolute", inset: 0, paddingTop: pad ? 32 : 62, boxSizing: "border-box", background: COLORS[scheme].plain, color: COLORS[scheme].label, fontFamily: "Inter, sans-serif", fontSize: 17 }}>
           <Body key={version} scene={scene} />
         </div>

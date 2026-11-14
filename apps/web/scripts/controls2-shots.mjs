@@ -3,7 +3,7 @@
 // light and dark. Spinners are frozen at fixed phases so both sides compare. The same run against the research fixture
 // (/controls) and this lab (/lab/controls) gives two directories for static_diff.py; NAME.json holds the controls' rects.
 //
-//   node scripts/controls2-shots.mjs OUT_DIR [--base http://127.0.0.1:3307] [--prefix /lab] [--only a,b]
+//   node scripts/controls2-shots.mjs OUT_DIR [--base http://127.0.0.1:3307] [--prefix /lab] [--only a,b] [--query ?force=fallback] [--reduced-motion]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -14,6 +14,8 @@ const flag = (name, fallback) => (args.includes(name) ? args.splice(args.indexOf
 const base = flag("--base", "http://127.0.0.1:3307");
 const prefix = flag("--prefix", "/lab");
 const only = flag("--only", null)?.split(",");
+const query = flag("--query", "");
+const reduced = args.includes("--reduced-motion") ? (args.splice(args.indexOf("--reduced-motion"), 1), true) : false;
 const [out] = args;
 mkdirSync(out, { recursive: true });
 
@@ -42,7 +44,8 @@ for (const [deviceName, d] of Object.entries(DEVICES)) {
   const page = await browser.newPage({ viewport: { width: d.size[0], height: d.size[1] }, deviceScaleFactor: d.dsf });
   page.on("pageerror", (e) => console.log("pageerror", e.message));
   await hideDevOverlay(page);
-  await page.goto(`${base}${prefix}/controls`, { waitUntil: "networkidle" });
+  if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${base}${prefix}/controls${query}`, { waitUntil: "networkidle" });
   await page.waitForFunction(() => typeof window.__setControlsScene === "function");
   for (const [sceneName, rows] of Object.entries(SCENES)) {
     for (const scheme of ["light", "dark"]) {
