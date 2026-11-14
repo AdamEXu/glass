@@ -52,7 +52,7 @@ function rowOf(r: RowSpec, key: string, scene: PickersScene): ReactNode {
   if (r.kind === "picker") {
     const options = (r.options ?? ["Vanilla", "Chocolate", "Strawberry"]).map((o) => ({ value: o, label: o }));
     if (r.style === "wheel") return <WheelPicker key={key} options={options} defaultValue={r.selection} disabled={!!r.disabled} aria-label={r.title} onValueChange={(v) => log(key, v)} />;
-    if (r.style === "navigationLink") return <NavigationPicker key={key} label={<Text>{r.title}</Text>} title={r.title} options={options} defaultValue={r.selection} disabled={!!r.disabled} onValueChange={(v) => log(key, v)} />;
+    if (r.style === "navigationLink") return <NavigationPicker key={key} label={r.title} options={options} defaultValue={r.selection} disabled={!!r.disabled} onValueChange={(v) => log(key, v)} />;
     return <Text key={key}>{`${r.title} (${r.style ?? "automatic"} style: not in this lab)`}</Text>;
   }
   return (

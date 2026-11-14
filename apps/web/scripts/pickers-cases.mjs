@@ -17,16 +17,18 @@ export const SCENES = {
   wheels: { sections: [{ rows: [R("date", "Both", { date: DATE, style: "wheel", id: "a" }), R("date", "Date", { date: DATE, components: "date", style: "wheel", id: "b" })] }, { rows: [R("date", "Time", { date: DATE, components: "time", style: "wheel", id: "c" })] }] },
   todaywheel: { sections: [{ rows: [R("date", "Both", { date: `${TODAY}T11:58:00`, style: "wheel", id: "a" })] }] },
   pickerwheel: { sections: [{ rows: [R("picker", "Flavor", { style: "wheel", id: "p", selection: "Chocolate" })] }] },
+  pickerlink: { sections: [{ rows: [R("picker", "Flavor", { style: "navigationLink", id: "p", selection: "Chocolate" }), R("picker", "Disabled", { style: "navigationLink", id: "q", disabled: 1 })] }] },
   color: { sections: [{ rows: [R("color", "Color", { color: "#0088FF", id: "a" }), R("color", "No opacity", { color: "#FF2D55", opacity: 0, id: "b" }), R("color", "Half", { color: "#34C75980", id: "c" }), R("color", "Disabled", { color: "#0088FF", disabled: 1, id: "d" }), R("color", "Hidden", { color: "#0088FF", hidden: 1, id: "e" })] }] },
 };
 
-export const selectors = (research) => (research ? { pill: ".date-pill", well: ".color-well", tabs: ".color-tabs", layer: ".pres-layer" } : { pill: ".glass-date-pill", well: ".glass-color-well", tabs: ".glass-color-tabs", layer: ".glass-pres-layer" });
+export const selectors = (research) => (research ? { pill: ".date-pill", well: ".color-well", tabs: ".color-tabs", layer: ".pres-layer", row: "[data-list='row']" } : { pill: ".glass-date-pill", well: ".glass-color-well", tabs: ".glass-color-tabs", layer: ".glass-pres-layer", row: "[data-list='row']" });
 // [what, index, fx, fy]: click inside the index'th match at a fraction of its box.
 export const OPENED = {
   "popup-date": ["compact", [["pill", 0]]],
   "popup-time": ["compact", [["pill", 1]]],
   "popup-time-only": ["compact", [["pill", 3]]],
   "graphboth-popup": ["graphboth", [["pill", 0]]],
+  "pickerlink-pushed": ["pickerlink", [["row", 0]]],
   "color-grid": ["color", [["well", 0], ["tabs", 0, 1 / 6]]],
   "color-spectrum": ["color", [["well", 0], ["tabs", 0, 3 / 6]]],
   "color-sliders": ["color", [["well", 0], ["tabs", 0, 5 / 6]]],
