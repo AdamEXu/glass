@@ -1,9 +1,11 @@
 "use client";
 
-import { type AriaAttributes, type CSSProperties, type PointerEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type AriaAttributes, type CSSProperties, type PointerEvent, type ReactNode, useCallback, useId, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { setThumbField, thumbFilter } from "../engine/thumbLens";
 import { type Rehearsal, rehearse, touched, WARM } from "../engine/warmup";
 import { globalId } from "../internal/ids";
+import { useListRow } from "../list/row-context";
+import { labelColor } from "../internal/primitive";
 import { fallbackStyle } from "../internal/fallback";
 import { useReducedMotion } from "../internal/media";
 import { useGlassRender, useGlassSettings, useIdiom } from "../internal/settings";
@@ -24,6 +26,8 @@ export type SwitchProps = AriaAttributes & {
   tint?: string;
   disabled?: boolean;
   name?: string;
+  /** A label before the switch: the two spread across the row, as in a list. */
+  children?: ReactNode;
   id?: string;
   className?: string;
   style?: CSSProperties;
@@ -168,7 +172,10 @@ function rehearsal(url: string, shade: string): Rehearsal {
  * iOS's switch (the same size on every device and control size), as a `<button role="switch">`. Under a finger the thumb is a
  * clear glass droplet that refracts the track and whatever is behind it; the value changes when the finger lifts.
  */
-export function Switch({ checked, defaultChecked = false, onCheckedChange, tint, disabled = false, name, id, className, style, ...aria }: SwitchProps) {
+export function Switch({ checked, defaultChecked = false, onCheckedChange, tint, disabled = false, name, children, id, className, style, ...aria }: SwitchProps) {
+  const labelId = useId();
+  const listRow = useListRow();
+  const labelled = children != null;
   const { scheme, tintAmount } = useGlassSettings();
   const idiom = useIdiom();
   const render = useGlassRender();
@@ -343,9 +350,16 @@ export function Switch({ checked, defaultChecked = false, onCheckedChange, tint,
       className={`glass-switch${className ? ` ${className}` : ""}`}
       data-scheme={scheme}
       data-on={value || undefined}
-      style={{ ["--switch-on" as string]: tint ?? colors.on, ["--switch-off" as string]: colors.off, ...style }}
+      data-labelled={labelled ? "" : undefined}
+      style={{ ["--switch-on" as string]: tint ?? colors.on, ["--switch-off" as string]: colors.off, ...(labelled ? { color: labelColor(scheme) } : null), ...style }}
     >
+      {labelled ? (
+        <span id={labelId} className="glass-switch__label">
+          {children}
+        </span>
+      ) : null}
       <button
+        aria-labelledby={labelled && !aria["aria-label"] ? labelId : undefined}
         {...aria}
         type="button"
         id={id}
@@ -353,6 +367,7 @@ export function Switch({ checked, defaultChecked = false, onCheckedChange, tint,
         aria-checked={value}
         disabled={disabled}
         className="glass-switch__control"
+        onPointerDownCapture={listRow?.claim}
         onClick={(event) => {
           // A pointer's release is handled by the physics; this is the keyboard and assistive technology.
           if (event.detail !== 0) return;
