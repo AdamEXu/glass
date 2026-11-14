@@ -100,8 +100,8 @@ isGlassSupported(): boolean   // true in Chromium browsers; false on the server 
   shape?: "automatic" | "capsule" | "circle" | { radius: number }
   tint?: string
   destructive?: boolean
-  icon?: ReactNode
-  {...ButtonHTMLAttributes<HTMLButtonElement>}   // type, disabled, onClick, form props, aria-*
+  icon?: ReactNode                             // drawn at round(1.2 x font size); no label: icon only (give it aria-label)
+  {...ButtonHTMLAttributes<HTMLButtonElement>}   // type, disabled, onClick, form props, aria-*; className and style go on the outer box
 >
   {label}
 </Button>
@@ -117,7 +117,7 @@ isGlassSupported(): boolean   // true in Chromium browsers; false on the server 
   tint?: string
   disabled?: boolean
   name?: string                                // submits "on" in a form when checked
-  {...aria and id props}
+  {...aria-* props, id, className, style}      // id and aria-* go on the role="switch" button; label it with aria-label or aria-labelledby
 />
 ```
 
@@ -128,7 +128,7 @@ isGlassSupported(): boolean   // true in Chromium browsers; false on the server 
   value?: number
   defaultValue?: number
   onValueChange?: (value: number) => void      // every change while dragging
-  onValueCommit?: (value: number) => void      // when the finger lifts
+  onValueCommit?: (value: number) => void      // once per gesture: after the finger lifts and a throw has come to rest; each keyboard step
   min?: number                                 // default 0
   max?: number                                 // default 1
   step?: number
@@ -137,7 +137,8 @@ isGlassSupported(): boolean   // true in Chromium browsers; false on the server 
   tint?: string
   thumbHidden?: boolean
   disabled?: boolean
-  name?: string
+  name?: string                                // a hidden input holding the value
+  {...aria-* props, id, className, style}      // id and aria-* (aria-label, aria-valuetext) go on the role="slider" element
 />
 ```
 
@@ -152,7 +153,8 @@ isGlassSupported(): boolean   // true in Chromium browsers; false on the server 
   size?: "mini" | "small" | "regular" | "large" | "extraLarge"   // mini..regular 32 px tall, large and extraLarge 49
   hug?: boolean                                // as wide as the labels need instead of the space offered
   disabled?: boolean
-  name?: string
+  name?: string                                // a hidden input holding the value
+  {...aria-* props, id, className, style}      // on the role="radiogroup" element
 />
 ```
 

@@ -5,3 +5,7 @@ export { GlassSurface, type GlassSurfaceProps } from "./surface";
 export { GlassGroup, type GlassGroupProps } from "./group";
 export { isGlassSupported } from "./internal/media";
 export type { GlassAnimation, GlassTransition } from "./motion/motion";
+export { Button, type ButtonProps, type ButtonShape, type ButtonSize, type ButtonVariant } from "./button/Button";
+export { Switch, type SwitchProps } from "./switch/Switch";
+export { Slider, type SliderProps } from "./slider/Slider";
+export { SegmentedControl, type SegmentedControlProps, type SegmentedControlSize, type SegmentedItem } from "./segmented/SegmentedControl";
