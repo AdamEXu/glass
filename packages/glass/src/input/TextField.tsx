@@ -384,6 +384,13 @@ function Engine(props: EngineProps) {
     });
   };
 
+  const outerRefLatest = useRef(outerRef);
+  outerRefLatest.current = outerRef;
+  const bindInput = useCallback((el: FieldElement | null) => {
+    input.current = el as HTMLInputElement & HTMLTextAreaElement;
+    setRef(outerRefLatest.current, el);
+  }, []);
+
   const line = kind === "field" ? (value ? FIELD.filled : FIELD.empty) : secure ? (value ? (reveal != null ? FIELD.secureRevealed : FIELD.secureBullets) : FIELD.secureEmpty) : LINE;
   const vars = {
     "--input-text": colors.text,
@@ -403,10 +410,7 @@ function Engine(props: EngineProps) {
   const ariaNamed = native["aria-label"] != null || native["aria-labelledby"] != null;
   const fieldProps = {
     ...native,
-    ref: (el: FieldElement | null) => {
-      input.current = el as HTMLInputElement & HTMLTextAreaElement;
-      setRef(outerRef, el);
-    },
+    ref: bindInput,
     className: "glass-input__field",
     value,
     onChange: change,
@@ -434,7 +438,7 @@ function Engine(props: EngineProps) {
       {blocky ? (
         <textarea {...(fieldProps as TextareaHTMLAttributes<HTMLTextAreaElement>)} ref={fieldProps.ref} rows={1} style={kind === "editor" ? { padding: `${EDITOR.insetY}px ${EDITOR.insetX}px`, height: height ?? minHeight } : undefined} />
       ) : (
-        <input {...(fieldProps as InputHTMLAttributes<HTMLInputElement>)} ref={fieldProps.ref} type={secure ? "password" : (native as InputHTMLAttributes<HTMLInputElement>).inputMode === "search" ? "search" : "text"} style={{ height: fieldHeight, lineHeight: rounded ? `${ROUNDED.height}px` : undefined, padding: rounded ? 0 : undefined }} />
+        <input {...(fieldProps as InputHTMLAttributes<HTMLInputElement>)} ref={fieldProps.ref} type={secure ? "password" : "text"} style={{ height: fieldHeight, lineHeight: rounded ? `${ROUNDED.height}px` : undefined, padding: rounded ? 0 : undefined }} />
       )}
       {secure ? (
         <span ref={discs} className="glass-input__secure" aria-hidden="true" style={{ left: rounded ? ROUNDED.padX : 0, right: rounded ? ROUNDED.padX : 0, lineHeight: rounded ? `${ROUNDED.height}px` : undefined }}>
