@@ -3,10 +3,10 @@ import AlertDoc from "./alert";
 import ButtonDoc from "./button";
 import ConfirmationDialogDoc from "./confirmation-dialog";
 import GaugeDoc from "./gauge";
-import GlassDoc from "./glass";
-import GlassContainerDoc from "./glass-container";
+import GlassEffectDoc from "./glass-effect";
+import GlassEffectContainerDoc from "./glass-effect-container";
 import GlassProviderDoc from "./glass-provider";
-import GlassSurfaceDoc from "./glass-surface";
+import GlassGroupDoc from "./glass-group";
 import LinkDoc from "./link";
 import ListDoc from "./list";
 import MenuDoc from "./menu";
@@ -14,23 +14,23 @@ import NavigationStackDoc from "./navigation-stack";
 import PickersDoc from "./pickers";
 import PopoverDoc from "./popover";
 import ProgressViewDoc from "./progress-view";
-import SegmentedControlDoc from "./segmented-control";
+import SegmentedPickerDoc from "./segmented-picker";
 import SheetDoc from "./sheet";
 import SliderDoc from "./slider";
 import StepperDoc from "./stepper";
-import SwitchDoc from "./switch";
+import ToggleDoc from "./toggle";
 import TabViewDoc from "./tab-view";
 import TextFieldDoc from "./text-field";
 
 export const PAGES: Record<string, ComponentType> = {
   "glass-provider": GlassProviderDoc,
-  glass: GlassDoc,
-  "glass-container": GlassContainerDoc,
-  "glass-surface": GlassSurfaceDoc,
+  "glass-effect": GlassEffectDoc,
+  "glass-effect-container": GlassEffectContainerDoc,
+  "glass-group": GlassGroupDoc,
   button: ButtonDoc,
-  switch: SwitchDoc,
+  toggle: ToggleDoc,
   slider: SliderDoc,
-  "segmented-control": SegmentedControlDoc,
+  "segmented-picker": SegmentedPickerDoc,
   stepper: StepperDoc,
   "progress-view": ProgressViewDoc,
   gauge: GaugeDoc,

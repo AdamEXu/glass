@@ -1,6 +1,5 @@
 "use client";
 
-import { GlassSurface } from "@adamexu/glass";
 import type { ReactNode } from "react";
 import { CodeBlock } from "../ui/CodeBlock";
 
@@ -39,7 +38,7 @@ export function PropsTable({ title, rows }: { title?: string; rows: PropRow[] })
 export function Example({ code, children, backdrop = "art", height, align = "center" }: { code: string; children: ReactNode; backdrop?: "art" | "plain" | "stripes"; height?: number; align?: "center" | "start" }) {
   return (
     <div className="example">
-      <GlassSurface rigid className={`example__stage example__stage--${backdrop} example__stage--${align}`} style={height ? { minHeight: height } : undefined}>
+      <div className={`example__stage example__stage--${backdrop} example__stage--${align}`} style={height ? { minHeight: height } : undefined}>
         {backdrop === "plain" ? null : (
           <div className="example__art" aria-hidden="true">
             <span />
@@ -47,7 +46,7 @@ export function Example({ code, children, backdrop = "art", height, align = "cen
           </div>
         )}
         <div className="example__content">{children}</div>
-      </GlassSurface>
+      </div>
       <CodeBlock code={code} className="example__code" />
     </div>
   );

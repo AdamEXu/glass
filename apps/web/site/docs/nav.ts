@@ -12,19 +12,19 @@ export const DOCS: DocGroup[] = [
   {
     title: "Core",
     items: [
-      { slug: "glass-provider", title: "GlassProvider", summary: "Scheme, tint amount, idiom, fallback and the worker URL for everything inside." },
-      { slug: "glass", title: "Glass", summary: "A piece of glass in any shape, regular or clear, tinted, interactive." },
-      { slug: "glass-container", title: "GlassContainer", summary: "Glass that merges when close and morphs as one piece." },
-      { slug: "glass-surface", title: "GlassSurface", summary: "Glass that scrolls for free, and glass that shares filters while scrolling." },
+      { slug: "glass-provider", title: "GlassProvider", summary: "Color scheme, tint amount and device for every piece of glass inside." },
+      { slug: "glass-effect", title: "GlassEffect", summary: "A piece of glass in any shape, regular or clear, tinted, interactive." },
+      { slug: "glass-effect-container", title: "GlassEffectContainer", summary: "Glass that merges when close and morphs as one piece." },
+      { slug: "glass-group", title: "GlassGroup", summary: "Glass that shares filters while the page scrolls, and glass baked with a rigid backdrop." },
     ],
   },
   {
     title: "Controls",
     items: [
       { slug: "button", title: "Button", summary: "Glass, prominent, bordered, borderless and plain buttons in five sizes." },
-      { slug: "switch", title: "Switch", summary: "A toggle whose thumb lifts into a lens under the finger." },
+      { slug: "toggle", title: "Toggle", summary: "A switch whose thumb lifts into a lens under the finger." },
       { slug: "slider", title: "Slider", summary: "A continuous or stepped value with ticks, labels and a rubber band past the ends." },
-      { slug: "segmented-control", title: "SegmentedControl", summary: "A row of mutually exclusive options with a sliding glass thumb." },
+      { slug: "segmented-picker", title: "SegmentedPicker", summary: "A row of mutually exclusive options with a sliding glass thumb." },
       { slug: "stepper", title: "Stepper", summary: "Increment and decrement with the system's repeat timing." },
       { slug: "progress-view", title: "ProgressView", summary: "A bar with a value, a spinner without one." },
       { slug: "gauge", title: "Gauge", summary: "A value in a range, as a bar or a ring." },

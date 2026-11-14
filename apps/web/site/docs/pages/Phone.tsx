@@ -1,23 +1,16 @@
 "use client";
 
 import { GlassProvider } from "@adamexu/glass";
-import { type ReactNode, useRef } from "react";
+import type { ReactNode } from "react";
 import { useTheme } from "../../theme";
-import { useNear } from "../../ui/useNear";
 
-export function Phone({ title, wide = false, idiom = "phone", children }: { title: string; wide?: boolean; idiom?: "phone" | "pad"; children: ReactNode }) {
-  const frame = useRef<HTMLDivElement>(null);
-  const near = useNear(frame);
+export function Phone({ wide = false, idiom = "phone", children }: { title?: string; wide?: boolean; idiom?: "phone" | "pad"; children: ReactNode }) {
   const { scheme, tintAmount } = useTheme();
   return (
-    <div ref={frame} className={`doc-phone${wide ? " doc-phone--wide" : ""}`}>
-      {near ? (
-        <GlassProvider scheme={scheme} tintAmount={tintAmount} idiom={idiom}>
-          {children}
-        </GlassProvider>
-      ) : (
-        <div className="doc-phone__placeholder">{title}</div>
-      )}
+    <div className={`doc-phone${wide ? " doc-phone--wide" : ""}`} style={{ colorScheme: scheme }}>
+      <GlassProvider scheme={scheme} tintAmount={tintAmount} idiom={idiom}>
+        {children}
+      </GlassProvider>
     </div>
   );
 }
