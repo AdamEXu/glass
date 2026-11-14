@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { _electron, chromium } from "playwright";
 
@@ -12,7 +13,7 @@ const headless = args.includes("--headless");
 const expected = flag("--expect-console", null);
 
 if (!url && !electronMain) {
-  console.error("usage: verify-example.mjs --url URL | --electron MAIN [--out PNG] [--csp POLICY] [--headless]");
+  console.error("usage: verify-example.mjs --url URL | --electron APP_DIR [--out PNG] [--csp POLICY] [--expect-console REGEX] [--headless]");
   process.exit(2);
 }
 
@@ -24,8 +25,11 @@ let page;
 
 // Real display colour profile: Playwright's default --force-color-profile=srgb once hid a real bug.
 if (electronMain) {
-  app = await _electron.launch({ args: [resolve(electronMain)], env: { ...process.env, ELECTRON_DISABLE_SECURITY_WARNINGS: "1" } });
+  const dir = resolve(electronMain);
+  const executablePath = createRequire(resolve(dir, "package.json"))("electron");
+  app = await _electron.launch({ executablePath, args: [dir], cwd: dir });
   page = await app.firstWindow();
+  if (!headless) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setPosition(-3000, -3000));
 } else {
   browser = await chromium.launch({ channel: "chrome", headless, ignoreDefaultArgs: ["--force-color-profile=srgb"], args: headless ? [] : ["--window-position=-3000,-3000"] });
   page = await browser.newPage({ viewport: { width: 520, height: 900 }, deviceScaleFactor: 2 });
