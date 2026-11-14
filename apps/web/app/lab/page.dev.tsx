@@ -13,6 +13,8 @@ export default function Lab() {
       <Link href="/lab/input">input (?scene= research JSON, container none)</Link>
       <Link href="/lab/controls">stepper, progress, gauge, link</Link>
       <Link href="/lab/pickers">pickers (research scene JSON in ?scene=)</Link>
+      <Link href="/lab/navigation">navigation stack</Link>
+      <Link href="/lab/list">list and form</Link>
       {Object.entries(CASES).map(([name, query]) => (
         <Link key={name} href={`/lab/glass?${query}`}>
           {name}

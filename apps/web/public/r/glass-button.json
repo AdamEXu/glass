@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "glass-button",
+  "title": "Glass Button",
+  "description": "Button with shadcn variants and sizes; the default variant is prominent glass tinted with a dark --primary; outline, ghost and link take --primary as their colour.",
+  "dependencies": [
+    "@adamexu/glass@^0.1.0"
+  ],
+  "registryDependencies": [
+    "https://raw.githubusercontent.com/AdamEXu/glass/main/apps/web/public/r/glass.json"
+  ],
+  "files": [
+    {
+      "path": "registry/ui/glass-button.tsx",
+      "content": "\"use client\";\n\nimport { Button, type ButtonProps } from \"@adamexu/glass\";\nimport { useThemeColor } from \"@/components/ui/glass\";\n\nconst VARIANTS = {\n  default: \"glassProminent\",\n  destructive: \"glassProminent\",\n  outline: \"bordered\",\n  secondary: \"glass\",\n  ghost: \"borderless\",\n  link: \"plain\",\n} as const;\n\nconst SIZES = {\n  default: \"regular\",\n  xs: \"mini\",\n  sm: \"small\",\n  lg: \"large\",\n  icon: \"regular\",\n  \"icon-xs\": \"mini\",\n  \"icon-sm\": \"small\",\n  \"icon-lg\": \"large\",\n} as const;\n\nexport type GlassButtonProps = Omit<ButtonProps, \"variant\" | \"size\"> & {\n  variant?: keyof typeof VARIANTS;\n  size?: keyof typeof SIZES;\n};\n\n// A prominent button's label is white: a light --primary (shadcn's dark theme) keeps the system accent instead.\nfunction prominentTint(color: string | undefined) {\n  const [r, g, b] = (color?.match(/[\\d.]+/g) ?? []).map(Number);\n  return color && 0.2126 * r + 0.7152 * g + 0.0722 * b < 160 ? color : undefined;\n}\n\nexport function GlassButton({ variant = \"default\", size = \"default\", tint, shape, ...props }: GlassButtonProps) {\n  const primary = useThemeColor(\"--primary\");\n  const themed = variant === \"default\" ? prominentTint(primary) : variant === \"outline\" || variant === \"ghost\" || variant === \"link\" ? primary : undefined;\n  return (\n    <Button\n      variant={VARIANTS[variant]}\n      size={SIZES[size]}\n      destructive={variant === \"destructive\"}\n      tint={tint ?? themed}\n      shape={shape ?? (size.startsWith(\"icon\") ? \"circle\" : \"automatic\")}\n      {...props}\n    />\n  );\n}\n",
+      "type": "registry:ui"
+    }
+  ],
+  "type": "registry:ui"
+}

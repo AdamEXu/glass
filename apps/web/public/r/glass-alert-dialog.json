@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "glass-alert-dialog",
+  "title": "Glass Alert Dialog",
+  "description": "Alert with a title, description, cancel and action button.",
+  "dependencies": [
+    "@adamexu/glass@^0.1.0"
+  ],
+  "registryDependencies": [
+    "https://raw.githubusercontent.com/AdamEXu/glass/main/apps/web/public/r/glass.json"
+  ],
+  "files": [
+    {
+      "path": "registry/ui/glass-alert-dialog.tsx",
+      "content": "\"use client\";\n\nimport { Alert, type AlertProps } from \"@adamexu/glass\";\n\nexport type GlassAlertDialogProps = Omit<AlertProps, \"message\" | \"actions\"> & {\n  description?: string;\n  cancelLabel?: string;\n  actionLabel?: string;\n  destructive?: boolean;\n  onAction?: () => void;\n  onCancel?: () => void;\n};\n\nexport function GlassAlertDialog({ description, cancelLabel = \"Cancel\", actionLabel = \"Continue\", destructive, onAction, onCancel, ...props }: GlassAlertDialogProps) {\n  return (\n    <Alert\n      message={description}\n      actions={[\n        { label: cancelLabel, role: \"cancel\", onAction: onCancel },\n        { label: actionLabel, role: destructive ? \"destructive\" : undefined, onAction },\n      ]}\n      {...props}\n    />\n  );\n}\n",
+      "type": "registry:ui"
+    }
+  ],
+  "type": "registry:ui"
+}

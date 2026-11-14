@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "glass-dropdown-menu",
+  "title": "Glass Dropdown Menu",
+  "description": "Menu, context menu and menu picker under shadcn's dropdown menu names.",
+  "dependencies": [
+    "@adamexu/glass@^0.1.0"
+  ],
+  "registryDependencies": [
+    "https://raw.githubusercontent.com/AdamEXu/glass/main/apps/web/public/r/glass.json"
+  ],
+  "files": [
+    {
+      "path": "registry/ui/glass-dropdown-menu.tsx",
+      "content": "\"use client\";\n\nexport {\n  ContextMenu as GlassContextMenu,\n  Menu as GlassDropdownMenu,\n  MenuCheckboxItem as GlassDropdownMenuCheckboxItem,\n  MenuItem as GlassDropdownMenuItem,\n  MenuPicker as GlassSelect,\n  MenuRadioGroup as GlassDropdownMenuRadioGroup,\n  MenuRadioItem as GlassDropdownMenuRadioItem,\n  MenuSection as GlassDropdownMenuGroup,\n  MenuSeparator as GlassDropdownMenuSeparator,\n  Submenu as GlassDropdownMenuSub,\n} from \"@adamexu/glass\";\n",
+      "type": "registry:ui"
+    }
+  ],
+  "type": "registry:ui"
+}

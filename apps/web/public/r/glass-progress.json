@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "glass-progress",
+  "title": "Glass Progress",
+  "description": "Progress bar taking 0 to 100 like shadcn's Progress, tinted with --primary; no value spins.",
+  "dependencies": [
+    "@adamexu/glass@^0.1.0"
+  ],
+  "registryDependencies": [
+    "https://raw.githubusercontent.com/AdamEXu/glass/main/apps/web/public/r/glass.json"
+  ],
+  "files": [
+    {
+      "path": "registry/ui/glass-progress.tsx",
+      "content": "\"use client\";\n\nimport { ProgressView, type ProgressViewProps } from \"@adamexu/glass\";\nimport { useThemeColor } from \"@/components/ui/glass\";\n\nexport type GlassProgressProps = Omit<ProgressViewProps, \"value\" | \"max\"> & {\n  /** 0 to 100, as shadcn's Progress; null or left out spins. */\n  value?: number | null;\n};\n\nexport function GlassProgress({ value, tint, ...props }: GlassProgressProps) {\n  const primary = useThemeColor(\"--primary\");\n  return <ProgressView value={value} max={100} tint={tint ?? primary} {...props} />;\n}\n",
+      "type": "registry:ui"
+    }
+  ],
+  "type": "registry:ui"
+}

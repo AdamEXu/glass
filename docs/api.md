@@ -32,6 +32,8 @@ Chromium browsers: Chrome, Edge, Android Chrome, Electron. In other browsers the
 
 Glass outside any provider uses the defaults.
 
+Content Security Policy: maps are drawn as `data:` images (`img-src data:`), built in workers started from an inline `blob:` URL (`worker-src blob:`). Without `blob:`, serve `@adamexu/glass/worker.js` (the same file, also at `dist/worker.js`) from your origin and pass its URL as `workerUrl` (Vite: `import url from "@adamexu/glass/worker.js?url"`). When no worker can start, maps are built on the main thread: the glass is identical, first paints are slower, and Chrome logs one violation.
+
 ## Glass
 
 ```tsx

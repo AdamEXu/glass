@@ -17,6 +17,31 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check-no-debug
-      - run: pnpm -r build
-      - run: pnpm -r typecheck
-      - run: pnpm -r test
+      - run: pnpm build
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm lint:package
+      - run: node scripts/build-registry.mjs --check
+      - run: pnpm tarball
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glass-tarball
+          path: .pack/glass.tgz
+
+  examples:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        example: [next-turbopack, next-webpack, vite-react, electron]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: glass-tarball
+          path: .pack
+      - run: node scripts/examples.mjs --only ${{ matrix.example }}

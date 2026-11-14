@@ -1,0 +1,26 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "glass",
+  "title": "Glass",
+  "description": "Sets up @adamexu/glass: the styles import, a GlassProvider that follows the .dark class, theme token hooks, and the font and focus ring mapped onto the theme.",
+  "dependencies": [
+    "@adamexu/glass@^0.1.0"
+  ],
+  "files": [
+    {
+      "path": "registry/ui/glass.tsx",
+      "content": "\"use client\";\n\nimport \"@adamexu/glass/styles.css\";\nimport { GlassProvider as Provider, type GlassProviderProps } from \"@adamexu/glass\";\nimport { useEffect, useState, useSyncExternalStore } from \"react\";\n\nexport { Glass, GlassContainer, GlassSurface, isGlassSupported } from \"@adamexu/glass\";\n\ntype ThemeScheme = \"light\" | \"dark\" | \"system\";\n\nfunction subscribe(onChange: () => void) {\n  const observer = new MutationObserver(onChange);\n  observer.observe(document.documentElement, { attributes: true, attributeFilter: [\"class\", \"style\"] });\n  return () => observer.disconnect();\n}\n\nfunction htmlScheme(): ThemeScheme {\n  const classes = document.documentElement.classList;\n  return classes.contains(\"dark\") ? \"dark\" : classes.contains(\"light\") ? \"light\" : \"system\";\n}\n\n/** The `.dark` / `.light` class next-themes and shadcn put on <html>; \"system\" without one. */\nexport function useThemeScheme(): ThemeScheme {\n  return useSyncExternalStore(subscribe, htmlScheme, () => \"system\");\n}\n\n/**\n * A theme token (`--primary`) as an rgba() string the glass can tint with. Tokens are usually oklch(), which the\n * package does not parse, so a canvas converts them to sRGB.\n */\nexport function useThemeColor(token: string): string | undefined {\n  const scheme = useThemeScheme();\n  const [color, setColor] = useState<string>();\n  useEffect(() => {\n    const value = getComputedStyle(document.documentElement).getPropertyValue(token).trim();\n    const context = value ? document.createElement(\"canvas\").getContext(\"2d\", { willReadFrequently: true }) : null;\n    if (!context) return setColor(undefined);\n    context.fillStyle = value;\n    context.fillRect(0, 0, 1, 1);\n    const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;\n    setColor(`rgba(${r}, ${g}, ${b}, ${Math.round((a / 255) * 1000) / 1000})`);\n  }, [token, scheme]);\n  return color;\n}\n\n/** A theme length (`--radius`) in px. */\nexport function useThemeLength(token: string, fallback: number): number {\n  const scheme = useThemeScheme();\n  const [length, setLength] = useState(fallback);\n  useEffect(() => {\n    const probe = document.createElement(\"div\");\n    probe.style.cssText = `position:absolute;visibility:hidden;width:var(${token})`;\n    document.body.appendChild(probe);\n    const width = probe.getBoundingClientRect().width;\n    probe.remove();\n    setLength(width || fallback);\n  }, [token, fallback, scheme]);\n  return length;\n}\n\nexport function GlassProvider({ scheme, ...props }: GlassProviderProps) {\n  const theme = useThemeScheme();\n  return <Provider scheme={scheme ?? theme} {...props} />;\n}\n",
+      "type": "registry:ui"
+    }
+  ],
+  "css": {
+    "@layer base": {
+      ":root": {
+        "--glass-font": "var(--font-sans, ui-sans-serif, system-ui, sans-serif)",
+        "--glass-focus": "var(--ring)"
+      }
+    }
+  },
+  "docs": "Wrap your app in <GlassProvider> from @/components/ui/glass (in app/layout.tsx for Next). Glass renders in Chromium browsers and Electron; elsewhere it draws a frosted fallback.",
+  "type": "registry:ui"
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "glass-tab-view",
+  "title": "Glass Tab View",
+  "description": "Tab bar and iPad sidebar: GlassTabView, GlassTab, GlassTabSection.",
+  "dependencies": [
+    "@adamexu/glass@^0.1.0"
+  ],
+  "registryDependencies": [
+    "https://raw.githubusercontent.com/AdamEXu/glass/main/apps/web/public/r/glass.json"
+  ],
+  "files": [
+    {
+      "path": "registry/ui/glass-tab-view.tsx",
+      "content": "\"use client\";\n\nexport { Tab as GlassTab, TabSection as GlassTabSection, TabView as GlassTabView } from \"@adamexu/glass\";\nexport type { TabProps as GlassTabProps, TabViewProps as GlassTabViewProps } from \"@adamexu/glass\";\n",
+      "type": "registry:ui"
+    }
+  ],
+  "type": "registry:ui"
+}
