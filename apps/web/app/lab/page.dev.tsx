@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CASES } from "@/lab/cases";
+import { CASES } from "@/scripts/cases.mjs";
 
 export default function Lab() {
   return (

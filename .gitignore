@@ -4,3 +4,5 @@ dist/
 .DS_Store
 PLAN.md
 *.tsbuildinfo
+next-env.d.ts
+apps/web/scripts/scratch/
