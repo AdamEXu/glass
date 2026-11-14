@@ -4,6 +4,7 @@ import { ContextMenu, GlassProvider, Menu, MenuCheckboxItem, MenuGroup, MenuItem
 import { Bell, Copy, Ellipsis, Funnel, Heart, Inbox, Music, Pencil, Share, Star, Sun, Trash2 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { fallbackMode } from "./forceFallback";
 import "./fonts-woff2.css";
 
 /** The research menu fixture's scene, from `?scene=` or `window.__setMenuScene(scene)`. */
@@ -126,7 +127,7 @@ function Scene({ scene }: { scene: MenuSceneSpec }) {
   const kind = scene.kind ?? "menu";
   const box = { position: "absolute", left: rect[0], top: rect[1], width: rect[2], height: rect[3], display: "flex", justifyContent: "center", alignItems: "center" } as const;
   return (
-    <GlassProvider scheme={dark ? "dark" : "light"} idiom={device}>
+    <GlassProvider scheme={dark ? "dark" : "light"} idiom={device} fallback={fallbackMode()}>
       <div style={{ position: "fixed", left: 0, top: 0, width: W, height: H, background: backdrop, overflow: "hidden", colorScheme: dark ? "dark" : "light" }}>
         {kind === "picker" ? (
           <div data-source="" style={box}>

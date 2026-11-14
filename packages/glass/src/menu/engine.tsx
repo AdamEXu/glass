@@ -315,7 +315,6 @@ export function MenuEngine({ nodes, order, align, disabled, ariaLabel, open, con
       }
       return;
     }
-    // A source with no glass (a row's plain label) is its own label.
     const label = s.querySelector<HTMLElement>(".glass-effect__content") ?? (s.querySelector(".glass-effect") ? null : s);
     if (label) {
       label.style.opacity = labelAlpha >= 1 ? "" : labelAlpha.toFixed(3);
@@ -391,7 +390,6 @@ export function MenuEngine({ nodes, order, align, disabled, ariaLabel, open, con
       const y = bottom + LIFT.gap;
       const maxBottom = win.height - safeOf(env.idiom).bottom;
       const above = anchor.y + anchor.height / 2 - lifted.height / 2 - (env.idiom === "pad" ? 20 : LIFT.gap) - height;
-      // On iPad it goes above, room permitting.
       pl = (env.idiom === "pad" && above >= safeOf(env.idiom).top) || y + height > maxBottom ? { ...pl, y: above, dir: -1 } : { ...pl, y, dir: 1 };
       restFrame.current = anchor;
     }
@@ -619,7 +617,6 @@ export function MenuEngine({ nodes, order, align, disabled, ariaLabel, open, con
         if (!live) return;
         const t = now() - t0;
         const f = fadeOut ? fadeFrame(t, pl) : closeFrame(t, to, pl, L.radius);
-        // The label comes back through the shape.
         setSourceHidden(true, f.labelAlpha, f.labelBlur);
         if (t >= end) {
           setSourceHidden(false);
@@ -707,7 +704,6 @@ export function MenuEngine({ nodes, order, align, disabled, ariaLabel, open, con
     [shown, requestClose, pushLevel, popLevel],
   );
 
-  // The highlight: a capsule that slides between rows.
   const paintHighlight = useCallback(
     (row: HTMLElement | null, instant = false) => {
       const level = (row ?? highlight.current.row)?.closest<HTMLElement>("[data-menu-level]") ?? panel.current;
@@ -787,7 +783,6 @@ export function MenuEngine({ nodes, order, align, disabled, ariaLabel, open, con
   );
   pressPanelRef.current = pressPanel;
 
-  // A finger down, wherever it began: the whole panel leans after it.
   const leaner = useRef<ReturnType<typeof createLeaner> | null>(null);
   useEffect(() => () => leaner.current?.stop(), []);
   const leanAt = useCallback(
@@ -813,7 +808,6 @@ export function MenuEngine({ nodes, order, align, disabled, ariaLabel, open, con
     [env.idiom],
   );
 
-  // Touches, wherever they go: on the window, from down to up.
   const track = useCallback(
     (pointer: number) => {
       const move = (e: PointerEvent) => {
@@ -868,7 +862,6 @@ export function MenuEngine({ nodes, order, align, disabled, ariaLabel, open, con
         clearTimeout(p.highlightTimer);
         clearTimeout(dwell.current);
         if (mode === "lift" && (phaseRef.current === "closed" || phaseRef.current === "rehearsing")) {
-          // Lifted before it opened: it goes back, no menu.
           clearTimeout(p.timer);
           p.timer = 0;
           liftAnimate(lifted.current.scale, 1, LIFT.back);
@@ -909,7 +902,6 @@ export function MenuEngine({ nodes, order, align, disabled, ariaLabel, open, con
       p.moved = false;
       p.outside = false;
       if (phaseRef.current !== "closed" && phaseRef.current !== "rehearsing") return;
-      // Where it rests, before it swells.
       const s = sourceFrame();
       const el = source.current?.querySelector<HTMLElement>(".glass-effect");
       restFrame.current = el && el.offsetWidth ? { x: s.x + (s.width - el.offsetWidth) / 2, y: s.y + (s.height - el.offsetHeight) / 2, width: el.offsetWidth, height: el.offsetHeight } : s;
@@ -1099,7 +1091,6 @@ export function MenuEngine({ nodes, order, align, disabled, ariaLabel, open, con
     [sourceFrame, requestOpen],
   );
 
-  // A menu with another open over it: smaller, its rows dimmer.
   useEffect(() => {
     const el = panel.current;
     if (!el) return;
@@ -1138,7 +1129,6 @@ export function MenuEngine({ nodes, order, align, disabled, ariaLabel, open, con
     if (phase === "opening" && p.down && !p.outside) leanAt(p.at.x, p.at.y);
   }, [phase, leanAt]);
 
-  // Focus goes to the panel while it's open and back to the source when it goes, if it was in the menu.
   useEffect(() => {
     if (phase === "opening" && !keepFocus) panel.current?.focus({ preventScroll: true });
     if (phase === "closing" && !keepFocus) {

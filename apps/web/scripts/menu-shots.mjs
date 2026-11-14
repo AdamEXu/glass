@@ -215,7 +215,8 @@ for (const job of all) {
     }
     await page.waitForFunction((p) => document.querySelector(`.${p}-layer[data-phase=open]`), P, { timeout: 8000 }).catch(() => console.log("not presented:", job.name));
     await page.mouse.move(2, 2);
-    await page.waitForTimeout(400);
+    // A context menu opens under the held finger and leans after it: its release spring runs well over a second.
+    await page.waitForTimeout(k === "context" ? 2500 : 400);
   }
   await page.screenshot({ path: join(out, `${job.name}.png`) });
   boxes[job.name] = await page.evaluate((p) => {
