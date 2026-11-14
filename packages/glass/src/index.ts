@@ -36,3 +36,6 @@ export { Link, type LinkProps } from "./controls/Link";
 export { ProgressView, type ProgressViewProps, type ProgressViewSize } from "./controls/ProgressView";
 export { Stepper, type StepperProps } from "./controls/Stepper";
 export { NavigationPicker, type NavigationPickerOption, type NavigationPickerProps } from "./pickers/NavigationPicker";
+export { WheelPicker, type WheelPickerOption, type WheelPickerProps } from "./pickers/Wheel";
+export { DatePicker, type DatePickerComponents, type DatePickerProps, type DatePickerVariant } from "./pickers/DatePicker";
+export { ColorPicker, type ColorPickerProps } from "./pickers/ColorPicker";
