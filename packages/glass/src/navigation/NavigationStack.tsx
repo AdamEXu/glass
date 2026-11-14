@@ -165,13 +165,14 @@ let measuring = false;
 let family = "Inter, system-ui, sans-serif";
 
 const textWidth = (() => {
-  let ctx: CanvasRenderingContext2D | null = null;
+  let ctx: CanvasRenderingContext2D | null | undefined;
   return (text: string, font: string) => {
     if (!measuring) return 0;
-    ctx ??= document.createElement("canvas").getContext("2d");
-    ctx!.font = `${font} ${family}`;
+    if (ctx === undefined) ctx = document.createElement("canvas").getContext("2d");
+    if (!ctx) return 0;
+    ctx.font = `${font} ${family}`;
     // SwiftUI's labels are as wide as their ceil to the device's pixels (3x).
-    return Math.ceil(ctx!.measureText(text).width * 3) / 3;
+    return Math.ceil(ctx.measureText(text).width * 3) / 3;
   };
 })();
 
@@ -283,7 +284,8 @@ export function NavigationStack<T = unknown>({ children: root, destination, path
   // The bars' layout hangs on text widths: laid out again once the font is in.
   useEffect(() => {
     family = getComputedStyle(stack.current!).fontFamily || family;
-    void Promise.all(["500 17px", "600 17px", "700 34px", "400 13px"].map((font) => document.fonts.load(`${font} ${family}`))).then(() => {
+    const fonts = document.fonts as FontFaceSet | undefined;
+    void Promise.all(["500 17px", "600 17px", "700 34px", "400 13px"].map((font) => fonts?.load(`${font} ${family}`))).then(() => {
       measuring = true;
       setFontsReady(1);
     });
