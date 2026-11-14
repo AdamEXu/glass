@@ -66,7 +66,7 @@ export default function GettingStarted() {
       <article className="doc">
         <DocHeader
           title="Getting started"
-          summary="One package, ESM with types. Every component is a client component and unused ones are tree-shaken. React 19 or newer; no bundler configuration."
+          summary="One package, ESM with types. Every component is a client component and unused ones are tree-shaken. React 19 or newer; no bundler plugins."
         />
 
         <h2>Install</h2>
