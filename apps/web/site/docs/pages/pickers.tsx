@@ -1,7 +1,7 @@
 "use client";
 
 import { ColorPicker, DatePicker, Form, NavigationPage, NavigationStack, Picker, pickerDestination, Section, Text } from "@adamexu/glass";
-import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { DocHeader, Example, MappingTable, PropsTable } from "../ui";
 import { Phone } from "./Phone";
 
@@ -11,10 +11,6 @@ const fmt = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1)
 
 function Stack({ title, children }: { title: string; children: ReactNode }) {
   const destination = useCallback((value: unknown) => pickerDestination(value) ?? <NavigationPage title="Detail" />, []);
-  // Phone's PresentationRoot has no window until its first layout effect, and without one the idiom follows the browser's width (an iPad's): a menu built in that pass never opens.
-  const [mounted, setMounted] = useState(false);
-  useLayoutEffect(() => setMounted(true), []);
-  if (!mounted) return null;
   return <NavigationStack root={<NavigationPage title={title}>{children}</NavigationPage>} destination={destination as never} />;
 }
 

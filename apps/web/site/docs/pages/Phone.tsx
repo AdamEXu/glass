@@ -32,11 +32,13 @@ export function Phone({ wide = false, idiom = "phone", children }: { title?: str
   const frame = useViewportFrame(screen);
   return (
     <div ref={setScreen} className={`doc-phone${wide ? " doc-phone--wide" : ""}`} data-scheme={scheme} style={{ colorScheme: scheme }}>
-      <GlassProvider scheme={scheme} tintAmount={tintAmount} idiom={idiom}>
-        <PresentationRoot idiom={idiom} window={frame} root={screen}>
-          {children}
-        </PresentationRoot>
-      </GlassProvider>
+      {frame && screen ? (
+        <GlassProvider scheme={scheme} tintAmount={tintAmount} idiom={idiom}>
+          <PresentationRoot idiom={idiom} window={frame} root={screen}>
+            {children}
+          </PresentationRoot>
+        </GlassProvider>
+      ) : null}
     </div>
   );
 }
