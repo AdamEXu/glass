@@ -1,7 +1,7 @@
 "use client";
 
-import { SegmentedControl } from "@adamexu/glass";
-import { LayoutGrid, List } from "lucide-react";
+import { SegmentedPicker } from "@adamexu/glass";
+import { LayoutGrid, List, Rows3 } from "lucide-react";
 import { useState } from "react";
 import { DocHeader, Example, MappingTable, PropsTable } from "../ui";
 
@@ -11,11 +11,11 @@ function Basic() {
     <Example
       code={`const [range, setRange] = useState("week");
 
-<SegmentedControl
+<SegmentedPicker
   aria-label="Range"
-  value={range}
-  onValueChange={setRange}
-  items={[
+  selection={range}
+  onChange={setRange}
+  segments={[
     { value: "day", label: "Day" },
     { value: "week", label: "Week" },
     { value: "month", label: "Month" },
@@ -24,57 +24,60 @@ function Basic() {
 />`}
     >
       <div className="doc-stack">
-        <SegmentedControl
+        <SegmentedPicker
           aria-label="Range"
-          value={range}
-          onValueChange={setRange}
-          items={[
+          selection={range}
+          onChange={setRange}
+          segments={[
             { value: "day", label: "Day" },
             { value: "week", label: "Week" },
             { value: "month", label: "Month" },
             { value: "year", label: "Year" },
           ]}
         />
-        <span className="doc-readout">value = &quot;{range}&quot;</span>
+        <span className="doc-readout">selection = &quot;{range}&quot;</span>
       </div>
     </Example>
   );
 }
 
-export default function SegmentedControlDoc() {
+export default function SegmentedPickerDoc() {
   return (
     <article className="doc">
       <DocHeader
-        title="SegmentedControl"
-        summary="A row of mutually exclusive options. Press and drag across it and a glass thumb follows the finger; the value changes when it lifts."
-        importLine={`import { SegmentedControl } from "@adamexu/glass";`}
+        title="SegmentedPicker"
+        summary="SwiftUI's segmented Picker. Press the selection and it lifts into a glass droplet you can drag anywhere, even off the control; it takes the nearest segment on release. Press another segment and it is chosen on release."
+        importLine={`import { SegmentedPicker } from "@adamexu/glass";`}
       />
 
       <h2>Basic</h2>
       <p>It fills the width it is offered and splits it evenly.</p>
       <Basic />
 
-      <h2>Icons, hug and size</h2>
+      <h2>Icons, fixed size and control size</h2>
       <p>
-        An item can be an icon (give it an <code>aria-label</code>). <code>hug</code> makes the control as wide as its labels need. Sizes mini to regular are 32 px
-        tall, large and extraLarge 49; the font stays the same.
+        A segment can be an icon (give it an <code>aria-label</code>). <code>fixed</code> is <code>.fixedSize()</code>: as wide as the labels need. Control sizes mini
+        to regular are 32 px tall, large and extraLarge 49; the font stays the same.
       </p>
       <Example
-        code={`<SegmentedControl
+        code={`const icon = (Icon) => <Icon size={17} className="glass-segmented__icon" />;
+
+<SegmentedPicker
   aria-label="View"
-  hug
-  defaultValue="grid"
-  items={[
-    { value: "grid", icon: <LayoutGrid />, "aria-label": "Grid" },
-    { value: "list", icon: <List />, "aria-label": "List" },
+  fixed
+  defaultSelection="grid"
+  segments={[
+    { value: "grid", icon: icon(LayoutGrid), "aria-label": "Grid" },
+    { value: "list", icon: icon(List), "aria-label": "List" },
+    { value: "rows", icon: icon(Rows3), "aria-label": "Rows" },
   ]}
 />
-<SegmentedControl
+<SegmentedPicker
   aria-label="Size"
-  size="large"
-  hug
-  defaultValue="m"
-  items={[
+  controlSize="large"
+  fixed
+  defaultSelection="m"
+  segments={[
     { value: "s", label: "Small" },
     { value: "m", label: "Medium" },
     { value: "l", label: "Large", disabled: true },
@@ -82,21 +85,22 @@ export default function SegmentedControlDoc() {
 />`}
       >
         <div className="example__row">
-          <SegmentedControl
+          <SegmentedPicker
             aria-label="View"
-            hug
-            defaultValue="grid"
-            items={[
-              { value: "grid", icon: <LayoutGrid size={17} strokeWidth={2.25} />, "aria-label": "Grid" },
-              { value: "list", icon: <List size={17} strokeWidth={2.25} />, "aria-label": "List" },
+            fixed
+            defaultSelection="grid"
+            segments={[
+              { value: "grid", icon: <LayoutGrid size={17} className="glass-segmented__icon" />, "aria-label": "Grid" },
+              { value: "list", icon: <List size={17} className="glass-segmented__icon" />, "aria-label": "List" },
+              { value: "rows", icon: <Rows3 size={17} className="glass-segmented__icon" />, "aria-label": "Rows" },
             ]}
           />
-          <SegmentedControl
+          <SegmentedPicker
             aria-label="Size"
-            size="large"
-            hug
-            defaultValue="m"
-            items={[
+            controlSize="large"
+            fixed
+            defaultSelection="m"
+            segments={[
               { value: "s", label: "Small" },
               { value: "m", label: "Medium" },
               { value: "l", label: "Large", disabled: true },
@@ -108,40 +112,43 @@ export default function SegmentedControlDoc() {
       <h2>Props</h2>
       <PropsTable
         rows={[
-          { name: "items", type: "SegmentedItem<T>[]", description: "The options, in order. See below." },
-          { name: "value", type: "T extends string", description: "Controlled selection." },
-          { name: "defaultValue", type: "T", description: "Initial selection when uncontrolled." },
-          { name: "onValueChange", type: "(value: T) => void", description: "After the lift that changes it, never mid-drag." },
-          { name: "size", type: '"mini" | "small" | "regular" | "large" | "extraLarge"', description: "mini to regular are 32 px tall, large and extraLarge 49." },
-          { name: "hug", type: "boolean", default: "false", description: "As wide as the labels need instead of the space offered." },
-          { name: "disabled", type: "boolean", default: "false", description: "The whole control stops responding and dims." },
-          { name: "name", type: "string", description: "A hidden input holding the value." },
-          { name: "id, aria-*", type: "string", description: 'On the role="radiogroup" element.' },
+          { name: "segments", type: "Segment<T>[]", description: "The options, in order. See below." },
+          { name: "selection", type: "T", description: "SwiftUI selection: controlled. Leave it out and the picker keeps its own." },
+          { name: "defaultSelection", type: "T", description: "The initial selection when uncontrolled." },
+          { name: "onChange", type: "(value: T) => void", description: "After the lift that changes it, never during a drag." },
+          { name: "controlSize", type: '"mini" | "small" | "regular" | "large" | "extraLarge"', default: '"regular"', description: "mini to regular are 32 px tall, large and extraLarge 49." },
+          { name: "fixed", type: "boolean", default: "false", description: "SwiftUI .fixedSize(): as wide as the labels need instead of the width offered." },
+          { name: "disabled", type: "boolean", default: "false", description: "SwiftUI .disabled(_:): the whole control at half opacity." },
+          { name: "tint", type: "string", description: "Accepted and ignored, as on iOS 27.2, where .tint leaves the segmented picker as it is." },
+          { name: "id, aria-label", type: "string", description: 'On the role="radiogroup" element.' },
           { name: "className, style", type: "string, CSSProperties", description: "On the same element." },
         ]}
       />
       <PropsTable
-        title="SegmentedItem<T>"
+        title="Segment<T>"
         rows={[
-          { name: "value", type: "T", description: "The item's value." },
-          { name: "label", type: "string", description: "Its text." },
-          { name: "icon", type: "ReactNode", description: "An icon, alone or before the label." },
-          { name: "disabled", type: "boolean", description: "This item can't be chosen." },
-          { name: "aria-label", type: "string", description: "Its accessible name, for an icon-only item." },
+          { name: "value", type: "T", description: "SwiftUI's .tag." },
+          { name: "label", type: "string", description: "The title. With an icon too, the title is drawn alone, as iOS draws a Label in a segment." },
+          { name: "icon", type: "ReactNode", description: "An icon, 17 px." },
+          { name: "disabled", type: "boolean", description: "This segment can't be chosen (UIKit's setEnabled(_:forSegmentAt:))." },
+          { name: "aria-label", type: "string", description: "Its accessible name, for an icon." },
         ]}
       />
 
       <h2>Behaviour</h2>
       <p>
-        The control is a <code>role=&quot;radiogroup&quot;</code>. Under reduced motion it selects on the lift with no slide. Outside Chromium the lifted thumb is
-        frosted, or stays solid under reduced transparency or <code>fallback=&quot;none&quot;</code>.
+        The picker is a <code>role=&quot;radiogroup&quot;</code>: the arrow keys move the selection, Home and End jump to the ends. Pressing an unselected segment dims
+        its label, and sliding off cancels. It is drawn for Chromium, where the lifted droplet refracts the labels and whatever is behind it.
       </p>
 
       <h2>SwiftUI</h2>
       <MappingTable
         rows={[
-          ["Picker(...).pickerStyle(.segmented)", "<SegmentedControl items value onValueChange>"],
-          [".controlSize(.large)", 'size="large"'],
+          ["Picker(selection:).pickerStyle(.segmented)", "<SegmentedPicker segments selection onChange>"],
+          ["Text(\"Day\").tag(\"day\")", '{ value: "day", label: "Day" }'],
+          [".controlSize(.large)", 'controlSize="large"'],
+          [".fixedSize()", "fixed"],
+          [".disabled(true)", "disabled"],
         ]}
       />
     </article>

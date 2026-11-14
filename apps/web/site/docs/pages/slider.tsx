@@ -7,32 +7,33 @@ import { DocHeader, Example, MappingTable, PropsTable } from "../ui";
 
 function Basic() {
   const [value, setValue] = useState(0.6);
-  const [committed, setCommitted] = useState(0.6);
+  const [editing, setEditing] = useState(false);
   return (
     <Example
       code={`const [value, setValue] = useState(0.6);
-const [committed, setCommitted] = useState(0.6);
+const [editing, setEditing] = useState(false);
 
 <Slider
   aria-label="Brightness"
   value={value}
-  onValueChange={setValue}
-  onValueCommit={setCommitted}
-  minLabel={<SunDim />}
-  maxLabel={<Sun />}
+  onChange={setValue}
+  onEditingChanged={setEditing}
+  minimumValueLabel={<SunDim size={22} className="glass-slider__icon" />}
+  maximumValueLabel={<Sun size={22} className="glass-slider__icon" />}
 />`}
     >
       <div className="doc-stack">
         <Slider
           aria-label="Brightness"
           value={value}
-          onValueChange={setValue}
-          onValueCommit={setCommitted}
-          minLabel={<SunDim size={18} />}
-          maxLabel={<Sun size={18} />}
+          onChange={setValue}
+          onEditingChanged={setEditing}
+          minimumValueLabel={<SunDim size={22} className="glass-slider__icon" />}
+          maximumValueLabel={<Sun size={22} className="glass-slider__icon" />}
         />
         <span className="doc-readout">
-          value = {value.toFixed(2)}, committed = {committed.toFixed(2)}
+          value = {value.toFixed(2)}
+          {editing ? " (editing)" : ""}
         </span>
       </div>
     </Example>
@@ -40,20 +41,22 @@ const [committed, setCommitted] = useState(0.6);
 }
 
 function Ranged() {
-  const [balance, setBalance] = useState(0);
+  const [rating, setRating] = useState(3);
   return (
     <Example
-      code={`const [balance, setBalance] = useState(0);
+      code={`const [rating, setRating] = useState(3);
 
 <Slider aria-label="Size" defaultValue={0.5} ticks={[0, 0.25, 0.5, 0.75, 1]} tint="#ff5a1f" />
-<Slider aria-label="Rating" min={1} max={5} step={1} defaultValue={3} />
-<Slider aria-label="Balance" min={-1} max={1} neutralValue={0} value={balance} onValueChange={setBalance} />`}
+<Slider aria-label="Rating" in={[1, 5]} step={1} value={rating} onChange={setRating} />
+<Slider aria-label="Balance" defaultValue={0.7} neutralValue={0.5} />
+<Slider aria-label="Progress" defaultValue={0.6} thumbHidden />`}
     >
       <div className="doc-stack">
         <Slider aria-label="Size" defaultValue={0.5} ticks={[0, 0.25, 0.5, 0.75, 1]} tint="#ff5a1f" />
-        <Slider aria-label="Rating" min={1} max={5} step={1} defaultValue={3} />
-        <Slider aria-label="Balance" min={-1} max={1} neutralValue={0} value={balance} onValueChange={setBalance} />
-        <span className="doc-readout">balance = {balance.toFixed(2)}</span>
+        <Slider aria-label="Rating" in={[1, 5]} step={1} value={rating} onChange={setRating} />
+        <Slider aria-label="Balance" defaultValue={0.7} neutralValue={0.5} />
+        <Slider aria-label="Progress" defaultValue={0.6} thumbHidden />
+        <span className="doc-readout">rating = {rating}</span>
       </div>
     </Example>
   );
@@ -64,57 +67,66 @@ export default function SliderDoc() {
     <article className="doc">
       <DocHeader
         title="Slider"
-        summary="A continuous or stepped value. The thumb lifts into a glass lens under the finger, a flick throws it, and dragging past either end rubber-bands the track."
+        summary="SwiftUI's Slider. Press the thumb and it lifts into a glass droplet; drag it, past the ends or off the track, and let go moving and it runs on. The track itself takes no touch."
         importLine={`import { Slider } from "@adamexu/glass";`}
       />
 
       <h2>Basic</h2>
       <p>
-        <code>onValueChange</code> hears every change while dragging. <code>onValueCommit</code> runs once per gesture, after the finger lifts and a throw has come to
-        rest, and on each keyboard step.
+        <code>onChange</code> runs on every frame of a drag and of the run-on after it. <code>onEditingChanged</code> is SwiftUI&apos;s: true at the first change of
+        a drag, false once the value has stopped.
       </p>
       <Basic />
 
       <h2>Ticks, steps and a neutral value</h2>
       <p>
-        Ticks are marks the thumb snaps to. <code>step</code> rounds the value. <code>neutralValue</code> is where the fill starts, so it can grow either way.
+        Ticks are marks the thumb snaps to. <code>step</code> rounds the value and puts a tick at every step, as on iOS. <code>neutralValue</code> is where the fill
+        starts, so it can grow either way. <code>thumbHidden</code> draws the track alone.
       </p>
       <Ranged />
 
       <h2>Props</h2>
       <PropsTable
         rows={[
-          { name: "value", type: "number", description: "Controlled value." },
-          { name: "defaultValue", type: "number", description: "Initial value when uncontrolled." },
-          { name: "onValueChange", type: "(value: number) => void", description: "Every change while dragging." },
-          { name: "onValueCommit", type: "(value: number) => void", description: "Once per gesture: after the finger lifts and a throw has come to rest; each keyboard step." },
-          { name: "min", type: "number", default: "0", description: "The low end." },
-          { name: "max", type: "number", default: "1", description: "The high end." },
-          { name: "step", type: "number", description: "Rounds the value to this increment." },
-          { name: "ticks", type: "number[]", description: "Marks at these values, which the thumb snaps to." },
-          { name: "neutralValue", type: "number", description: "The fill starts here." },
-          { name: "tint", type: "string", description: "The fill colour." },
-          { name: "thumbHidden", type: "boolean", default: "false", description: "Draws no thumb." },
-          { name: "disabled", type: "boolean", default: "false", description: "Stops responding and dims." },
-          { name: "minLabel", type: "ReactNode", description: "Drawn before the track (an icon of the low end). Decorative." },
-          { name: "maxLabel", type: "ReactNode", description: "Drawn after the track." },
-          { name: "name", type: "string", description: "A hidden input holding the value." },
-          { name: "id, aria-*", type: "string", description: 'Go on the role="slider" element: aria-label, aria-valuetext.' },
+          { name: "value", type: "number", description: "SwiftUI value: controlled. Leave it out and the slider keeps its own." },
+          { name: "defaultValue", type: "number", default: "the middle", description: "The initial value when uncontrolled." },
+          { name: "onChange", type: "(value: number) => void", description: "Every frame of a drag and of the run-on after it." },
+          { name: "onEditingChanged", type: "(editing: boolean) => void", description: "True at the first change of a drag (a press alone reports nothing), false when the value has stopped." },
+          { name: "in", type: "[number, number]", default: "[0, 1]", description: "SwiftUI in: the range." },
+          { name: "step", type: "number", description: "SwiftUI step: rounds the value, with a tick at every step." },
+          { name: "ticks", type: "number[]", description: "SwiftUI ticks: marks at these values, which the thumb snaps to." },
+          { name: "neutralValue", type: "number", description: "SwiftUI neutralValue: the fill runs from here to the thumb." },
+          { name: "enabledBounds", type: "[number, number]", description: "SwiftUI enabledBounds. Only the upper bound stops a drag, as on iOS 27.2." },
+          { name: "minimumValueLabel", type: "ReactNode", description: "Drawn before the track." },
+          { name: "maximumValueLabel", type: "ReactNode", description: "Drawn after the track." },
+          { name: "label", type: "string", description: "SwiftUI label: only spoken, the accessible name when there is no aria-label." },
+          { name: "currentValueLabel", type: "string", description: "Spoken as the value's text (aria-valuetext)." },
+          { name: "tint", type: "string", description: "SwiftUI .tint(_:): the fill colour." },
+          { name: "thumbHidden", type: "boolean", default: "false", description: "SwiftUI .sliderThumbVisibility(.hidden)." },
+          { name: "disabled", type: "boolean", default: "false", description: "SwiftUI .disabled(_:)." },
+          { name: "animated", type: "boolean", default: "false", description: "withAnimation: a new value from outside springs there instead of jumping." },
+          { name: "idiom", type: '"phone" | "pad" | "duo"', default: '"phone"', description: "The device whose feel to match. The look is the same; on iPad a drag holds a moment longer." },
+          { name: "id, aria-label", type: "string", description: 'Go on the role="slider" element.' },
           { name: "className, style", type: "string, CSSProperties", description: "On the outer box." },
         ]}
       />
 
       <h2>Behaviour</h2>
       <p>
-        The slider is a <code>role=&quot;slider&quot;</code> element: the arrow keys step it (by <code>step</code>, or a hundredth of the range), Page Up and Page Down move a tenth, Home and End jump to the ends. Under reduced motion the thumb follows the finger without lifting.
-        Outside Chromium the lifted thumb is frosted, or stays solid under reduced transparency or <code>fallback=&quot;none&quot;</code>.
+        The slider is a <code>role=&quot;slider&quot;</code> element: the arrow keys step it (by <code>step</code>, or a hundredth of the range), Page Up and Page Down
+        move a tenth, Home and End jump to the ends. It is drawn for Chromium, where the lifted thumb refracts the track and whatever is behind it.
       </p>
 
       <h2>SwiftUI</h2>
       <MappingTable
         rows={[
-          ["Slider(value:in:step:)", "<Slider value min max step>"],
-          ["Slider(...) minimumValueLabel: maximumValueLabel:", "<Slider minLabel maxLabel>"],
+          ["Slider(value:in:step:)", "<Slider value onChange in step>"],
+          ["Slider(...) minimumValueLabel: maximumValueLabel:", "<Slider minimumValueLabel maximumValueLabel>"],
+          ["Slider(..., onEditingChanged:)", "onEditingChanged"],
+          ["Slider(..., neutralValue:)", "neutralValue"],
+          ["Slider(...) ticks:", "ticks"],
+          [".sliderThumbVisibility(.hidden)", "thumbHidden"],
+          [".tint(.orange)", 'tint="orange"'],
         ]}
       />
     </article>
