@@ -1,12 +1,12 @@
 "use client";
 
-import { Button, FullScreenCover, GlassProvider, Sheet, type SheetDetent, type SheetSizing } from "@adamexu/glass";
+import { Button, FullScreenCover, GlassProvider, List, NavigationPage, NavigationStack, Section, Sheet, type SheetDetent, type SheetSizing, Text, ToolbarItem } from "@adamexu/glass";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import "./fonts-woff2.css";
 import { fallbackMode } from "./forceFallback";
 
-/** The research sheet fixture's scene, from `?scene=` or `window.__setSheetScene(scene)`. Content "nav" (a navigation stack) comes with the navigation port. */
+/** The research sheet fixture's scene, from `?scene=` or `window.__setSheetScene(scene)`. Content "nav" (the default) is a navigation stack with a list. */
 export type SheetScene = {
   scheme?: "light" | "dark";
   backdrop?: string;
@@ -21,7 +21,8 @@ export type SheetScene = {
   background?: string;
   contentInteraction?: "resizes" | "scrolls";
   noDismiss?: number;
-  content?: "text" | "clear" | "field" | "rows";
+  content?: "nav" | "text" | "clear" | "field" | "rows";
+  flat?: number;
   rows?: number;
   stack?: number;
 };
@@ -34,7 +35,7 @@ export function SheetFixture() {
   const params = useSearchParams();
   const initial = useMemo<SheetScene>(() => {
     const raw = params.get("scene");
-    return raw ? JSON.parse(raw) : { backdrop: "aurora", detents: ["medium", "large"], content: "text" };
+    return raw ? JSON.parse(raw) : { backdrop: "aurora", detents: ["medium", "large"] };
   }, [params]);
   const [scene, setScene] = useState(initial);
   const [version, setVersion] = useState(0);
@@ -77,7 +78,8 @@ export function SheetFixture() {
       <input aria-label="Name" placeholder="Name" style={{ font: "400 17px Inter", padding: 10 }} />
     </div>
   );
-  const content = scene.content === "clear" ? null : scene.content === "rows" ? rows : scene.content === "field" ? field : text;
+  const nav = <SheetPage rows={scene.rows ?? 20} close={() => setOpen(false)} tinted={!scene.flat} />;
+  const content = scene.content === "clear" ? null : scene.content === "rows" ? rows : scene.content === "field" ? field : scene.content === "text" ? text : nav;
   return (
     <GlassProvider key={version} scheme={dark ? "dark" : "light"} idiom={device} fallback={fallbackMode()}>
       <div data-screen style={{ position: "fixed", left: 0, top: 0, width: W, height: H, overflow: "hidden", background: backdrop, colorScheme: dark ? "dark" : "light", fontFamily: "Inter, sans-serif" }}>
@@ -113,5 +115,30 @@ export function SheetFixture() {
         )}
       </div>
     </GlassProvider>
+  );
+}
+
+function SheetPage({ rows, close, tinted }: { rows: number; close: () => void; tinted: boolean }) {
+  return (
+    <NavigationStack>
+      <NavigationPage
+        title="Sheet"
+        titleDisplayMode="inline"
+        toolbar={
+          <>
+            <ToolbarItem placement="leading" role="close" onClick={close} />
+            <ToolbarItem placement="trailing" role="confirm" prominent={tinted} onClick={close} />
+          </>
+        }
+      >
+        <List>
+          <Section>
+            {Array.from({ length: rows }, (_, i) => (
+              <Text key={i}>Item {i + 1}</Text>
+            ))}
+          </Section>
+        </List>
+      </NavigationPage>
+    </NavigationStack>
   );
 }

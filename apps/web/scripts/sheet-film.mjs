@@ -2,7 +2,7 @@
 // profile, for the research fixture and this lab alike: presenting, a drag up through the glass-to-opaque change, a fling
 // that dismisses, a grabber tap, a drag down from large. Two output directories compare with static_diff.py.
 //
-//   node scripts/sheet-film.mjs OUT_DIR [--base http://127.0.0.1:3271] [--prefix /lab] [--research] [--only a,b]
+//   node scripts/sheet-film.mjs OUT_DIR [--base http://127.0.0.1:3271] [--prefix /lab] [--research] [--only a,b] [--content text|nav]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
 import { film, hideDevOverlay, installVirtualClock } from "./virtual-clock.mjs";
@@ -14,6 +14,7 @@ const base = flag("--base", "http://127.0.0.1:3271");
 const prefix = flag("--prefix", research ? "" : "/lab");
 const query = research ? "?nowarm=1" : "";
 const only = flag("--only", null)?.split(",");
+const content = flag("--content", "text");
 const [out] = args;
 mkdirSync(out, { recursive: true });
 const P = research ? "" : "glass-";
@@ -24,7 +25,7 @@ const drag = (x, y0, y1, start, ms, hold = 0, step = 8) => {
   t.push([start + ms + hold, "touch", x, y1, "ended"]);
   return t;
 };
-const SHEET = { backdrop: "aurora", detents: ["medium", "large"], content: "text" };
+const SHEET = { backdrop: "aurora", detents: ["medium", "large"], content };
 // Medium's top on a phone: 874 - 8 - 469.67 x 386/402.
 const MEDIUM_TOP = 415;
 const jobs = [];
