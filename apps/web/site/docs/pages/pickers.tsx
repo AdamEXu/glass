@@ -1,7 +1,7 @@
 "use client";
 
-import { ColorPicker, DatePicker, Form, NavigationPage, NavigationStack, Picker, pickerDestination, PresentationRoot, Section, Text } from "@adamexu/glass";
-import { type ReactNode, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { ColorPicker, DatePicker, Form, NavigationPage, NavigationStack, Picker, pickerDestination, Section, Text } from "@adamexu/glass";
+import { type ReactNode, useCallback, useLayoutEffect, useState } from "react";
 import { DocHeader, Example, MappingTable, PropsTable } from "../ui";
 import { Phone } from "./Phone";
 
@@ -9,39 +9,18 @@ const FLAVORS = ["Vanilla", "Chocolate", "Strawberry"];
 
 const fmt = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")} ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 
-function PickerPhone({ children }: { children: ReactNode }) {
-  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  useLayoutEffect(() => {
-    if (!frame) return;
-    const update = () => setSize((s) => (s && s.width === frame.clientWidth && s.height === frame.clientHeight ? s : { width: frame.clientWidth, height: frame.clientHeight }));
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(frame);
-    return () => observer.disconnect();
-  }, [frame]);
-  const win = useMemo(() => (size ? { ...size, x: 0, y: 0 } : undefined), [size]);
-  return (
-    <Phone>
-      <div ref={setFrame} className="doc-phone__frame">
-        {win ? (
-          <PresentationRoot idiom="phone" window={win} root={frame}>
-            {children}
-          </PresentationRoot>
-        ) : null}
-      </div>
-    </Phone>
-  );
-}
-
 function Stack({ title, children }: { title: string; children: ReactNode }) {
   const destination = useCallback((value: unknown) => pickerDestination(value) ?? <NavigationPage title="Detail" />, []);
+  // Phone's PresentationRoot has no window until its first layout effect, and without one the idiom follows the browser's width (an iPad's): a menu built in that pass never opens.
+  const [mounted, setMounted] = useState(false);
+  useLayoutEffect(() => setMounted(true), []);
+  if (!mounted) return null;
   return <NavigationStack root={<NavigationPage title={title}>{children}</NavigationPage>} destination={destination as never} />;
 }
 
 const STACK_CODE = `const destination = (value: unknown) => pickerDestination(value) ?? <NavigationPage title="Detail" />;
 
-<PresentationRoot idiom="phone" window={{ width, height, x: 0, y: 0 }} root={frame}>
+<PresentationRoot idiom="phone" window={screenRect} root={screen}>
   <NavigationStack
     destination={destination}
     root={
@@ -73,7 +52,7 @@ function Styles() {
           </Section>
 ${STACK_END}`}
     >
-      <PickerPhone>
+      <Phone>
         <Stack title="Pickers">
           <Form>
             <Section header="Segmented">
@@ -88,7 +67,7 @@ ${STACK_END}`}
             </Section>
           </Form>
         </Stack>
-      </PickerPhone>
+      </Phone>
       <span className="doc-readout">
         {segment}, {menu}, {navigation}
       </span>
@@ -119,7 +98,7 @@ ${STACK_CODE}
           </Section>
 ${STACK_END}`}
     >
-      <PickerPhone>
+      <Phone>
         <Stack title="Pickers">
           <Form>
             <Section header="Date Picker">
@@ -137,7 +116,7 @@ ${STACK_END}`}
             </Section>
           </Form>
         </Stack>
-      </PickerPhone>
+      </Phone>
       <span className="doc-readout">{fmt(date)}</span>
     </Example>
   );
@@ -161,7 +140,7 @@ ${STACK_CODE}
           </Section>
 ${STACK_END}`}
     >
-      <PickerPhone>
+      <Phone>
         <Stack title="Pickers">
           <Form>
             <Section header="Color Picker">
@@ -174,7 +153,7 @@ ${STACK_END}`}
             </Section>
           </Form>
         </Stack>
-      </PickerPhone>
+      </Phone>
       <span className="doc-readout">color = &quot;{color}&quot;</span>
     </Example>
   );
@@ -199,7 +178,8 @@ export default function PickersDoc() {
         </li>
         <li>
           Pop-ups, sheets and popovers go through <code>PresentationRoot</code>. Its <code>idiom</code> picks a phone&apos;s sheet or an iPad&apos;s popover, and{" "}
-          <code>window</code> and <code>root</code> keep them inside an embedded screen like the ones here. Without one they cover the browser window, and its width
+          <code>window</code> (the screen element&apos;s client rect, kept current on scroll and resize) and <code>root</code> (that element) keep them inside an
+          embedded screen like the ones here. Without one they cover the browser window, and its width
           picks the idiom.
         </li>
       </ul>
