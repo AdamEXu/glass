@@ -5,6 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { hideDevOverlay } from "./virtual-clock.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => (args.includes(name) ? args.splice(args.indexOf(name), 2)[1] : fallback);
@@ -31,6 +32,7 @@ for (const dsf of [3, 2]) {
   if (!list.length) continue;
   const page = await browser.newPage({ viewport: { width: 402, height: 874 }, deviceScaleFactor: dsf });
   page.on("pageerror", (e) => console.log("pageerror", e.message));
+  await hideDevOverlay(page);
   await page.goto(`${base}${prefix}/sheet${query}`, { waitUntil: "networkidle" });
   await page.evaluate(() => document.fonts.ready);
   for (const c of list) {

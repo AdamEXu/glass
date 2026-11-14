@@ -5,7 +5,7 @@
 //   node scripts/sheet-film.mjs OUT_DIR [--base http://127.0.0.1:3271] [--prefix /lab] [--research] [--only a,b]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
-import { film, installVirtualClock } from "./virtual-clock.mjs";
+import { film, hideDevOverlay, installVirtualClock } from "./virtual-clock.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => (args.includes(name) ? args.splice(args.indexOf(name), 2)[1] : fallback);
@@ -42,6 +42,7 @@ const browser = await chromium.launch({ channel: "chrome", headless: false, igno
 const page = await browser.newPage({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3 });
 page.on("pageerror", (e) => console.log("pageerror", e.message));
 await installVirtualClock(page);
+await hideDevOverlay(page);
 await page.goto(`${base}${prefix}/sheet${query}`, { waitUntil: "networkidle" });
 await page.evaluate(() => document.fonts.ready);
 const boxes = {};

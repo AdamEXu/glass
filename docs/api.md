@@ -4,7 +4,7 @@ This is the frozen contract the v0.1 work builds against. Anything not listed he
 
 ```ts
 import "@adamexu/glass/styles.css";
-import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover } from "@adamexu/glass";
+import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover, Menu, MenuItem, ContextMenu, MenuPicker } from "@adamexu/glass";
 ```
 
 Every component is a client component (`"use client"`). Sizes are CSS px, which the library treats as iOS points.
@@ -248,6 +248,72 @@ Below `large` it is glass and, on a phone, floats scaled 8 px in from the sides;
 
 The whole window, opaque, sliding up on the sheet's spring. No drag; Escape dismisses.
 
+## Menu
+
+```tsx
+<Menu
+  label?: ReactNode                             // drawn as a Button
+  variant? size? tint? icon?                    // that Button's (default variant "glass")
+  trigger?: ReactElement                        // your own trigger instead: cloned with the handlers, ref and aria attributes
+  order?: "automatic" | "fixed" | "priority"   // default "automatic": a menu that opens upward lists from the bottom
+  align?: "center" | "trailing"                 // default "center"
+  disabled?: boolean
+  aria-label?: string                           // the menu's label; a string `label` is used otherwise
+  open? defaultOpen? onOpenChange?
+  className? style?                             // on the trigger's box
+>
+  <MenuItem onSelect? icon? subtitle? role?: "destructive" disabled? keepOpen? textValue?>{title}</MenuItem>
+  <MenuCheckboxItem checked onCheckedChange? icon? subtitle? disabled? keepOpen? textValue?>{title}</MenuCheckboxItem>
+  <MenuRadioGroup value onValueChange? title?>
+    <MenuRadioItem value icon? subtitle? disabled? textValue?>{title}</MenuRadioItem>
+  </MenuRadioGroup>
+  <MenuSeparator />
+  <MenuSection title?>{items}</MenuSection>
+  <Submenu label icon? disabled? order? textValue?>{items}</Submenu>
+  <MenuGroup size?: "small" | "medium">{MenuItems}</MenuGroup>   // a row of cells: medium holds 3 (icon over title), small 4 (icons); the rest go on as rows
+</Menu>
+```
+
+A press on the trigger swells it and, lifted or held, opens the menu about 270 ms in (iPad sooner): the trigger goes round and the glass panel grows out of it, top-aligned with it, opening upward when there's no room below. A finger still down can slide on to a row (a capsule highlight follows it) and lift there to choose; lifted, a tap on a row chooses and a tap outside closes. The open panel leans and lights after a finger. A submenu opens over its parent on a phone (its title row goes back) and beside it on an iPad, on a tap or when a finger rests on it. `textValue` is what type-ahead and an icon-only cell's label read when the title isn't a string.
+
+Keyboard: Enter, Space or ArrowDown on the trigger open it; ArrowUp/ArrowDown/Home/End walk the rows, letters find one, Enter or Space chooses, ArrowRight opens a submenu and ArrowLeft leaves it, Escape or Tab closes, and focus returns to the trigger. The panel is `role="menu"` (labelled), rows are `menuitem`, `menuitemcheckbox` or `menuitemradio` with `aria-checked`; the trigger has `aria-haspopup="menu"`, `aria-expanded` and `aria-controls`.
+
+## ContextMenu
+
+```tsx
+<ContextMenu
+  menu: ReactNode                               // the items, as in Menu
+  preview?: ReactNode                           // shown 240 x 160 in place of the lifted content
+  disabled? aria-label? className? style?
+  open? defaultOpen? onOpenChange?
+>
+  {content}
+</ContextMenu>
+```
+
+A long press lifts the content: it creeps up under the finger, and at 0.7 s the page dims (no blur) and the panel grows under it (above it on an iPad). Lifted or moved before then, nothing happens. A secondary click, the context-menu key or Shift+F10 open it at once. Clicks on the content pass through.
+
+## MenuPicker
+
+```tsx
+<MenuPicker<T extends string>
+  options: { value: T; label: string; icon?: ReactNode; disabled?: boolean }[]
+  value?: T
+  defaultValue?: T                              // default: the first option
+  onValueChange?: (value: T) => void
+  tint?: string                                 // the trigger's colour, default the accent blue
+  order?: "automatic" | "fixed" | "priority"   // default "fixed"
+  disabled?: boolean
+  name?: string                                 // a hidden input holding the value
+  aria-label? className? style?
+  open? defaultOpen? onOpenChange?
+/>
+```
+
+The value and an up-down chevron; its menu checks the selection (`menuitemradio` rows).
+
+Menus share the presentations' behaviour (portal, focus, Escape, controlled or not, fallbacks, reduced motion). Under `fallback="none"` the panel is drawn opaque, since a menu over the page needs a backing to be read.
+
 ## CSS
 
 - `@adamexu/glass/styles.css` holds every style the library needs. Import it once.
@@ -283,3 +349,13 @@ The whole window, opaque, sliding up on the sheet's spring. No drag; Escape dism
 | `.presentationContentInteraction(.scrolls)` | `contentInteraction="scrolls"` |
 | `.presentationSizing(.form / .page / .fitted)` | `sizing="form" / "page" / { fittedHeight }` |
 | `.fullScreenCover(isPresented:)` | `<FullScreenCover>` |
+| `Menu("Options") { Button(...) }` | `<Menu label="Options"><MenuItem onSelect>` |
+| `Menu { } label: { }` / `.menuOrder(.fixed)` | `<Menu trigger={...}>` / `order="fixed"` |
+| `Button(role: .destructive)` in a menu | `<MenuItem role="destructive">` |
+| `Toggle(isOn:)` in a menu | `<MenuCheckboxItem checked onCheckedChange>` |
+| `Picker(selection:)` inside a menu (inline) | `<MenuRadioGroup value onValueChange>` + `<MenuRadioItem>` |
+| `Divider()` / `Section("Title")` in a menu | `<MenuSeparator />` / `<MenuSection title="Title">` |
+| `Menu("More")` inside a menu | `<Submenu label="More">` |
+| `ControlGroup { }.controlGroupStyle(.compactMenu / .menu)` | `<MenuGroup size="small" / "medium">` |
+| `.contextMenu { } preview: { }` | `<ContextMenu menu={...} preview={...}>` |
+| `Picker(selection:).pickerStyle(.menu)` | `<MenuPicker options value onValueChange>` |

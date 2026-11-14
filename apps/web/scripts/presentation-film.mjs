@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import { film, installVirtualClock } from "./virtual-clock.mjs";
+import { film, hideDevOverlay, installVirtualClock } from "./virtual-clock.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => (args.includes(name) ? args.splice(args.indexOf(name), 2)[1] : fallback);
@@ -45,6 +45,7 @@ const browser = await chromium.launch({ channel: "chrome", headless: false, igno
 const page = await browser.newPage({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 3 });
 page.on("pageerror", (e) => console.log("pageerror", e.message));
 await installVirtualClock(page);
+await hideDevOverlay(page);
 await page.goto(`${base}${prefix}/presentation${query}`, { waitUntil: "networkidle" });
 await page.evaluate(() => document.fonts.ready);
 const boxes = {};

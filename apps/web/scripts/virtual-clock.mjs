@@ -2,6 +2,14 @@
 // while it's on, so both sides of a comparison draw the same frames whatever the machine's load.
 import { join } from "node:path";
 
+/** Next's dev overlay badge appears after any page error and would be in the frames. */
+export const hideDevOverlay = (page) =>
+  page.addInitScript(() => {
+    const style = document.createElement("style");
+    style.textContent = "nextjs-portal { display: none !important; }";
+    document.addEventListener("DOMContentLoaded", () => document.head.append(style));
+  });
+
 export const installVirtualClock = (page) =>
   page.addInitScript(() => {
   const realNow = performance.now.bind(performance);
@@ -85,7 +93,11 @@ export async function film(page, { name, actions, shots }, out, act) {
             const [, kind, ...rest] = actions[k++];
             vt.now = t0 + t;
             if (kind === "touch") await vt.touch(...rest);
-            else await run(kind, rest);
+            else {
+              await run(kind, rest);
+              // A state change from outside React renders in scheduler tasks that may yield past one flush: let it finish at this time.
+              await new Promise((r) => vt.realSet(r, 40));
+            }
           }
           await vt.step(t0 + t);
         }
