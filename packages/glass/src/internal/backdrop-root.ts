@@ -4,12 +4,12 @@ const dev = typeof process !== "undefined" && process.env.NODE_ENV !== "producti
 const warned = new WeakSet<Element>();
 
 function backdropRootReason(style: CSSStyleDeclaration): string | null {
-  if (Number(style.opacity) < 1) return `opacity: ${style.opacity}`;
-  if (style.filter !== "none") return `filter: ${style.filter}`;
+  if (style.opacity !== "" && Number(style.opacity) < 1) return `opacity: ${style.opacity}`;
+  if (style.filter && style.filter !== "none") return `filter: ${style.filter}`;
   if (style.maskImage && style.maskImage !== "none") return `mask-image: ${style.maskImage}`;
-  if (style.clipPath !== "none") return `clip-path: ${style.clipPath}`;
+  if (style.clipPath && style.clipPath !== "none") return `clip-path: ${style.clipPath}`;
   if (style.backdropFilter && style.backdropFilter !== "none") return `backdrop-filter: ${style.backdropFilter}`;
-  if (style.mixBlendMode !== "normal") return `mix-blend-mode: ${style.mixBlendMode}`;
+  if (style.mixBlendMode && style.mixBlendMode !== "normal") return `mix-blend-mode: ${style.mixBlendMode}`;
   return null;
 }
 
