@@ -33,7 +33,7 @@ const font = (weight: number, size: number, line?: number) => `${weight} ${size}
 const GLASS_MARGIN = 40;
 
 /** With `fallback="none"` glass draws no material: a panel of one opaque colour keeps it readable. */
-const PLAIN_PANEL: Record<Scheme, string> = { light: "rgb(246, 246, 246)", dark: "rgb(38, 38, 40)" };
+export const PLAIN_PANEL: Record<Scheme, string> = { light: "rgb(246, 246, 246)", dark: "rgb(38, 38, 40)" };
 
 function PlainPanel({ scheme }: { scheme: Scheme }) {
   return <div className="glass-pres-plain" aria-hidden="true" style={{ borderRadius: LAYOUT.radius, background: PLAIN_PANEL[scheme] }} />;
@@ -41,7 +41,7 @@ function PlainPanel({ scheme }: { scheme: Scheme }) {
 const LENS_GRID = 1;
 
 /** The panel's maps ready ahead of time, closed or not, so presenting doesn't wait on a worker. */
-function usePreparedMaps(scheme: Scheme, size: { width: number; height: number } | null, live: boolean, tail?: Tail, interactive = false, radius: number = LAYOUT.radius) {
+export function usePreparedMaps(scheme: Scheme, size: { width: number; height: number } | null, live: boolean, tail?: Tail, interactive = false, radius: number = LAYOUT.radius) {
   const { width, height } = size ?? { width: 0, height: 0 };
   const side = tail?.side;
   const at = tail?.at;
@@ -277,7 +277,7 @@ function PanelContent({ scheme, vibrant, layout, title, titleId, message, messag
 }
 
 /** Runs one presentation's phases: holds until its glass is ready, then the entry spring; asked to go, the exit, then closed. */
-function usePresentation(panel: RefObject<HTMLDivElement | null>, isPresented: boolean, onFrame: (entering: boolean, p: number) => void, inSpring: Spring, outSpring: Spring, afterOpen: number, afterClose: () => number, rehearsal: string | null) {
+export function usePresentation(panel: RefObject<HTMLDivElement | null>, isPresented: boolean, onFrame: (entering: boolean, p: number) => void, inSpring: Spring, outSpring: Spring, afterOpen: number, afterClose: () => number, rehearsal: string | null) {
   const still = useReducedMotion();
   const [phase, setPhase] = useState<Phase>("closed");
   const frame = useRef(onFrame);
@@ -591,7 +591,8 @@ export function Alert({ title, message, actions, textField, trigger, open, defau
   );
 }
 
-function useSource(source: Anchor | undefined, trigger: RefObject<HTMLElement | null>, presented: boolean): Frame | null {
+/** `measureAgain`: a change reads the anchor's box again (the page may have moved it since it was first read). */
+export function useSource(source: Anchor | undefined, trigger: RefObject<HTMLElement | null>, presented: boolean, measureAgain?: unknown): Frame | null {
   const [frame, setFrame] = useState<Frame | null>(null);
   useLayoutEffect(() => {
     if (!presented) return;
@@ -600,7 +601,7 @@ function useSource(source: Anchor | undefined, trigger: RefObject<HTMLElement | 
     if (!el) return setFrame(null);
     const box = restingRect(el);
     setFrame((last) => (last && last.x === box.x && last.y === box.y && last.width === box.width && last.height === box.height ? last : { x: box.x, y: box.y, width: box.width, height: box.height }));
-  }, [source, trigger, presented]);
+  }, [source, trigger, presented, measureAgain]);
   return frame;
 }
 
@@ -765,7 +766,12 @@ export type PopoverProps = OpenProps & {
 };
 
 /** A popover: a glass bubble sized to its content, pointing at its trigger or anchor. A tap outside or Escape dismisses. */
-export function Popover({ compactAdaptation = "popover", ...props }: PopoverProps) {
+export function Popover(props: PopoverProps) {
+  return <PopoverWith {...props} />;
+}
+
+/** Popover with what only the library passes: `minTop` keeps a bubble beside its anchor below that y, its tail where it points. */
+export function PopoverWith({ compactAdaptation = "popover", ...props }: PopoverProps & { minTop?: number }) {
   const { idiom } = usePresentationEnvironment();
   const [isOpen, setOpen] = useOpenState(props.open, props.defaultOpen, props.onOpenChange);
   if (idiom === "phone" && compactAdaptation === "sheet") return <PopoverSheet {...props} isOpen={isOpen} setOpen={setOpen} />;
@@ -800,7 +806,7 @@ function naturalSize(el: HTMLElement) {
   return { width: r.width, height: r.height };
 }
 
-function PopoverBubble({ children, trigger, anchor, placement, isOpen, setOpen, "aria-label": label }: PopoverProps & Opened) {
+function PopoverBubble({ children, trigger, anchor, placement, isOpen, setOpen, minTop, "aria-label": label }: PopoverProps & Opened & { minTop?: number }) {
   const { scheme } = useGlassSettings();
   const live = useGlassRender() === "glass";
   const { idiom, window: win } = usePresentationEnvironment();
@@ -809,12 +815,13 @@ function PopoverBubble({ children, trigger, anchor, placement, isOpen, setOpen, 
   const probe = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
-  const srcFrame = useSource(anchor, triggerRef, true);
+  const srcFrame = useSource(anchor, triggerRef, true, isOpen);
   const room = win ? roomOf(idiom, win.width, win.height) : null;
   const scale = scaleOfDevice(idiom);
   const panel = useRef<HTMLDivElement>(null);
   const size = natural && room ? { width: Math.min(ceilTo(Math.max(natural.width, LAYOUT.minBubble), scale), room.maxX - room.minX), height: Math.min(ceilTo(Math.max(natural.height, LAYOUT.minBubble), scale), room.maxHeight) } : null;
-  const placed = size && srcFrame && win ? place(idiom, win, srcFrame, size, placement ? ARROW_EDGE[placement] : undefined, true) : null;
+  const laid = size && srcFrame && win ? place(idiom, win, srcFrame, size, placement ? ARROW_EDGE[placement] : undefined, true) : null;
+  const placed = laid && minTop !== undefined && laid.body.y < minTop && (laid.tail.side === "left" || laid.tail.side === "right") ? { ...laid, body: { ...laid.body, y: minTop }, tail: { ...laid.tail, at: laid.tail.at - (minTop - laid.body.y) } } : laid;
   const placedRef = useRef(placed);
   useLayoutEffect(() => {
     placedRef.current = placed;

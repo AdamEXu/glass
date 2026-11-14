@@ -76,8 +76,12 @@
   left: 0;
   top: 0;
   right: 0;
-  overflow-y: auto;
   scrollbar-width: none;
+}
+
+/* Only an overflowing content is a scroller: a scroller under the sheet's scale rasterizes a device pixel off. */
+.glass-sheet-content[data-scrolls] {
+  overflow-y: auto;
 }
 
 .glass-sheet-grabber {

@@ -4,7 +4,7 @@ This is the frozen contract the v0.1 work builds against. Anything not listed he
 
 ```ts
 import "@adamexu/glass/styles.css";
-import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover, Menu, MenuItem, ContextMenu, MenuPicker, TabView, Tab, TabSection, NavigationStack, NavigationPage, NavigationLink, ToolbarItem, ToolbarItemGroup, ToolbarSpacer, useNavigation, List, Form, Section, Text, Label, LabeledContent, SwipeActions, Stepper, ProgressView, Gauge, Link } from "@adamexu/glass";
+import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover, Menu, MenuItem, ContextMenu, MenuPicker, TabView, Tab, TabSection, NavigationStack, NavigationPage, NavigationLink, ToolbarItem, ToolbarItemGroup, ToolbarSpacer, useNavigation, List, Form, Section, Text, Label, LabeledContent, SwipeActions, Stepper, ProgressView, Gauge, Link, NavigationPicker, WheelPicker, DatePicker, ColorPicker, TextField, SecureField, TextEditor } from "@adamexu/glass";
 ```
 
 Every component is a client component (`"use client"`). Sizes are CSS px, which the library treats as iOS points.
@@ -521,6 +521,122 @@ A real `<a>`. Pressed, it dims a moment after the touch and fades back from the 
 | `.environment(\.openURL, OpenURLAction { })` | `onOpen` |
 | `.labelsHidden()` | `labelHidden` |
 
+## NavigationPicker
+
+```tsx
+<NavigationPicker<T extends string>
+  label: ReactNode                              // the row's title
+  title?: string                                // the pushed page's title, default the label when it is a string
+  options: { value: T; label: string; disabled?: boolean }[]
+  value?: T
+  defaultValue?: T                              // default: the first option
+  onValueChange?: (value: T) => void
+  disabled?: boolean
+  name?: string                                 // a hidden input holding the value
+/>
+```
+
+A row of a List or Form inside a NavigationStack: the label, the selected option's label and a disclosure chevron. Pressing it pushes an inline-titled page listing the options with a check on the selection; picking another selects it and goes back, picking the selection stays. The stack draws the page itself (no `destination` needed); while it is shown the stack's path holds an opaque entry for it.
+
+## WheelPicker
+
+```tsx
+<WheelPicker<T extends string>
+  options: { value: T; label: string }[]
+  value?: T
+  defaultValue?: T                              // default: the first option
+  onValueChange?: (value: T) => void            // once, when the wheel comes to rest on another option
+  width?: number                                // default 330 on a phone (a Form row's), 320 on an iPad
+  disabled?: boolean
+  name?: string                                 // a hidden input holding the value
+  {...aria-* props, id, className, style}       // aria-label names the column; id, className and style go on the wheel
+/>
+```
+
+One column of options on a cylinder (rows 30 apart, the band in gray). A finger or mouse drags it 1:1 past a 10 px gate and flings it on lift; a tap on a row turns it there; past an end it rubber-bands. A notched mouse wheel turns one row per notch, a trackpad follows 1:1 and rests on the nearest row 120 ms after it stops. The column is a `spinbutton`: ArrowUp/ArrowDown step, PageUp/PageDown step five, Home/End go to the ends. Under reduced motion it still follows the finger, but every settle (a lift, a tap, a key) lands at once.
+
+## DatePicker
+
+```tsx
+<DatePicker
+  value?: Date
+  defaultValue?: Date                           // default: now
+  onValueChange?: (date: Date) => void          // a day picked, a wheel come to rest
+  components?: "date" | "hourAndMinute" | "dateAndTime"   // default "dateAndTime"
+  variant?: "compact" | "graphical" | "wheel"  // default "compact"; graphical with hourAndMinute draws compact
+  min?: Date
+  max?: Date
+  locale?: string                               // BCP 47, default the browser's: names, column order, first weekday, 12 or 24 hours
+  tint?: string                                 // the accent: today, the open pill, the calendar's chevrons
+  disabled?: boolean
+  label?: ReactNode                             // or children
+  labelHidden?: boolean                         // not drawn; still names the control
+  name?: string                                 // a hidden input in local ISO 8601: "YYYY-MM-DD", "HH:MM" or "YYYY-MM-DDTHH:MM" by components
+  {...aria-* props, id, className, style}       // on the role="group" root, labelled by the label
+/>
+```
+
+- `compact`: the label and one or two pills (the date, the time). A pill (`aria-haspopup="dialog"`, `aria-expanded`) pops up a glass panel under it (over it when it sits below the window's middle) with the calendar or a time wheel; the panel grows from the pill on a spring, the other pill moves it across, a tap outside or Escape closes it and focus goes back to the pill. Held, a pill's text fades.
+- `graphical`: the month in place. Swipe it (a release past 215 px/s turns the page that way, slower goes to the nearest), or step it with the arrows; the title opens month and year wheels. A lone calendar's row is 22 px taller at each end until a day is first picked, then tight, as iOS's is. With `dateAndTime` a Time row with a pill follows.
+- `wheel`: the columns in place (date, time, or days with "Today" plus the time), under the label on a phone and beside it on an iPad. The hour wheel past its ends isn't a clock: 11 forward lands on AM, 12 back on PM.
+- Keyboard: the days are a `grid` of `gridcell` buttons (one tab stop); arrows move a day or a week, Home/End the week's ends, PageUp/PageDown a month (the page turns along), Enter/Space pick. Wheel columns are `spinbutton`s as in WheelPicker.
+- "Today" is read from the clock (`new Date()`); to pin it in a test or demo, fake the clock.
+- The pop-up is presentation glass (frosted, opaque or plain under the fallbacks, as Popover); under reduced motion it appears and goes at once, pages turn at once and wheels settle at once.
+
+## ColorPicker
+
+```tsx
+<ColorPicker
+  value?: string                                // "#RRGGBB", "#RRGGBBAA" or "color(display-p3 r g b / a)"; "#RGB" and "rgb()" are read too
+  defaultValue?: string                         // default: the accent blue
+  onValueChange?: (color: string) => void       // "#RRGGBB" ("#RRGGBBAA" when not opaque), or color(display-p3 ...) past sRGB
+  supportsOpacity?: boolean                     // default true
+  disabled?: boolean
+  label?: ReactNode                             // or children
+  labelHidden?: boolean
+  name?: string                                 // a hidden input holding the value as onValueChange gives it
+  open? defaultOpen? onOpenChange?
+  {...aria-* props, id, className, style}       // aria-label/labelledby name the well; id, className and style go on the row
+/>
+```
+
+The label and the well: a rainbow ring, a gap of the row's colour, the colour (28 px, 36 on an iPad). Clicking it (`aria-haspopup="dialog"`) opens a sheet on a phone (one detent, floating scaled) or a popover beside it on an iPad (no close button). Inside: a close button and Chrome's eyedropper (`EyeDropper`, disabled where the browser has none), Grid / Spectrum / Sliders tabs (a SegmentedControl; the last tab is kept), the grid as a `listbox` (arrow keys walk it), the spectrum and every track as `slider`s, RGB fields, a hex field whose label switches between sRGB and Display P3 (the values convert), the opacity track, the swatch and saved colours (`+` saves the current one). Sheet and popover share the presentations' behaviour and fallbacks.
+## TextField, SecureField, TextEditor
+
+```tsx
+<TextField
+  value?: string
+  defaultValue?: string
+  onValueChange?: (value: string) => void
+  placeholder?: string                          // SwiftUI's title / prompt
+  label?: ReactNode                             // drawn beside the field, 8 px before it (LabeledContent); names the field
+  variant?: "automatic" | "plain" | "roundedBorder"   // default "automatic" (= "plain")
+  axis?: "horizontal" | "vertical"              // default "horizontal"; "vertical" is a <textarea> that grows with its text
+  lineLimit?: number | [min: number, max: number]   // vertical only: rows jump (no animation); past max it scrolls
+  onSubmit?: (value: string) => void            // Return in a one-line field, which also ends editing
+  tint?: string                                 // caret, handles and selection; default iOS's caret blue
+  autoCorrect?: boolean                         // false: autocorrect="off" and spellCheck false
+  editMenu?: boolean                            // default true: the glass text-edit menu after a selection or a tap on the caret
+  ref?: Ref<HTMLInputElement | HTMLTextAreaElement>
+  {...InputHTMLAttributes}                      // name, form, required, disabled, readOnly, autoFocus, autoComplete, inputMode,
+                                                // autoCapitalize, spellCheck, enterKeyHint, maxLength, pattern, aria-*, data-*,
+                                                // onFocus, onBlur, onKeyDown, onChange, onPaste, onCompositionStart, ... go on the element
+  className? style?                             // on the outer box (the label's row when `label` is given)
+/>
+<SecureField {...the same, without axis and lineLimit} />    // a real type="password" input; autoCorrect off
+<TextEditor
+  value? defaultValue? onValueChange? tint? autoCorrect? editMenu? ref?
+  minHeight?: number                            // grows with its text from here
+  height?: number                               // fixed: scrolls inside
+  {...TextareaHTMLAttributes}                   // name, form, required, disabled, readOnly, aria-*, ... (no placeholder, as SwiftUI)
+  className? style?
+/>
+```
+
+Real `<input>` and `<textarea>` elements, so forms, autofill, IME, undo, spell checking and native selection are the browser's. What is drawn: a 2 px caret on half pixels that blinks in iOS's discrete steps (1 s, restarted solid by any move or key, first shown 180 ms after focus, gone at once on blur; it keeps blinking under reduced motion, as iOS's does), the selection fill (line-tall, to the text view's edge on wrapped lines) and its handles (the end handle is clipped by the field unless a touch made the selection), and a secure field's discs, where the last character typed shows for 2 s (not the first into an empty field, never on backspace or while composing). Return in a one-line field calls `onSubmit` and ends editing; inside a form the browser's own submission still runs. Composition (IME) never submits. A vertical field and an editor take Return as a new line. The accessible name is `aria-label`, else `label`, else the placeholder; `disabled` looks the same, as on iOS.
+
+The text-edit menu is glass, like a menu: a press-and-lift that makes a selection opens Cut, Copy, (Paste,) AutoFill, Look Up and a chevron; a tap on the caret where it already stood opens Select, Select All, (Paste,) AutoFill 305 ms later. Paste shows only when this page cut or copied text, or the clipboard can be read without a prompt. The chevron morphs the capsule into a menu (Cut, Copy, Paste; AutoFill; Look Up, Translate, Search Web; Share...). Look Up, Translate and Search Web open a search page in a new tab; Share is the browser's share sheet (off where there is none); AutoFill is drawn off. The menu follows the fallback modes and reduced motion as menus do. The browser's own context menu stays on a secondary click.
+
 ## CSS
 
 - `@adamexu/glass/styles.css` holds every style the library needs. Import it once.
@@ -566,6 +682,7 @@ A real `<a>`. Pressed, it dims a moment after the touch and fades back from the 
 | `ControlGroup { }.controlGroupStyle(.compactMenu / .menu)` | `<MenuGroup size="small" / "medium">` |
 | `.contextMenu { } preview: { }` | `<ContextMenu menu={...} preview={...}>` |
 | `Picker(selection:).pickerStyle(.menu)` | `<MenuPicker options value onValueChange>` |
+| `Picker(selection:).pickerStyle(.navigationLink)` in a Form | `<NavigationPicker label options value onValueChange>` |
 | `NavigationStack(path:) { }.navigationDestination(for:)` | `<NavigationStack path onPathChange destination>` |
 | `.navigationTitle` / `.navigationSubtitle` | `<NavigationPage title subtitle>` |
 | `.navigationBarTitleDisplayMode(.inline)` | `titleDisplayMode="inline"` |
@@ -587,6 +704,12 @@ A real `<a>`. Pressed, it dims a moment after the touch and fades back from the 
 | `Toggle("Wi-Fi", isOn:)` | `<Switch>Wi-Fi</Switch>` |
 | `Slider(...) minimumValueLabel: maximumValueLabel:` | `<Slider minLabel maxLabel>` |
 | `Button("Delete", role: .destructive)` in a List | `<Button destructive>` (no variant: the row's press) |
+| `Picker(selection:).pickerStyle(.wheel)` | `<WheelPicker options value onValueChange>` |
+| `DatePicker(_:selection:in:displayedComponents:)` | `<DatePicker value onValueChange min max components>` |
+| `.datePickerStyle(.compact / .graphical / .wheel)` | `variant="compact" / "graphical" / "wheel"` |
+| `displayedComponents: [.date, .hourAndMinute]` | `components="dateAndTime"` (or `"date"`, `"hourAndMinute"`) |
+| `.environment(\.locale, Locale(identifier:))` on a DatePicker | `locale` |
+| `ColorPicker(_:selection:supportsOpacity:)` | `<ColorPicker value onValueChange supportsOpacity>` |
 | `TabView(selection:)` | `<TabView value onValueChange>` |
 | `Tab("Home", systemImage: "house", value: 0)` | `<Tab value={0} label="Home" icon={<House />}>` |
 | `Tab(role: .search)` | `<Tab role="search">` |
@@ -599,3 +722,16 @@ A real `<a>`. Pressed, it dims a moment after the touch and fades back from the 
 | `.tabPlacement(.sidebarOnly)` | `placement="sidebarOnly"` |
 | `.defaultVisibility(.hidden, for: .tabBar)` | `defaultVisibility="hidden"` |
 | `.defaultTabBarPlacement(.sidebar)` | `placement="sidebar"` (TabView, duo) |
+| `TextField("Name", text: $name)` | `<TextField placeholder="Name" value onValueChange>` |
+| `TextField(..., prompt: Text("..."))` | `placeholder="..."` |
+| `TextField(..., axis: .vertical).lineLimit(3...6)` | `<TextField axis="vertical" lineLimit={[3, 6]}>` |
+| `.textFieldStyle(.roundedBorder / .plain)` | `variant="roundedBorder" / "plain"` |
+| `LabeledContent("Label") { TextField(...) }` | `<TextField label="Label">` |
+| `.onSubmit { }` | `onSubmit` |
+| `.textContentType(.emailAddress)` / `.keyboardType(.emailAddress)` | `autoComplete="email"` / `inputMode="email"` |
+| `.textInputAutocapitalization(.never)` / `.autocorrectionDisabled()` | `autoCapitalize="none"` / `autoCorrect={false}` |
+| `.submitLabel(.search)` | `enterKeyHint="search"` |
+| `.tint(c)` on a field | `tint={c}` |
+| `SecureField("Password", text:)` | `<SecureField placeholder="Password" value onValueChange>` |
+| `TextEditor(text:).frame(minHeight: 120)` / `.frame(height: 80)` | `<TextEditor minHeight={120}>` / `height={80}` |
+| `.disabled(true)` on a field | `disabled` |

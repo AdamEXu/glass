@@ -10,6 +10,7 @@ import {
   type PointerEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -23,12 +24,14 @@ import { GlassEffectContainer } from "../internal/container-impl";
 import { useReducedMotion } from "../internal/media";
 import { GlassEffect } from "../internal/primitive";
 import { now as clock } from "../internal/testing";
+import { TextHostProvider } from "../internal/text-host";
 import { useGlassSettings, useIdiom } from "../internal/settings";
 import { MenuAnchor } from "../menu/Menu";
 import { collect, type MenuNode } from "../menu/nodes";
 import { curveOf, progress } from "../motion/motion";
 import { EdgeEffect, type EdgeStyle } from "./EdgeEffect";
 import { useNavigationHost } from "./host";
+import { PageValue } from "./page-value";
 import { CheckGlyph, ChevronLeftGlyph, CloseGlyph, EllipsisGlyph, SearchGlyph } from "./icons";
 import {
   type BarGroup,
@@ -296,7 +299,7 @@ export function NavigationStack<T = unknown>({ children: root, destination, path
   useEffect(() => register?.(() => elements.current.get(entries.current[entries.current.length - 1]?.key ?? 0)?.querySelector<HTMLElement>(".glass-nav-page__scroller") ?? null), [register]);
   // By depth: a path of the same length keeps its pages' identity.
   const wanted: Entry[] = useMemo(() => {
-    const elements = [root, ...path.map((v) => (destination as (value: unknown) => ReactElement<NavigationPageProps>)(v))];
+    const elements = [root, ...path.map((v) => (v instanceof PageValue ? v.render() : (destination as (value: unknown) => ReactElement<NavigationPageProps>)(v)))];
     return elements.map((page, key) => ({ key, page }));
   }, [root, path, destination]);
 
@@ -510,6 +513,7 @@ export function NavigationStack<T = unknown>({ children: root, destination, path
               zIndex={depth < 0 ? wanted.length + index : depth}
               tabBar={tabBar}
               inlineTitleOffset={inlineTitleOffset}
+              stack={stack}
               register={(el) => {
                 if (el) elements.current.set(entry.key, el);
                 else elements.current.delete(entry.key);
@@ -570,10 +574,11 @@ type PageViewProps = {
   zIndex: number;
   register: (el: HTMLElement | null) => void;
   tabBar?: "top" | "bottom";
+  stack: RefObject<HTMLDivElement | null>;
 };
 
 /** One page: its content scrolling under the bars, the large title with it, the inline title and the edge effects. */
-function PageView({ inheritedLarge, idiom, entry, metrics: m, size, scheme, back, hidden, inert, reduced, zIndex, register, tabBar, inlineTitleOffset }: PageViewProps) {
+function PageView({ inheritedLarge, idiom, entry, metrics: m, size, scheme, back, hidden, inert, reduced, zIndex, register, tabBar, inlineTitleOffset, stack }: PageViewProps) {
   const p = entry.page.props;
   // Pushed under an iPad's top tabs a page's title is inline, in a row of its own below them.
   const pushedUnderTabs = tabBar === "top" && back;
@@ -725,7 +730,9 @@ function PageView({ inheritedLarge, idiom, entry, metrics: m, size, scheme, back
                 {p.title}
               </div>
             ) : null}
-            <PageContext.Provider value={pageApi}>{p.children}</PageContext.Provider>
+            <PageContext.Provider value={pageApi}>
+              <TextHostProvider scroller={scroller} keepFocus={stack}>{p.children}</TextHostProvider>
+            </PageContext.Provider>
           </div>
         </div>
         <div ref={indicator} className="glass-nav-scroll-indicator" data-scheme={scheme} />

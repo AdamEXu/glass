@@ -13,6 +13,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -20,10 +21,12 @@ import {
 } from "react";
 import { Button, type ButtonProps, usePixelScale } from "../button/Button";
 import { BakeProvider, useBakeRoot } from "../engine/bake";
+import { parseColor } from "../engine/color";
 import { OutOfGlassGroup } from "../group/GlassGroup";
 import { useReducedMotion } from "../internal/media";
 import { useGlassSettings, useIdiom } from "../internal/settings";
 import { now as clock } from "../internal/testing";
+import { type Rgb, TextHostProvider } from "../internal/text-host";
 import { curveOf, progress } from "../motion/motion";
 import { TrashGlyph } from "../navigation/icons";
 import { NavigationLink, type NavigationLinkProps, useNavigation, useNavigationPage } from "../navigation/NavigationStack";
@@ -96,6 +99,11 @@ export function List({ variant: listStyle = "automatic", headerWeight = 600, edi
   }, [current, select]);
   const env = useMemo(() => ({ spec, style: listStyle, form, editing, selection: selection ?? null, onSelect: selection ? onSelect : null, scheme, openRow, reduced }), [spec, listStyle, form, editing, selection, onSelect, scheme, reduced]);
   const root = useRef<HTMLDivElement>(null);
+  // A text field's selection fill blends over a row's card colour, whatever the style draws.
+  const card = useMemo<Rgb>(() => {
+    const c = parseColor(colors.card)!;
+    return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)];
+  }, [colors.card]);
   const bake = useBakeRoot(root);
   useMoves(root, rowsSignature(children));
   // Letting a tap elsewhere close an open row, and only that.
@@ -148,7 +156,9 @@ export function List({ variant: listStyle = "automatic", headerWeight = 600, edi
       <div ref={root} className={`glass-list${className ? ` ${className}` : ""}`} data-editing={editing ? "" : undefined} data-scheme={scheme} data-variant={listStyle} data-standalone={page ? undefined : ""} style={{ ...vars, paddingRight: trailingInset || undefined, ["--glass-list-header-weight" as string]: headerWeight }} aria-label={ariaLabel}>
         <OutOfGlassGroup>
           <BakeProvider value={bake}>
-            <Sections>{children}</Sections>
+            <TextHostProvider surface={card} keepFocus={root} scroller={page ? undefined : root}>
+              <Sections>{children}</Sections>
+            </TextHostProvider>
           </BakeProvider>
         </OutOfGlassGroup>
       </div>
@@ -371,6 +381,7 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
     else (props.onClick as (() => void) | undefined)?.();
   };
   const claimed = useRef(false);
+  const contentId = useId();
   const separatorAnchor = useRef<HTMLElement | null>(null);
   const rowApi = useMemo<ListRowApi>(() => ({ claim: () => void (claimed.current = true), separatorAnchor: (el) => void (separatorAnchor.current = el) }), []);
   const press = usePress(() => row.current, () => highlight.current, pressable, link && !selecting, action);
@@ -469,7 +480,7 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
       {swipe.buttons}
       <div ref={slide} className="glass-list-row__slide">
         <span ref={highlight} className="glass-list-row__highlight" />
-        <div ref={contentRef} className="glass-list-row__content">
+        <div ref={contentRef} id={contentId} className="glass-list-row__content">
           <ListRowContext.Provider value={rowApi}>{inner}</ListRowContext.Provider>
         </div>
         {rowLink && !selecting ? (
@@ -489,7 +500,7 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
               openLinkClick(e, { href: rowLink.href, disabled: props.disabled, onOpen: rowLink.onOpen });
             }}
           />
-        ) : pressable || link || rowButton ? <button type="button" className="glass-list-row__hit" disabled={props.disabled} onClick={(e) => e.detail === 0 && action()} aria-label={selecting ? (selected ? "Deselect" : "Select") : typeof inner === "string" ? inner : undefined} /> : null}
+        ) : pressable || link || rowButton ? <button type="button" className="glass-list-row__hit" disabled={props.disabled} onClick={(e) => e.detail === 0 && action()} aria-label={selecting ? (selected ? "Deselect" : "Select") : typeof inner === "string" ? inner : undefined} aria-labelledby={selecting || typeof inner === "string" ? undefined : contentId} /> : null}
         {link ? <Chevron /> : null}
         {editShift ? (
           <span ref={leadControl} className="glass-list-edit-control" style={{ left: spec.margin ? EDIT_CONTROL.x : spec.inset + EDIT_CONTROL.x - 20 }}>

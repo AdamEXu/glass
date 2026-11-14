@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, createContext, type ReactElement, type ReactNode, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, createContext, type ReactElement, type ReactNode, type RefObject, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { filterSpace, P3_TO_SRGB, SRGB_TO_P3 } from "../engine/colorSpace";
 import { createLeaner, type Lean, leanOf } from "../engine/lean";
@@ -505,6 +505,7 @@ export function Sheet({
   // The glass: built on presenting, the entry waits for it. A sheet's own tone (sheet/material.ts).
   const material = useMemo(() => sheetMaterial(scheme), [scheme]);
   const mounted = phase !== "closed" && !!win;
+  useScrollsWhenOverflowing(contentEl, mounted);
   useLayoutEffect(() => {
     if (!mounted || !hasGlass || !glassHost.current) {
       setGlassReady(true);
@@ -893,6 +894,28 @@ export function Sheet({
   );
 }
 
+function useScrollsWhenOverflowing(ref: RefObject<HTMLElement | null>, active: boolean) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !active) return;
+    const update = () => el.toggleAttribute("data-scrolls", el.scrollHeight > el.clientHeight + 1);
+    const sizes = new ResizeObserver(update);
+    const watch = () => {
+      sizes.disconnect();
+      sizes.observe(el);
+      for (const child of el.children) sizes.observe(child);
+      update();
+    };
+    const children = new MutationObserver(watch);
+    children.observe(el, { childList: true });
+    watch();
+    return () => {
+      sizes.disconnect();
+      children.disconnect();
+    };
+  }, [ref, active]);
+}
+
 export type FullScreenCoverProps = {
   open?: boolean;
   defaultOpen?: boolean;
@@ -916,6 +939,8 @@ export function FullScreenCover({ open, defaultOpen, onOpenChange, trigger, back
   const { node: triggerNode } = useTrigger(trigger, { open: isPresented, onOpen: () => setOpen(true), popup: "dialog", controls: coverId });
   const box = useRef<HTMLDivElement>(null);
   const [phase, setPhase] = useState<Phase>("closed");
+  const coverContent = useRef<HTMLDivElement>(null);
+  useScrollsWhenOverflowing(coverContent, phase !== "closed");
   const [seen, setSeen] = useState(false);
   if (seen !== isPresented) {
     setSeen(isPresented);
@@ -958,7 +983,7 @@ export function FullScreenCover({ open, defaultOpen, onOpenChange, trigger, back
       {createPortal(
         <div className="glass-pres-layer" data-kind="cover" data-phase={phase} style={{ left: win.x, top: win.y, width: win.width, height: win.height, ["--pres-alpha" as string]: 1, ["--glass-alpha" as string]: 1 }}>
           <div ref={box} id={coverId} className="glass-sheet" data-look="opaque" data-solid="1" role="dialog" aria-modal="true" aria-label={labelledBy ? undefined : (ariaLabel ?? "Cover")} aria-labelledby={labelledBy} tabIndex={-1} style={{ width: win.width, height: win.height, background: background ?? (scheme === "dark" ? "#000" : "#fff"), color: scheme === "dark" ? "#fff" : "#000" }}>
-            <div className="glass-sheet-content" style={{ height: win.height }}>
+            <div ref={coverContent} className="glass-sheet-content" style={{ height: win.height }}>
               {children}
             </div>
           </div>
