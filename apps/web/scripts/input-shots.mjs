@@ -5,7 +5,7 @@
 //
 //   node scripts/input-shots.mjs OUT_DIR [--research] [--base URL] [--only a,b] [--containers]
 //
-// --containers keeps each scene's own container (Form/List rows): only once List and NavigationStack are ported.
+// --containers keeps each scene's own container: Form or List rows on a NavigationStack page.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -34,7 +34,7 @@ const sceneOf = (file, device) => {
 const jobs = [];
 for (const device of ["phone", "pad"]) {
   for (const scheme of ["light", "dark"]) {
-    for (const name of ["fields", "multis", "editors", "editors2", "alone", "filled"]) {
+    for (const name of ["fields", "multis", "editors", "editors2", "alone", "filled", ...(containers ? ["list"] : [])]) {
       const file = `${device}-${name}-${scheme}`;
       let scene;
       try {

@@ -21,10 +21,12 @@ import {
 } from "react";
 import { Button, type ButtonProps, usePixelScale } from "../button/Button";
 import { BakeProvider, useBakeRoot } from "../engine/bake";
+import { parseColor } from "../engine/color";
 import { OutOfGlassGroup } from "../group/GlassGroup";
 import { useReducedMotion } from "../internal/media";
 import { useGlassSettings, useIdiom } from "../internal/settings";
 import { now as clock } from "../internal/testing";
+import { type Rgb, TextHostProvider } from "../internal/text-host";
 import { curveOf, progress } from "../motion/motion";
 import { TrashGlyph } from "../navigation/icons";
 import { NavigationLink, type NavigationLinkProps, useNavigation, useNavigationPage } from "../navigation/NavigationStack";
@@ -97,6 +99,11 @@ export function List({ variant: listStyle = "automatic", headerWeight = 600, edi
   }, [current, select]);
   const env = useMemo(() => ({ spec, style: listStyle, form, editing, selection: selection ?? null, onSelect: selection ? onSelect : null, scheme, openRow, reduced }), [spec, listStyle, form, editing, selection, onSelect, scheme, reduced]);
   const root = useRef<HTMLDivElement>(null);
+  // A text field's selection fill blends over a row's card colour, whatever the style draws.
+  const card = useMemo<Rgb>(() => {
+    const c = parseColor(colors.card)!;
+    return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)];
+  }, [colors.card]);
   const bake = useBakeRoot(root);
   useMoves(root, rowsSignature(children));
   // Letting a tap elsewhere close an open row, and only that.
@@ -149,7 +156,9 @@ export function List({ variant: listStyle = "automatic", headerWeight = 600, edi
       <div ref={root} className={`glass-list${className ? ` ${className}` : ""}`} data-editing={editing ? "" : undefined} data-scheme={scheme} data-variant={listStyle} data-standalone={page ? undefined : ""} style={{ ...vars, paddingRight: trailingInset || undefined, ["--glass-list-header-weight" as string]: headerWeight }} aria-label={ariaLabel}>
         <OutOfGlassGroup>
           <BakeProvider value={bake}>
-            <Sections>{children}</Sections>
+            <TextHostProvider surface={card} keepFocus={root} scroller={page ? undefined : root}>
+              <Sections>{children}</Sections>
+            </TextHostProvider>
           </BakeProvider>
         </OutOfGlassGroup>
       </div>
