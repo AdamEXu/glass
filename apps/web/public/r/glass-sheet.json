@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "glass-sheet",
+  "title": "Glass Sheet",
+  "description": "Bottom sheet with medium and large detents.",
+  "dependencies": [
+    "@adamexu/glass@^0.1.0"
+  ],
+  "registryDependencies": [
+    "https://raw.githubusercontent.com/AdamEXu/glass/main/apps/web/public/r/glass.json"
+  ],
+  "files": [
+    {
+      "path": "registry/ui/glass-sheet.tsx",
+      "content": "\"use client\";\n\nimport { Sheet, type SheetProps } from \"@adamexu/glass\";\n\nexport type GlassSheetProps = SheetProps;\n\nexport function GlassSheet({ detents = [\"medium\", \"large\"], ...props }: GlassSheetProps) {\n  return <Sheet detents={detents} {...props} />;\n}\n",
+      "type": "registry:ui"
+    }
+  ],
+  "type": "registry:ui"
+}

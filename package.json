@@ -10,7 +10,8 @@
     "check": "pnpm build && pnpm typecheck && pnpm test && pnpm check-no-debug",
     "tarball": "node scripts/pack.mjs",
     "examples": "node scripts/examples.mjs",
-    "lint:package": "pnpm --filter @adamexu/glass lint:package"
+    "lint:package": "pnpm --filter @adamexu/glass lint:package",
+    "build-registry": "node scripts/build-registry.mjs"
   },
   "packageManager": "pnpm@12.16.1",
   "devDependencies": {

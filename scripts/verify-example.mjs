@@ -99,9 +99,11 @@ await click("tab", "Explore", "tab Explore");
 await click("tab", "Home", "tab Home");
 await click("radio", "Default", "tint default dark");
 mkdirSync(dirname(out), { recursive: true });
+await page.waitForTimeout(1500);
 await page.screenshot({ path: out.replace(/\.png$/, "-dark.png") });
 await page.getByRole("switch").click({ force: true });
 steps.push(await settle("light"));
+await page.waitForTimeout(1500);
 await page.screenshot({ path: out });
 
 const report = { target: url ?? electronMain, csp, workers: notes.workers, steps, console: notes.console, problems };

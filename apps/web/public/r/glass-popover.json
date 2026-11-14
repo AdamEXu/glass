@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "glass-popover",
+  "title": "Glass Popover",
+  "description": "Popover bubble pointing at its trigger, placed by side.",
+  "dependencies": [
+    "@adamexu/glass@^0.1.0"
+  ],
+  "registryDependencies": [
+    "https://raw.githubusercontent.com/AdamEXu/glass/main/apps/web/public/r/glass.json"
+  ],
+  "files": [
+    {
+      "path": "registry/ui/glass-popover.tsx",
+      "content": "\"use client\";\n\nimport { Popover, type PopoverProps } from \"@adamexu/glass\";\n\nconst SIDES = { top: \"top\", bottom: \"bottom\", left: \"left\", right: \"right\" } as const;\n\nexport type GlassPopoverProps = Omit<PopoverProps, \"placement\"> & { side?: keyof typeof SIDES };\n\nexport function GlassPopover({ side, ...props }: GlassPopoverProps) {\n  return <Popover placement={side && SIDES[side]} {...props} />;\n}\n",
+      "type": "registry:ui"
+    }
+  ],
+  "type": "registry:ui"
+}

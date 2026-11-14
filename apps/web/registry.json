@@ -1,0 +1,229 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "glass",
+  "homepage": "https://github.com/AdamEXu/glass",
+  "items": [
+    {
+      "name": "glass",
+      "type": "registry:ui",
+      "title": "Glass",
+      "description": "Sets up @adamexu/glass: the styles import, a GlassProvider that follows the .dark class, theme token hooks, and the font and focus ring mapped onto the theme.",
+      "dependencies": [
+        "@adamexu/glass"
+      ],
+      "files": [
+        {
+          "path": "registry/ui/glass.tsx",
+          "type": "registry:ui"
+        }
+      ],
+      "css": {
+        "@layer base": {
+          ":root": {
+            "--glass-font": "var(--font-sans, ui-sans-serif, system-ui, sans-serif)",
+            "--glass-focus": "var(--ring)"
+          }
+        }
+      },
+      "docs": "Wrap your app in <GlassProvider> from @/components/ui/glass (in app/layout.tsx for Next). Glass renders in Chromium browsers and Electron; elsewhere it draws a frosted fallback."
+    },
+    {
+      "name": "glass-button",
+      "type": "registry:ui",
+      "title": "Glass Button",
+      "description": "Button with shadcn variants and sizes; the default variant is prominent glass tinted with a dark --primary; outline, ghost and link take --primary as their colour.",
+      "dependencies": [
+        "@adamexu/glass"
+      ],
+      "registryDependencies": [
+        "glass"
+      ],
+      "files": [
+        {
+          "path": "registry/ui/glass-button.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "glass-switch",
+      "type": "registry:ui",
+      "title": "Glass Switch",
+      "description": "Switch with checked, defaultChecked and onCheckedChange; a label child spreads across the row.",
+      "dependencies": [
+        "@adamexu/glass"
+      ],
+      "registryDependencies": [
+        "glass"
+      ],
+      "files": [
+        {
+          "path": "registry/ui/glass-switch.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "glass-slider",
+      "type": "registry:ui",
+      "title": "Glass Slider",
+      "description": "Slider taking shadcn's number[] values (0 to 100 by default), tinted with --primary.",
+      "dependencies": [
+        "@adamexu/glass"
+      ],
+      "registryDependencies": [
+        "glass"
+      ],
+      "files": [
+        {
+          "path": "registry/ui/glass-slider.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "glass-segmented-control",
+      "type": "registry:ui",
+      "title": "Glass Segmented Control",
+      "description": "Segmented control with sm, default and lg sizes.",
+      "dependencies": [
+        "@adamexu/glass"
+      ],
+      "registryDependencies": [
+        "glass"
+      ],
+      "files": [
+        {
+          "path": "registry/ui/glass-segmented-control.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "glass-progress",
+      "type": "registry:ui",
+      "title": "Glass Progress",
+      "description": "Progress bar taking 0 to 100 like shadcn's Progress, tinted with --primary; no value spins.",
+      "dependencies": [
+        "@adamexu/glass"
+      ],
+      "registryDependencies": [
+        "glass"
+      ],
+      "files": [
+        {
+          "path": "registry/ui/glass-progress.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "glass-alert-dialog",
+      "type": "registry:ui",
+      "title": "Glass Alert Dialog",
+      "description": "Alert with a title, description, cancel and action button.",
+      "dependencies": [
+        "@adamexu/glass"
+      ],
+      "registryDependencies": [
+        "glass"
+      ],
+      "files": [
+        {
+          "path": "registry/ui/glass-alert-dialog.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "glass-dropdown-menu",
+      "type": "registry:ui",
+      "title": "Glass Dropdown Menu",
+      "description": "Menu, context menu and menu picker under shadcn's dropdown menu names.",
+      "dependencies": [
+        "@adamexu/glass"
+      ],
+      "registryDependencies": [
+        "glass"
+      ],
+      "files": [
+        {
+          "path": "registry/ui/glass-dropdown-menu.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "glass-popover",
+      "type": "registry:ui",
+      "title": "Glass Popover",
+      "description": "Popover bubble pointing at its trigger, placed by side.",
+      "dependencies": [
+        "@adamexu/glass"
+      ],
+      "registryDependencies": [
+        "glass"
+      ],
+      "files": [
+        {
+          "path": "registry/ui/glass-popover.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "glass-sheet",
+      "type": "registry:ui",
+      "title": "Glass Sheet",
+      "description": "Bottom sheet with medium and large detents.",
+      "dependencies": [
+        "@adamexu/glass"
+      ],
+      "registryDependencies": [
+        "glass"
+      ],
+      "files": [
+        {
+          "path": "registry/ui/glass-sheet.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "glass-tab-view",
+      "type": "registry:ui",
+      "title": "Glass Tab View",
+      "description": "Tab bar and iPad sidebar: GlassTabView, GlassTab, GlassTabSection.",
+      "dependencies": [
+        "@adamexu/glass"
+      ],
+      "registryDependencies": [
+        "glass"
+      ],
+      "files": [
+        {
+          "path": "registry/ui/glass-tab-view.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "glass-card",
+      "type": "registry:ui",
+      "title": "Glass Card",
+      "description": "A glass panel with the theme's card radius (--radius x 1.4, rounded-xl).",
+      "dependencies": [
+        "@adamexu/glass"
+      ],
+      "registryDependencies": [
+        "glass"
+      ],
+      "files": [
+        {
+          "path": "registry/ui/glass-card.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    }
+  ]
+}

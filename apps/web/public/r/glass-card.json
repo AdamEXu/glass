@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "glass-card",
+  "title": "Glass Card",
+  "description": "A glass panel with the theme's card radius (--radius x 1.4, rounded-xl).",
+  "dependencies": [
+    "@adamexu/glass@^0.1.0"
+  ],
+  "registryDependencies": [
+    "https://raw.githubusercontent.com/AdamEXu/glass/main/apps/web/public/r/glass.json"
+  ],
+  "files": [
+    {
+      "path": "registry/ui/glass-card.tsx",
+      "content": "\"use client\";\n\nimport { Glass, type GlassProps } from \"@adamexu/glass\";\nimport { useThemeLength } from \"@/components/ui/glass\";\n\nexport type GlassCardProps = Omit<GlassProps, \"shape\"> & { radius?: number };\n\nexport function GlassCard({ radius, style, ...props }: GlassCardProps) {\n  const themeRadius = useThemeLength(\"--radius\", 10);\n  return <Glass shape={{ radius: radius ?? themeRadius * 1.4 }} style={{ padding: 24, ...style }} {...props} />;\n}\n",
+      "type": "registry:ui"
+    }
+  ],
+  "type": "registry:ui"
+}

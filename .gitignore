@@ -9,3 +9,4 @@ apps/web/scripts/scratch/
 dist-types/
 .pack/
 examples/*/package-lock.json
+.registry.build.json
