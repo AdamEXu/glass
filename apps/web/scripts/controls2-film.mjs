@@ -68,6 +68,23 @@ for (const scheme of ["light", "dark"]) {
     for (const frame of frames) boxes[frame] = [0, 0, 402, 874, 402];
     logs[name] = await page.evaluate(() => window.__controlsLog.splice(0).map(([t, what]) => [Math.round(t - window.__downAt), what]));
   }
+  // A link's press runs on CSS transitions in real time: held 300 ms (fully dimmed) and 700 ms after release (back).
+  const linkName = `link-held-${scheme[0]}`;
+  if (!only || only.some((o) => linkName.includes(o))) {
+    await setScene(scheme, [R("link", "Link", { id: "a" }), R("link", "Icon", { id: "b", icon: "star" }), R("link", "Tint", { id: "c", tint: "#FF2D55" })]);
+    for (const [i, el] of (await page.$$(".glass-link")).entries()) {
+      const box = await el.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: join(out, `${linkName}${i}-held.png`) });
+      await page.mouse.up();
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: join(out, `${linkName}${i}-back.png`) });
+      boxes[`${linkName}${i}-held`] = boxes[`${linkName}${i}-back`] = [0, 0, 402, 874, 402];
+    }
+    logs[linkName] = await page.evaluate(() => (window.__controlsLog ?? []).splice(0).map(([, what]) => what));
+  }
   const name = `gauge-value-${scheme[0]}`;
   if (only && !only.some((o) => name.includes(o))) continue;
   await setScene(scheme, GAUGES);
