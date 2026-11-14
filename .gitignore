@@ -11,3 +11,5 @@ dist-types/
 examples/*/package-lock.json
 .registry.build.json
 apps/web/out/
+
+.site-out*/
