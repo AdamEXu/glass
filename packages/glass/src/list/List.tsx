@@ -13,6 +13,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -367,6 +368,7 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
     else (props.onClick as (() => void) | undefined)?.();
   };
   const claimed = useRef(false);
+  const contentId = useId();
   const rowApi = useMemo<ListRowApi>(() => ({ claim: () => void (claimed.current = true) }), []);
   const press = usePress(() => row.current, () => highlight.current, pressable, link && !selecting, action);
   // Back on this page, a link's row lets go.
@@ -445,7 +447,7 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
       {swipe.buttons}
       <div ref={slide} className="glass-list-row__slide">
         <span ref={highlight} className="glass-list-row__highlight" />
-        <div ref={contentRef} className="glass-list-row__content">
+        <div ref={contentRef} id={contentId} className="glass-list-row__content">
           <ListRowContext.Provider value={rowApi}>{inner}</ListRowContext.Provider>
         </div>
         {rowLink && !selecting ? (
@@ -453,7 +455,7 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
             e.preventDefault();
             if (e.detail === 0 && !props.disabled) action();
           }} />
-        ) : pressable || link || rowButton ? <button type="button" className="glass-list-row__hit" disabled={props.disabled} onClick={(e) => e.detail === 0 && action()} aria-label={selecting ? (selected ? "Deselect" : "Select") : typeof inner === "string" ? inner : undefined} /> : null}
+        ) : pressable || link || rowButton ? <button type="button" className="glass-list-row__hit" disabled={props.disabled} onClick={(e) => e.detail === 0 && action()} aria-label={selecting ? (selected ? "Deselect" : "Select") : typeof inner === "string" ? inner : undefined} aria-labelledby={selecting || typeof inner === "string" ? undefined : contentId} /> : null}
         {link ? <Chevron /> : null}
         {editShift ? (
           <span ref={leadControl} className="glass-list-edit-control" style={{ left: spec.margin ? EDIT_CONTROL.x : spec.inset + EDIT_CONTROL.x - 20 }}>

@@ -35,3 +35,4 @@ export { Gauge, type GaugeProps, type GaugeVariant } from "./controls/Gauge";
 export { Link, type LinkProps } from "./controls/Link";
 export { ProgressView, type ProgressViewProps, type ProgressViewSize } from "./controls/ProgressView";
 export { Stepper, type StepperProps } from "./controls/Stepper";
+export { NavigationPicker, type NavigationPickerOption, type NavigationPickerProps } from "./pickers/NavigationPicker";

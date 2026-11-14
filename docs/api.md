@@ -442,6 +442,23 @@ A real `<a>`. Pressed, it dims a moment after the touch and fades back from the 
 | `.environment(\.openURL, OpenURLAction { })` | `onOpen` |
 | `.labelsHidden()` | `labelHidden` |
 
+## NavigationPicker
+
+```tsx
+<NavigationPicker<T extends string>
+  label: ReactNode                              // the row's title
+  title?: string                                // the pushed page's title, default the label when it is a string
+  options: { value: T; label: string; disabled?: boolean }[]
+  value?: T
+  defaultValue?: T                              // default: the first option
+  onValueChange?: (value: T) => void
+  disabled?: boolean
+  name?: string                                 // a hidden input holding the value
+/>
+```
+
+A row of a List or Form inside a NavigationStack: the label, the selected option's label and a disclosure chevron. Pressing it pushes an inline-titled page listing the options with a check on the selection; picking another selects it and goes back, picking the selection stays. The stack draws the page itself (no `destination` needed); while it is shown the stack's path holds an opaque entry for it.
+
 ## CSS
 
 - `@adamexu/glass/styles.css` holds every style the library needs. Import it once.
@@ -487,6 +504,7 @@ A real `<a>`. Pressed, it dims a moment after the touch and fades back from the 
 | `ControlGroup { }.controlGroupStyle(.compactMenu / .menu)` | `<MenuGroup size="small" / "medium">` |
 | `.contextMenu { } preview: { }` | `<ContextMenu menu={...} preview={...}>` |
 | `Picker(selection:).pickerStyle(.menu)` | `<MenuPicker options value onValueChange>` |
+| `Picker(selection:).pickerStyle(.navigationLink)` in a Form | `<NavigationPicker label options value onValueChange>` |
 | `TabView(selection:)` | `<TabView value onValueChange>` |
 | `Tab("Home", systemImage: "house", value: 0)` | `<Tab value={0} label="Home" icon={<House />}>` |
 | `Tab(role: .search)` | `<Tab role="search">` |
