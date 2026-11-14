@@ -4,8 +4,9 @@ import { type AriaAttributes, type CSSProperties, type KeyboardEvent, type Point
 import { setThumbField, thumbFilter } from "../engine/thumbLens";
 import { type Rehearsal, rehearse, touched, WARM } from "../engine/warmup";
 import { globalId } from "../internal/ids";
-import { lensSupported } from "../internal/lens-support";
-import { useGlassSettings, useIdiom } from "../internal/settings";
+import { fallbackStyle } from "../internal/fallback";
+import { useReducedMotion } from "../internal/media";
+import { useGlassRender, useGlassSettings, useIdiom } from "../internal/settings";
 import { GAIN_SCALE, MAP_SCALE, SLIDER_FROST_BOX, SLIDER_FROST_PAD, SLIDER_LENS_BOX, SLIDER_LENS_PAD, SLIDER_OPTICS, SLIDER_SHADE_BOX, sliderMaps, type SliderMaps } from "./lens";
 import { fieldStrength, fillAt, nearestStop, PAD_SLIDER_LIVE, SLIDER_HIT, SLIDER_LIVE, SLIDER_PHYSICS, SLIDER_SIZE, type SliderFrame, SliderPhysics, type SliderShape, thumbAt } from "./physics";
 
@@ -46,10 +47,10 @@ const FROST_MASK = `url("data:image/svg+xml,${encodeURIComponent(
 
 const LENS_CLIP = `inset(${SLIDER_LENS_PAD}px round ${SLIDER_SIZE.liftedHeight / 2}px)`;
 
-type Layers = { track: HTMLElement | null; bar: HTMLElement | null; swell: HTMLElement | null; fill: HTMLElement | null; lens: HTMLElement | null; frost: HTMLElement | null; shade: HTMLElement | null };
+type Layers = { track: HTMLElement | null; bar: HTMLElement | null; swell: HTMLElement | null; fill: HTMLElement | null; lens: HTMLElement | null; frost: HTMLElement | null; shade: HTMLElement | null; standin?: HTMLElement | null };
 type Geometry = { width: number; left: number; neutral: number | null; bare: boolean };
 
-function paint(frame: SliderFrame, { track, bar, swell, fill, lens, frost, shade }: Layers, filterUrl: string | null, { width, left, neutral, bare }: Geometry) {
+function paint(frame: SliderFrame, { track, bar, swell, fill, lens, frost, shade, standin }: Layers, filterUrl: string | null, { width, left, neutral, bare }: Geometry) {
   const { thumbWidth, thumbHeight, liftedWidth, liftedHeight, restY, liftY } = SLIDER_SIZE;
   // Lifted it runs free; at rest the thumb stands on whole points, half a pt lower.
   const cx = frame.held || frame.lifted ? frame.x : Math.round(left + frame.x - thumbWidth / 2) - left + thumbWidth / 2;
@@ -96,10 +97,19 @@ function paint(frame: SliderFrame, { track, bar, swell, fill, lens, frost, shade
       swell.style.height = `${h.toFixed(3)}px`;
     }
   }
+  const frosted = frame.glass > 0 && !filterUrl && !!standin;
+  const thumb = `translate(${(cx - thumbWidth / 2).toFixed(3)}px, ${(cy - thumbHeight / 2).toFixed(3)}px) scale(${(frame.width / thumbWidth).toFixed(4)}, ${(frame.height / thumbHeight).toFixed(4)})`;
   if (fill) {
-    fill.style.transform = `translate(${(cx - thumbWidth / 2).toFixed(3)}px, ${(cy - thumbHeight / 2).toFixed(3)}px) scale(${(frame.width / thumbWidth).toFixed(4)}, ${(frame.height / thumbHeight).toFixed(4)})`;
+    fill.style.transform = thumb;
     // Until the lens's maps arrive the thumb stays solid: it never shows a raw backdrop.
-    fill.style.opacity = up ? String(Math.min(1, Math.max(0, 1 - frame.glass))) : "1";
+    fill.style.opacity = up || frosted ? String(Math.min(1, Math.max(0, 1 - frame.glass))) : "1";
+  }
+  if (standin) {
+    standin.style.display = frosted ? "" : "none";
+    if (frosted) {
+      standin.style.transform = thumb;
+      standin.style.opacity = String(Math.min(1, Math.max(0, frame.glass)));
+    }
   }
   const sx = (frame.width / liftedWidth).toFixed(4);
   const sy = (frame.height / liftedHeight).toFixed(4);
@@ -226,8 +236,11 @@ export function Slider({
   style,
   ...aria
 }: SliderProps) {
-  const { scheme } = useGlassSettings();
+  const { scheme, tintAmount } = useGlassSettings();
   const idiom = useIdiom();
+  const render = useGlassRender();
+  const live = render === "glass";
+  const still = useReducedMotion();
   const colors = SLIDER_COLORS[scheme];
   const params = idiom === "pad" ? PAD_SLIDER_LIVE : SLIDER_LIVE;
   const toFraction = useCallback((v: number) => (hi === lo ? 0 : Math.min(1, Math.max(0, (v - lo) / (hi - lo)))), [lo, hi]);
@@ -249,12 +262,14 @@ export function Slider({
   const frostRef = useRef<HTMLSpanElement>(null);
   const shadeRef = useRef<HTMLSpanElement>(null);
   const swellRef = useRef<HTMLSpanElement>(null);
-  const layers = (): Layers => ({ track: trackRef.current, bar: barRef.current, swell: swellRef.current, fill: fillRef.current, lens: lensRef.current, frost: frostRef.current, shade: shadeRef.current });
+  const standinRef = useRef<HTMLSpanElement>(null);
+  const layers = (): Layers => ({ track: trackRef.current, bar: barRef.current, swell: swellRef.current, fill: fillRef.current, lens: lensRef.current, frost: frostRef.current, shade: shadeRef.current, standin: standinRef.current });
 
   const physics = useRef<SliderPhysics | null>(null);
   const frameRef = useRef(0);
   const pointer = useRef<number | null>(null);
-  const [maps, setMaps] = useState<SliderMaps | null>(null);
+  const [loaded, setMaps] = useState<SliderMaps | null>(null);
+  const maps = live ? loaded : null;
   const filterUrlRef = useRef<string | null>(null);
   const callbacks = useRef({ onValueChange, onValueCommit });
   const neutral = neutralValue === undefined ? null : toFraction(neutralValue);
@@ -267,16 +282,16 @@ export function Slider({
   });
 
   useEffect(() => {
-    if (thumbHidden || !lensSupported()) return;
-    let live = true;
+    if (thumbHidden || !live) return;
+    let mounted = true;
     sliderMaps().then(
-      (next) => live && setMaps(next),
+      (next) => mounted && setMaps(next),
       () => undefined,
     );
     return () => {
-      live = false;
+      mounted = false;
     };
-  }, [thumbHidden]);
+  }, [thumbHidden, live]);
 
   useLayoutEffect(() => {
     filterUrlRef.current = maps ? sharedFilter(maps, scheme) : null;
@@ -402,6 +417,20 @@ export function Slider({
     setExact(Math.min(hi, Math.max(lo, step ? lo + Math.round((next - lo) / step) * step : next)));
   };
 
+  const grab = useRef(0);
+  const follow = (clientX: number) => {
+    const { width: w, left } = geometry.current;
+    const span = w - SLIDER_SIZE.thumbWidth;
+    let f = span > 0 ? Math.min(1, Math.max(0, (clientX - left - grab.current - SLIDER_SIZE.thumbWidth / 2) / span)) : 0;
+    if (stops) f = nearestStop(f, stops);
+    else if (stepFraction) f = Math.min(1, Math.round(f / stepFraction) * stepFraction);
+    const next = fromFraction(f);
+    if (next === valueRef.current) return;
+    valueRef.current = next;
+    paintRest();
+    callbacks.current.onValueChange?.(next);
+  };
+
   const handlers = disabled
     ? {}
     : {
@@ -419,23 +448,31 @@ export function Slider({
           } catch {
             // Synthetic events have no pointer to capture.
           }
+          if (still) {
+            grab.current = thumbHidden ? 0 : x - currentX.current;
+            if (thumbHidden) follow(event.clientX);
+            return;
+          }
           physics.current ??= new SliderPhysics(toFraction(valueRef.current), event.timeStamp, shape(), params);
           physics.current.input(event.timeStamp, event.clientX, event.clientY, "began");
           drive();
         },
         onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
           if (event.pointerId !== pointer.current) return;
-          physics.current?.input(event.timeStamp, event.clientX, event.clientY, "moved");
+          if (still) follow(event.clientX);
+          else physics.current?.input(event.timeStamp, event.clientX, event.clientY, "moved");
         },
         onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
           if (event.pointerId !== pointer.current) return;
           pointer.current = null;
-          physics.current?.input(event.timeStamp, event.clientX, event.clientY, "ended");
+          if (still) callbacks.current.onValueCommit?.(valueRef.current);
+          else physics.current?.input(event.timeStamp, event.clientX, event.clientY, "ended");
         },
         onPointerCancel: (event: PointerEvent<HTMLDivElement>) => {
           if (event.pointerId !== pointer.current) return;
           pointer.current = null;
-          physics.current?.input(event.timeStamp, event.clientX, event.clientY, "cancelled");
+          if (still) callbacks.current.onValueCommit?.(valueRef.current);
+          else physics.current?.input(event.timeStamp, event.clientX, event.clientY, "cancelled");
         },
         onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
           const unit = step ?? (hi - lo) / 100;
@@ -501,6 +538,7 @@ export function Slider({
               style={{ display: "none", width: SLIDER_SHADE_BOX.width, height: SLIDER_SHADE_BOX.height, backgroundImage: maps ? `url(${maps.shade[scheme]})` : undefined, backgroundSize: "100% 100%" }}
             />
             <span ref={swellRef} className="glass-slider__swell" aria-hidden="true" style={{ display: "none" }} />
+            {render === "frost" ? <span ref={standinRef} className="glass-slider__fill glass-slider__standin" aria-hidden="true" style={{ display: "none", ...fallbackStyle("frost", "clear", scheme, tintAmount, undefined, SLIDER_SIZE.thumbHeight) }} /> : null}
             <span ref={fillRef} className="glass-slider__fill" aria-hidden="true" />
           </>
         )}

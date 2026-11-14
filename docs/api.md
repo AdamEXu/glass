@@ -15,7 +15,8 @@ Chromium browsers: Chrome, Edge, Android Chrome, Electron. In other browsers the
 
 - The server render and the hydrating render draw no glass (same box and content); glass, or its fallback, draws right after hydration, so markup always matches.
 - `prefers-reduced-transparency: reduce`: glass draws as an opaque material in every browser.
-- `prefers-reduced-motion: reduce`: presses neither scale nor lean (the light stays), and containers apply changes at once.
+- `prefers-reduced-motion: reduce`: presses neither scale nor lean (the light stays), and containers apply changes at once. Controls settle at once: a switch flips on the lift, a slider's thumb follows the finger without lifting, a segmented control selects on the lift.
+- Controls draw their lifted thumb as glass only in Chromium; elsewhere it is frosted (`fallback="frost"`) or stays solid (reduced transparency, `fallback="none"`).
 
 ## GlassProvider
 

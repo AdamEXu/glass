@@ -2,8 +2,9 @@
 
 import { type AriaAttributes, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Rehearsal, rehearse, touched, WARM } from "../engine/warmup";
-import { lensSupported } from "../internal/lens-support";
-import { useGlassSettings } from "../internal/settings";
+import { fallbackStyle } from "../internal/fallback";
+import { useReducedMotion } from "../internal/media";
+import { useGlassRender, useGlassSettings } from "../internal/settings";
 import { now } from "../internal/testing";
 import { copyFilterUrl, glassFilterUrl, LENS_LIFT_H, LENS_LIFT_W, MAP_SCALE, rimFilterUrl, SEGMENTED_BOX, type SegmentedMaps, segmentedMaps, setLensField } from "./lens";
 import { restFrame, SEGMENTED_LIVE, type SegmentedFrame, type SegmentedGeometry, SegmentedPhysics, segmentEdges } from "./physics";
@@ -56,6 +57,7 @@ function hugWidth(items: SegmentedItem[], root: HTMLElement) {
 type Texts = { regular: HTMLElement | null; medium: HTMLElement | null }[];
 type Layers = {
   fill: HTMLElement | null;
+  standin?: HTMLElement | null;
   lens: HTMLElement | null;
   rim: HTMLElement | null;
   shade: HTMLElement | null;
@@ -77,7 +79,7 @@ const capsuleHole = (W: number, H: number, cx: number, cy: number, w: number, h:
 type PaintShape = { width: number; height: number; inset: number; glass: string | null; copy: string | null; mapW: number; mapH: number };
 type Last = { dims: number[]; weights: number[]; restW: number; restH: number };
 
-function paint(frame: SegmentedFrame, { fill, lens, rim, shade, labels, copy, copyInner, texts, copyTexts }: Layers, shape: PaintShape, last: Last) {
+function paint(frame: SegmentedFrame, { fill, standin, lens, rim, shade, labels, copy, copyInner, texts, copyTexts }: Layers, shape: PaintShape, last: Last) {
   const { width: W, height: H, glass, copy: copyUrl, mapW, mapH } = shape;
   const cy = H / 2;
   const { x, width: w, height: h, sx, sy, glassLevel: level } = frame;
@@ -87,9 +89,18 @@ function paint(frame: SegmentedFrame, { fill, lens, rim, shade, labels, copy, co
   const ssx = mapW ? w / mapW : 1;
   const ssy = mapH ? h / mapH : 1;
   const placed = (box: number) => `translate(${(x - mapW / 2 - box).toFixed(3)}px, ${(cy - mapH / 2 - box).toFixed(3)}px) scale(${ssx.toFixed(4)}, ${ssy.toFixed(4)})`;
+  const frosted = level > 0 && !glass && !!standin;
+  const thumb = `translate(${(x - last.restW / 2).toFixed(3)}px, ${(cy - last.restH / 2).toFixed(3)}px) scale(${(w / last.restW).toFixed(4)}, ${(h / last.restH).toFixed(4)})`;
   if (fill) {
-    fill.style.transform = `translate(${(x - last.restW / 2).toFixed(3)}px, ${(cy - last.restH / 2).toFixed(3)}px) scale(${(w / last.restW).toFixed(4)}, ${(h / last.restH).toFixed(4)})`;
-    fill.style.opacity = up ? frame.fill.toFixed(3) : "1";
+    fill.style.transform = thumb;
+    fill.style.opacity = up || frosted ? frame.fill.toFixed(3) : "1";
+  }
+  if (standin) {
+    standin.style.display = frosted ? "" : "none";
+    if (frosted) {
+      standin.style.transform = thumb;
+      standin.style.opacity = (1 - frame.fill).toFixed(3);
+    }
   }
   if (lens) {
     if (!up) {
@@ -269,7 +280,10 @@ export function SegmentedControl<T extends string = string>({
   style,
   ...aria
 }: SegmentedControlProps<T>) {
-  const { scheme } = useGlassSettings();
+  const { scheme, tintAmount } = useGlassSettings();
+  const render = useGlassRender();
+  const live = render === "glass";
+  const still = useReducedMotion();
   const colors = SEGMENTED_COLORS[scheme];
   const indexOf = useCallback((v: T | undefined) => Math.max(0, items.findIndex((s) => s.value === v)), [items]);
   const [own, setOwn] = useState(() => indexOf(value ?? defaultValue ?? items[0]?.value));
@@ -280,6 +294,7 @@ export function SegmentedControl<T extends string = string>({
 
   const rootRef = useRef<HTMLDivElement>(null);
   const fillRef = useRef<HTMLSpanElement>(null);
+  const standinRef = useRef<HTMLSpanElement>(null);
   const lensRef = useRef<HTMLSpanElement>(null);
   const rimRef = useRef<HTMLSpanElement>(null);
   const shadeRef = useRef<HTMLSpanElement>(null);
@@ -288,7 +303,7 @@ export function SegmentedControl<T extends string = string>({
   const copyInnerRef = useRef<HTMLSpanElement>(null);
   const textRefs = useRef<Texts>([]);
   const copyTextRefs = useRef<Texts>([]);
-  const layers = (): Layers => ({ fill: fillRef.current, lens: lensRef.current, rim: rimRef.current, shade: shadeRef.current, labels: labelsRef.current, copy: copyRef.current, copyInner: copyInnerRef.current, texts: textRefs.current, copyTexts: copyTextRefs.current });
+  const layers = (): Layers => ({ fill: fillRef.current, standin: standinRef.current, lens: lensRef.current, rim: rimRef.current, shade: shadeRef.current, labels: labelsRef.current, copy: copyRef.current, copyInner: copyInnerRef.current, texts: textRefs.current, copyTexts: copyTextRefs.current });
 
   const titlesKey = items.map((s) => s.label ?? "*").join("|");
   useLayoutEffect(() => {
@@ -303,7 +318,8 @@ export function SegmentedControl<T extends string = string>({
   const controlHeight = heightOf(size);
   const [box, setBox] = useState({ width: 0, height: controlHeight });
   const [hugged, setHugged] = useState<number | null>(null);
-  const [maps, setMaps] = useState<SegmentedMaps | null>(null);
+  const [loaded, setMaps] = useState<SegmentedMaps | null>(null);
+  const maps = live ? loaded : null;
   const shapeRef = useRef<PaintShape>({ width: 0, height: 32, inset: 2, glass: null, copy: null, mapW: 1, mapH: 44 });
   const lastRef = useRef<Last>({ dims: [], weights: [], restW: 1, restH: 28 });
   const callbacks = useRef({ onValueChange, items });
@@ -329,16 +345,16 @@ export function SegmentedControl<T extends string = string>({
   const mapH = LENS_LIFT_H + box.height - 4;
 
   useEffect(() => {
-    if (!box.width || !lensSupported()) return;
-    let live = true;
+    if (!box.width || !live) return;
+    let mounted = true;
     segmentedMaps(Math.round(liftedWidth), mapH).then(
-      (next) => live && setMaps(next),
+      (next) => mounted && setMaps(next),
       () => undefined,
     );
     return () => {
-      live = false;
+      mounted = false;
     };
-  }, [liftedWidth, mapH, box.width]);
+  }, [liftedWidth, mapH, box.width, live]);
 
   const geometry = useCallback((): SegmentedGeometry => {
     const rect = rootRef.current!.getBoundingClientRect();
@@ -411,8 +427,12 @@ export function SegmentedControl<T extends string = string>({
 
   const slide = useCallback(
     (to: number) => {
-      if (!box.width) {
+      if (!box.width || still) {
+        cancelAnimationFrame(frameRef.current);
+        frameRef.current = 0;
+        physics.current = null;
         selectedRef.current = to;
+        paintRest();
         return;
       }
       physics.current ??= new SegmentedPhysics(geometry(), selectedRef.current, now(), SEGMENTED_LIVE, enabledAt);
@@ -420,7 +440,7 @@ export function SegmentedControl<T extends string = string>({
       selectedRef.current = to;
       drive();
     },
-    [box.width, geometry, enabledAt, drive],
+    [box.width, geometry, enabledAt, drive, still, paintRest],
   );
   useLayoutEffect(() => {
     if (selected !== selectedRef.current && pointer.current === null) slide(selected);
@@ -445,6 +465,7 @@ export function SegmentedControl<T extends string = string>({
           } catch {
             // Synthetic events have no pointer to capture.
           }
+          if (still) return;
           physics.current ??= new SegmentedPhysics(geometry(), selectedRef.current, event.timeStamp, SEGMENTED_LIVE, enabledAt);
           physics.current.input(event.timeStamp, event.clientX, event.clientY, "began");
           drive();
@@ -456,6 +477,12 @@ export function SegmentedControl<T extends string = string>({
         onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
           if (event.pointerId !== pointer.current) return;
           pointer.current = null;
+          if (still) {
+            const x = event.clientX - geometry().left;
+            const at = edges.findIndex((edge, i) => i < count && x >= edge && x < edges[i + 1]);
+            if (at >= 0) select(at);
+            return;
+          }
           physics.current?.input(event.timeStamp, event.clientX, event.clientY, "ended");
         },
         onPointerCancel: (event: PointerEvent<HTMLDivElement>) => {
@@ -545,6 +572,14 @@ export function SegmentedControl<T extends string = string>({
         aria-hidden="true"
         style={{ display: "none", width: liftedWidth + 2 * shade, height: mapH + 2 * shade, backgroundImage: maps ? `url(${maps.shade[scheme]})` : undefined, backgroundSize: "100% 100%" }}
       />
+      {render === "frost" ? (
+        <span
+          ref={standinRef}
+          className="glass-segmented__fill glass-segmented__standin"
+          aria-hidden="true"
+          style={{ display: "none", width: Math.max(1, edges[1] - edges[0] - 4), height: box.height - 4, borderRadius: (box.height - 4) / 2, ...fallbackStyle("frost", "clear", scheme, tintAmount, undefined, box.height - 4) }}
+        />
+      ) : null}
       <span ref={fillRef} className="glass-segmented__fill" aria-hidden="true" style={{ width: Math.max(1, edges[1] - edges[0] - 4), height: box.height - 4, borderRadius: (box.height - 4) / 2 }} />
       <span ref={labelsRef} className="glass-segmented__labels" aria-hidden="true">
         {items.map((item, i) => title(item, false, i))}
