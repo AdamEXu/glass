@@ -31,6 +31,7 @@ import { SrgbFilter } from "../internal/srgb";
 import { now as clock } from "../internal/testing";
 import { useTabFont } from "./font";
 import { tablistKeyDown, useTabA11y } from "./a11y";
+import { PILL_FILL, useTabFilters } from "./render";
 import { CheckGlyph, ChevronGlyph, DoneGlyph, HideSidebarGlyph, LockGlyph, SidebarGlyph } from "./icons";
 
 type Scheme = "light" | "dark";
@@ -940,6 +941,7 @@ function TopBar({
   /** The bar's ink and selection, faded (into the Edit-mode bar). */
   fade?: number;
 }) {
+  const filters = useTabFilters();
   const a11y = useTabA11y();
   const cell = bar.cells.find((c) => c.index === selected);
   const target = cell?.frame ?? null;
@@ -1252,7 +1254,7 @@ function TopBar({
         <SelectionPill rect={pill} radius={pill.height / 2} scheme={scheme} opacity={fade * (shownDrag ? shownDrag.pillAlpha : state ? state.pillAlpha : 1)} />
       ) : null}
       <div className="pad-lean" style={inkLean}>
-        <TopBarInk hole={lens} bar={drawn} items={items} selected={inked} search={search} scheme={scheme} origin={{ x: 0, y: 0 }} selectedInk="filter" clip={shownBar?.clip} togglePressed={togglePressed} style={fade < 1 ? { opacity: fade } : undefined} />
+        <TopBarInk hole={lens} bar={drawn} items={items} selected={inked} search={search} scheme={scheme} origin={{ x: 0, y: 0 }} selectedInk={filters ? "filter" : "solid"} clip={shownBar?.clip} togglePressed={togglePressed} style={fade < 1 ? { opacity: fade } : undefined} />
         {inkedCell ? <SelectedTitle hole={lens} bar={bar} title={items[inked].title} x={inkedCell.selectedTitleX} y={inkedCell.titleY} scheme={scheme} clip={shownBar?.clip} opacity={fade} /> : null}
       </div>
       {glow > 0 ? <FlatGlow shape={{ x: origin.x - dw / 2 + leanX, y: origin.y - dh / 2 + leanY, width: origin.width + dw, height: origin.height + dh }} levels={PAD_GLOW_LEVELS} opacity={glow} /> : null}
@@ -1680,9 +1682,11 @@ function SelectedTitle({
   opacity?: number;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const family = useTabFont();
+  if (!useTabFilters()) return null;
   const box = bar.platter;
   const m = PAD_TOP_BAR;
-  const image = titleImage(title, m.selectedTitleWeight, useTabFont());
+  const image = titleImage(title, m.selectedTitleWeight, family);
   const k = m.titleSize / TITLE_IMAGE_SIZE;
   const area = { x: clip ? clip.x - box.x : 0, y: 0, width: clip ? clip.width : box.width, height: box.height };
   // The ink only through the title, in one filter: no way to draw it without it (a CSS mask is a tile of its own, and without it some
@@ -1726,6 +1730,7 @@ function SelectedTitle({
 /** The selection under the selected cell: the iPhone bar's gray pill (a filter of the glass under it). */
 function SelectionPill({ rect, radius, scheme, opacity = 1 }: { rect: Rect; radius: number; scheme: Scheme; opacity?: number }) {
   const id = `pill-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  if (!useTabFilters()) return <div className="tab-bar__pill" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height, borderRadius: radius, background: PILL_FILL[scheme], opacity }} />;
   return (
     <div
       className="tab-bar__pill"
@@ -1898,7 +1903,7 @@ function SidebarContents({
   selected,
   scheme,
   measure,
-  vibrant = true,
+  vibrant: vibrantShown = true,
   alpha = 1,
   style,
   edit,
@@ -1919,6 +1924,7 @@ function SidebarContents({
   alpha?: number;
   style?: CSSProperties;
 }) {
+  const vibrant = vibrantShown && useTabFilters();
   const m = PAD_SIDEBAR;
   const e = PAD_EDIT;
   const fade = { "--pad-glass-alpha": alpha } as CSSProperties;
@@ -2322,6 +2328,7 @@ function OffsetFilter({ id, offset }: { id: string; offset: number }) {
 /** Turns the bars' glass the web renders into the sidebar's material (PAD_SIDEBAR.glassLight / glassDark), over `rect`: iPad and Duo alike. */
 function SidebarGlassCorrection({ rect, scheme, opacity = 1 }: { rect: Rect; scheme: Scheme; opacity?: number }) {
   const id = `sidebar-glass-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  if (!useTabFilters()) return null;
   const m = PAD_SIDEBAR;
   const rows = (matrix: number[][]) => `${matrix.map(([r, g, b, k]) => `${r} ${g} ${b} 0 ${k}`).join("  ")}  0 0 0 1 0`;
   return (

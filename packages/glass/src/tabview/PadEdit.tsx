@@ -10,6 +10,7 @@ import { springProgress, springSettled } from "../engine/spring";
 import { SrgbFilter } from "../internal/srgb";
 import { now as clock } from "../internal/testing";
 import { globalId } from "../internal/ids";
+import { PILL_FILL, useTabFilters } from "./render";
 
 type Scheme = "light" | "dark";
 type Spring = { delay: number; response: number; damping: number };
@@ -216,6 +217,7 @@ export function EditTopBar({
   /** A press on a row's body turned out to be a pan of the list. */
   onPan: (event: PointerEvent) => void;
 }) {
+  const filters = useTabFilters();
   const m = PAD_TOP_BAR;
   const e = PAD_EDIT;
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -568,7 +570,7 @@ export function EditTopBar({
         <div
           ref={pillLayer}
           className="tab-bar__pill"
-          style={{ left: layerBox.x, top: layerBox.y, width: layerBox.width, height: layerBox.height, backdropFilter: `url(#${globalId(`glass-edit-pill-${scheme}`)})`, opacity: appear, pointerEvents: "none", clipPath: "inset(100%)" }}
+          style={{ left: layerBox.x, top: layerBox.y, width: layerBox.width, height: layerBox.height, ...(filters ? { backdropFilter: `url(#${globalId(`glass-edit-pill-${scheme}`)})` } : { background: PILL_FILL[scheme] }), opacity: appear, pointerEvents: "none", clipPath: "inset(100%)" }}
         />
         {shownCells
           .map((cell) =>
@@ -689,13 +691,14 @@ function EditCell({
   handlers: CellHandlers;
   jiggle: (key: string, element: HTMLDivElement | null) => void;
 }) {
+  const filters = useTabFilters();
   const m = PAD_TOP_BAR;
   const height = m.cellHeight;
   const titleWidth = measure(title, m.titleWeight, m.titleSize);
   return (
     <div className="pad-edit__cell" style={{ left: x, top: y, width, height, touchAction: "none" }} {...handlers}>
       <div ref={(element) => jiggle(cellKey, element)}>
-        {alpha < 1 ? <div className="tab-bar__pill" style={{ left: PAD_EDIT.pillInset, top: 0, width: width - PAD_EDIT.pillInset * 2, height, borderRadius: height / 2, backdropFilter: `url(#${globalId(`glass-edit-pill-${scheme}`)})`, opacity: alpha }} /> : null}
+        {alpha < 1 ? <div className="tab-bar__pill" style={{ left: PAD_EDIT.pillInset, top: 0, width: width - PAD_EDIT.pillInset * 2, height, borderRadius: height / 2, ...(filters ? { backdropFilter: `url(#${globalId(`glass-edit-pill-${scheme}`)})` } : { background: PILL_FILL[scheme] }), opacity: alpha }} /> : null}
         <svg className="pad-ink" width={width} height={height} style={{ left: 0, top: 0, opacity: alpha < 1 ? alpha : inkAlpha }} aria-hidden="true">
           <text x={(width - titleWidth) / 2} y={m.titleTop + m.titleSize * INTER_ASCENT} fill={ink} fontFamily="Inter" fontSize={m.titleSize} fontWeight={m.titleWeight}>
             {title}

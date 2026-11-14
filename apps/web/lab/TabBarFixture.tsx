@@ -7,6 +7,11 @@ import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { parseTabBarParameters, TAB_BAR_PARAMETER_HELP, TAB_SPECS } from "./tabbar-params";
 import "./fonts-ttf.css";
 
+if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("force") === "fallback") {
+  Object.defineProperty(navigator, "userAgentData", { value: undefined, configurable: true });
+  Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:144.0) Gecko/20100101 Firefox/144.0", configurable: true });
+}
+
 const ICONS = { house: House, library: Library, radio: Radio, star: Star, inbox: Inbox, music: Music, image: ImageIcon, settings: Settings };
 
 const WIDE = "(min-width: 668px)";

@@ -30,6 +30,8 @@ import { glassShadow, glowLevel } from "../motion/motion";
 import { now as clock } from "../internal/testing";
 import { useTabFont } from "./font";
 import { tablistKeyDown, useTabA11y } from "./a11y";
+import { PILL_FILL, useTabFilters } from "./render";
+import { useReducedMotion } from "../internal/media";
 import { LENS_BLEED, LENS_MAGNIFY, LENS_MARGIN, LENS_OPTICS, type LensMaps, type LensOptics, lensGlass, lensMaps, pressLift, RELEASE_LIFT_DURATION, releaseLift, TAP_LIFT_DURATION, TAP_LIFT_PEAK, tapLift } from "./lens";
 
 /** iPhone shows at most this many items; past it the fifth becomes More. */
@@ -267,7 +269,9 @@ function AnimatedBar({
   const [glowClock, setGlowClock] = useState<GlowClock | null>(null);
   const [running, setRunning] = useState(false);
   const [now, setNow] = useState(0);
-  const warming = useWarmUp(`${bar.kind} ${scheme}`, running);
+  const filters = useTabFilters();
+  const reducedMotion = useReducedMotion();
+  const warming = useWarmUp(`${bar.kind} ${scheme}`, running || !filters);
   const physics = useRef<DragPhysics | null>(null);
   const touch = useRef<Touch | null>(null);
   /** A selection made by a drag's lift-off: the physics animates it, not the tap morph. */
@@ -315,6 +319,11 @@ function AnimatedBar({
     tapMorph.current = null;
     physics.current = null;
     setDrag(null);
+    if (reducedMotion) {
+      setAnimation(null);
+      setLiftClock(null);
+      return;
+    }
     setAnimation({ from: tap ? tap.from : last.rect, to: rectOf(target), start: tap ? tap.start : time });
     // A tap keeps its press's clock (the same rise); a selection from elsewhere (the keyboard) lifts from now.
     setLiftClock(tap ? { kind: "tap", down: tap.down } : { kind: "tap", down: time - DRAG.latency });
@@ -695,6 +704,7 @@ export function BarContents({
   const dimmed = useTintDimmed();
   const a11y = useTabA11y();
   const pillId = `pill-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const filters = useTabFilters();
   const shrink = minimize && minimize.m > 0 ? barMinimizeState(bar, minimize.screen, minimize.m) : null;
   const inkAlpha = shrink ? shrink.inkAlpha : 1;
   // The glyph copy is drawn magnified 1.16× about each button (iOS's copy in the lens), placed and stretched
@@ -748,10 +758,11 @@ export function BarContents({
           width: pill.width,
           height: pill.height,
           borderRadius: radius,
-          backdropFilter: `url(#${pillId})`,
+          ...(filters ? { backdropFilter: `url(#${pillId})` } : { background: PILL_FILL[scheme] }),
           opacity: pillAlpha * inkAlpha * (ghost ?? 1),
         }}
       >
+        {filters ? (
         <svg className="tab-bar__defs" width="0" height="0" aria-hidden="true">
           <SrgbFilter id={pillId}>
             <feGaussianBlur stdDeviation={PILL_BLUR} edgeMode="duplicate" />
@@ -766,6 +777,7 @@ export function BarContents({
             )}
           </SrgbFilter>
         </svg>
+        ) : null}
       </div>
       <div
         className="tab-bar__layer"
@@ -838,7 +850,7 @@ export function BarContents({
           ) : null,
         )}
       </div>
-      {maps ? (
+      {maps && filters ? (
         <LensShadow rect={pill} maps={maps} alpha={inkAlpha > 0 ? glass * (ghost ?? 1) : 0} />
       ) : null}
       <LensLayer rect={pill} maps={maps} lift={inkAlpha > 0 ? glass : 0} alpha={ghost} />
@@ -1007,6 +1019,7 @@ function glowSpotImage() {
  */
 function PressGlow({ shape, x, y, moved, scale, opacity }: { shape: Rect; x: number; y: number; moved: number; scale: number; opacity: number }) {
   const id = `glow-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  if (!useTabFilters()) return null;
   // A filter's box on whole points: transformed or off the grid, it resamples what is under it, softening every edge.
   const left = Math.floor(shape.x);
   const top = Math.floor(shape.y);
@@ -1040,6 +1053,7 @@ function PressGlow({ shape, x, y, moved, scale, opacity }: { shape: Rect; x: num
  */
 export function FlatGlow({ shape, levels, opacity }: { shape: Rect; levels: number; opacity: number }) {
   const id = `glow-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  if (!useTabFilters()) return null;
   const left = Math.floor(shape.x);
   const top = Math.floor(shape.y);
   const width = Math.ceil(shape.x + shape.width) - left;
@@ -1122,7 +1136,7 @@ export function LensLayer({ rect, maps, lift, alpha, shape, softness = LENS_OPTI
   // Chrome converts a coloured displacement map into a P3 display's before reading it, so x and y leak into each other and x
   // shrinks about 20% (tools/lensfix/crosstalk.py). Each map is converted the other way first (lens.ts MAP_SPAN keeps it in gamut).
   const p3 = useFilterSpace() === "p3";
-  if (!maps) return null;
+  if (!useTabFilters() || !maps) return null;
   const strength = maps.scale * lift;
   // The maps reach past the filter's box (as drawn), so its edge pixels are the maps' (neutral) inside, not
   // blended with transparent past them (a seam all around the box).
@@ -1278,7 +1292,7 @@ export function CopyLayer({
   const id = `copy-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const p3 = useFilterSpace() === "p3";
   const allTitles = useTitleImages(titles);
-  if (!maps) return null;
+  if (!useTabFilters() || !maps) return null;
   const box = lensBox(rect, maps);
   // TabView coordinates into the layer's own.
   const cx = rect.x + rect.width / 2;
@@ -1400,7 +1414,9 @@ function SelectedInk({
 }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const source = useRef<SVGGElement>(null);
-  const glyphs = useGlyphImages(source, frames, items, bar);
+  const filters = useTabFilters();
+  const drawn = useGlyphImages(source, frames, items, bar);
+  const glyphs = filters ? drawn : null;
   useEffect(() => onGlyphs(glyphs), [glyphs, onGlyphs]);
   const radius = lens.height / 2;
   // Drawn ahead (and kept in the cache): the other layout's images, for a rotation or a resize across layouts.

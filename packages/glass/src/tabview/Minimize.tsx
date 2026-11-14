@@ -10,6 +10,7 @@ import { INK, MINIMIZED } from "./metrics";
 const CIRCLE_INK = { light: "rgb(0, 134, 252)", dark: "rgb(35, 180, 255)" };
 import { springProgress, springSettled } from "../engine/spring";
 import { now as clock } from "../internal/testing";
+import { useReducedMotion } from "../internal/media";
 import type { TabBarMinimizeBehavior } from "./TabView";
 import type { Rect } from "./tapAnimation";
 
@@ -102,8 +103,14 @@ export function useMinimizeProgress(minimized: boolean): MinimizeProgress {
   const target = minimized ? 1 : 0;
   const channels = useRef<Record<keyof MinimizeProgress, Channel> | null>(null);
   const [progress, setProgress] = useState<MinimizeProgress>({ bar: target, x: target, y: target });
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
+    if (reducedMotion) {
+      channels.current = null;
+      setProgress({ bar: target, x: target, y: target });
+      return;
+    }
     const value = (channel: Channel, time: number) =>
       channel.from + (channel.to - channel.from) * springProgress(time - channel.start, channel.spring.response, channel.spring.damping);
     const time = clock();
@@ -135,7 +142,7 @@ export function useMinimizeProgress(minimized: boolean): MinimizeProgress {
     return () => cancelAnimationFrame(frame);
     // Only a new target restarts the springs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [minimized]);
+  }, [minimized, reducedMotion]);
 
   return progress;
 }
