@@ -1,0 +1,13 @@
+{
+  "name": "glass-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "check-no-debug": "node scripts/check-no-debug.mjs",
+    "check": "pnpm build && pnpm typecheck && pnpm test && pnpm check-no-debug"
+  },
+  "packageManager": "pnpm@12.16.1"
+}
