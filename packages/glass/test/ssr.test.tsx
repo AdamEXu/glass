@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Glass, GlassContainer, GlassGroup, GlassProvider, GlassSurface, isGlassSupported, SecureField, TextEditor, TextField } from "../src";
+import { Gauge, Glass, GlassContainer, GlassGroup, GlassProvider, GlassSurface, isGlassSupported, Link, ProgressView, SecureField, Stepper, TextEditor, TextField } from "../src";
 
 describe("server rendering", () => {
   it("says glass is unsupported on the server", () => {
@@ -28,6 +28,22 @@ describe("server rendering", () => {
     expect(html).toContain('class="glass-effect auto"');
     expect(html).not.toContain("data-fallback");
     expect(html).not.toContain("<svg");
+  });
+
+  it("renders the flat controls without a window", () => {
+    const html = renderToString(
+      <GlassProvider scheme="dark">
+        <Stepper label="Quantity" defaultValue={2} />
+        <ProgressView label="Loading" />
+        <ProgressView value={0.4} />
+        <Gauge value={0.7} label="Battery" variant="accessoryCircularCapacity" />
+        <Link href="/a">A</Link>
+      </GlassProvider>,
+    );
+    expect(html).toContain('role="spinbutton"');
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('role="meter"');
+    expect(html).toContain('href="/a"');
   });
 
   it("renders text fields without a window", () => {

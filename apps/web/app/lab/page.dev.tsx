@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CASES } from "@/scripts/cases.mjs";
+import { TABBAR_CASES } from "@/scripts/tabbar-cases.mjs";
 
 export default function Lab() {
   return (
@@ -10,8 +11,14 @@ export default function Lab() {
       <Link href="/lab/fallback">fallback (in Chrome: /lab/fallback?force=fallback)</Link>
       <Link href="/lab/a11y">reduced motion and transparency</Link>
       <Link href="/lab/input">input (?scene= research JSON, container none)</Link>
+      <Link href="/lab/controls">stepper, progress, gauge, link</Link>
       {Object.entries(CASES).map(([name, query]) => (
         <Link key={name} href={`/lab/glass?${query}`}>
+          {name}
+        </Link>
+      ))}
+      {Object.entries(TABBAR_CASES).map(([name, { query }]) => (
+        <Link key={name} href={`/lab/tabbar?${query}${query ? "&" : ""}idiom=phone&style=automatic&customize=1`}>
           {name}
         </Link>
       ))}

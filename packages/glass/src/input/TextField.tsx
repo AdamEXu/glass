@@ -1,7 +1,7 @@
 "use client";
 
 import { type ChangeEvent, type CSSProperties, type FocusEvent, type InputHTMLAttributes, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type SyntheticEvent, type TextareaHTMLAttributes, type UIEvent, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { usePixelScale } from "../internal/pixel-scale";
+import { usePixelScale } from "../button/Button";
 import { useGlassSettings } from "../internal/settings";
 import { now } from "../internal/testing";
 import { useTextHost } from "../internal/text-host";

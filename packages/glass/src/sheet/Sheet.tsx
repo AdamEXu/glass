@@ -14,6 +14,8 @@ import { useGlassRender, useGlassSettings } from "../internal/settings";
 import { now } from "../internal/testing";
 import { useTintDimming } from "../internal/tint-dim";
 import { DEFAULT_TINT_AMOUNT } from "../material";
+import { type NavigationHost, NavigationHostContext } from "../navigation/host";
+import { type Metrics, PHONE as NAV_PHONE } from "../navigation/metrics";
 import { useModalFocus, usePresentationEnvironment } from "../presentation/layer";
 import { createSheetGlass } from "./glass";
 import { sheetMaterial } from "./material";
@@ -28,6 +30,12 @@ const LIGHT_SPOT = `radial-gradient(circle closest-side, ${[0, 30, 60, 90, 120, 
 
 /** What's held back goes out this long after the last change (ms). */
 const LEAN_REST = 90;
+
+/** The bar of a navigation stack in a sheet: at the sheet's top, its tints in a filter of their own as the sheet moves. */
+function barMetrics(device: SheetDevice): Metrics {
+  const { top, side, item, bottom } = device.bar;
+  return { ...NAV_PHONE, safeTop: top, side, leadingStart: side, largeSide: side, itemHeight: item, barHeight: bottom - top, pageCorner: 0, tintLayer: true, column: null };
+}
 
 /** The sheet this one is presented from. */
 const StackContext = createContext<{ cover: (on: boolean) => void; look: () => "glass" | "opaque" } | null>(null);
@@ -202,6 +210,17 @@ export function Sheet({
   const glassHost = useRef<HTMLDivElement>(null);
   const clip = useRef<HTMLDivElement>(null);
   const contentEl = useRef<HTMLDivElement>(null);
+  const stacks = useRef(new Set<() => HTMLElement | null>());
+  const navHost = useMemo<NavigationHost>(
+    () => ({
+      metrics: barMetrics(device),
+      register: (scroller) => {
+        stacks.current.add(scroller);
+        return () => void stacks.current.delete(scroller);
+      },
+    }),
+    [device],
+  );
   const dimEl = useRef<HTMLDivElement>(null);
   const glassApi = useRef<ReturnType<typeof createSheetGlass> | null>(null);
   const live = useRef<Live>({ y: device.height + GONE, selected: order[chosenDetent] ?? 0, press: 0, narrow: 0, look: "glass", fill: 0, solid: 0 });
@@ -314,7 +333,8 @@ export function Sheet({
       const opacity = String(s.fill);
       if (fillEl.current.style.opacity !== opacity) fillEl.current.style.opacity = opacity;
     }
-    const coveredBy = s.fill >= 1 ? "opaque" : "glass";
+    // A navigation stack's page covers it all from the first frame its background is solid: nothing of the glass shows, so it needn't draw through the fill's fade.
+    const coveredBy = s.fill >= 1 || (s.solid >= 1 && stacks.current.size) ? "opaque" : "glass";
     if (glassHost.current && glassHost.current.dataset.look !== coveredBy) glassHost.current.dataset.look = coveredBy;
     const solid = s.solid >= 1 ? "1" : s.solid <= 0 ? "0" : "fade";
     if (el.dataset.solid !== solid) el.dataset.solid = solid;
@@ -556,6 +576,10 @@ export function Sheet({
 
   /** What a drag in the content scrolls: an element inside marked `data-sheet-scroll`, else the content itself when it overflows. */
   const scroller = () => {
+    for (const page of stacks.current) {
+      const el = page();
+      if (el) return el;
+    }
     const marked = contentEl.current?.querySelector<HTMLElement>("[data-sheet-scroll]");
     if (marked) return marked;
     const el = contentEl.current;
@@ -815,6 +839,11 @@ export function Sheet({
       {triggerNode}
       {createPortal(
         <div className="glass-pres-layer" data-kind="sheet" data-phase={phase} style={{ ...layerStyle, ["--pres-alpha" as string]: 1, ["--glass-alpha" as string]: 1 }}>
+          <style>{`.glass-sheet[data-sheet="${sheetId}"]:not([data-solid="1"]) .glass-list-rows { ${vibrant ? `backdrop-filter: ${offsetFilter(colors.fill)}` : `background: color-mix(in srgb, ${colors.card} 55%, transparent)`}; }
+.glass-sheet[data-sheet="${sheetId}"][data-solid="1"] .glass-list { --glass-list-page: ${colors.page} !important; --glass-list-row: ${colors.card} !important; }
+.glass-sheet[data-sheet="${sheetId}"][data-solid="1"] .glass-nav-page { --glass-nav-background: ${colors.page} !important; }
+.glass-sheet[data-sheet="${sheetId}"][data-solid="fade"] .glass-list { --glass-list-page: color-mix(in srgb, ${colors.page} calc(var(--glass-sheet-solid) * 100%), transparent) !important; --glass-list-row: color-mix(in srgb, ${colors.card} calc(var(--glass-sheet-solid) * 100%), transparent) !important; }
+.glass-sheet[data-sheet="${sheetId}"][data-solid="fade"] .glass-nav-page { --glass-nav-background: color-mix(in srgb, ${colors.page} calc(var(--glass-sheet-solid) * 100%), transparent) !important; }`}</style>
           <div ref={dimEl} className="glass-sheet-dim" />
           <div
             className="glass-sheet-scrim"
@@ -834,7 +863,7 @@ export function Sheet({
             }}
           />
           <div ref={glassHost} className="glass-sheet-glass" style={{ width: glassWidth }} />
-          <div ref={sheet} id={sheetId} className="glass-sheet" role="dialog" aria-modal="true" aria-label={labelledBy ? undefined : (ariaLabel ?? "Sheet")} aria-labelledby={labelledBy} tabIndex={-1} style={{ width: rest.width }} {...handlers}>
+          <div ref={sheet} id={sheetId} data-sheet={sheetId} className="glass-sheet" role="dialog" aria-modal="true" aria-label={labelledBy ? undefined : (ariaLabel ?? "Sheet")} aria-labelledby={labelledBy} tabIndex={-1} style={{ width: rest.width }} {...handlers}>
             {frosted ? <div ref={frostEl} className="glass-sheet-frost" aria-hidden="true" style={{ borderRadius: radii, ...fallbackStyle("frost", "regular", scheme, DEFAULT_TINT_AMOUNT, undefined, 400) }} /> : null}
             <div ref={fillEl} className="glass-sheet-opaque" style={{ background: flat ?? colors.background, borderRadius: `${top}px ${top}px ${device.largeBottom ? bottomCorner : 0}px ${device.largeBottom ? bottomCorner : 0}px`, boxShadow: device.form ? "0 8px 48px rgba(0, 0, 0, 0.18)" : undefined }} />
             {hasGlass ? (
@@ -844,7 +873,9 @@ export function Sheet({
             ) : null}
             <div ref={clip} className="glass-sheet-clip" style={{ borderRadius: radii }}>
               <div ref={contentEl} className="glass-sheet-content" style={{ height: rests[rests.length - 1].height, color: scheme === "dark" ? "#fff" : "#000" }}>
-                <StackContext.Provider value={stack}>{children}</StackContext.Provider>
+                <StackContext.Provider value={stack}>
+                  <NavigationHostContext.Provider value={navHost}>{children}</NavigationHostContext.Provider>
+                </StackContext.Provider>
               </div>
             </div>
             <div ref={dimCover} className="glass-sheet-cover-dim" style={{ borderRadius: `${top}px ${top}px 0 0` }} />

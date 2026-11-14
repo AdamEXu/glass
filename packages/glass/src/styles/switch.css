@@ -96,3 +96,12 @@
   pointer-events: none;
   z-index: 2147483647;
 }
+
+.glass-switch[data-labelled] {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--glass-font, Inter, system-ui, sans-serif);
+  font-size: 17px;
+  line-height: 21px;
+}

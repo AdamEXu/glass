@@ -4,7 +4,7 @@ This is the frozen contract the v0.1 work builds against. Anything not listed he
 
 ```ts
 import "@adamexu/glass/styles.css";
-import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover, Menu, MenuItem, ContextMenu, MenuPicker, TextField, SecureField, TextEditor } from "@adamexu/glass";
+import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover, Menu, MenuItem, ContextMenu, MenuPicker, TabView, Tab, TabSection, TextField, SecureField, TextEditor } from "@adamexu/glass";
 ```
 
 Every component is a client component (`"use client"`). Sizes are CSS px, which the library treats as iOS points.
@@ -313,6 +313,151 @@ A long press lifts the content: it creeps up under the finger, and at 0.7 s the 
 The value and an up-down chevron; its menu checks the selection (`menuitemradio` rows).
 
 Menus share the presentations' behaviour (portal, focus, Escape, controlled or not, fallbacks, reduced motion). Under `fallback="none"` the panel is drawn opaque, since a menu over the page needs a backing to be read.
+## TabView
+
+```tsx
+<TabView<T extends string | number>
+  value?: T
+  defaultValue?: T                             // default: the first tab
+  onValueChange?: (value: T) => void           // a tap, a drag's lift-off, the keyboard, a More row
+  variant?: "automatic" | "sidebarAdaptable" | "tabBarOnly"   // sidebarAdaptable: wide pad windows show a sidebar, the top bar a sidebar toggle
+  minimizeBehavior?: "automatic" | "onScrollDown" | "onScrollUp" | "never"   // phone: the bar shrinks into the selected tab's circle while the content scrolls
+  accessory?: ReactNode                        // phone: glass above the bar (a now-playing row), beside the minimized bar
+  idiom?: "auto" | "phone" | "pad" | "duo"     // default "auto": the provider's idiom; "duo": the foldable layouts
+  placement?: "automatic" | "sidebar" | "tabBar"   // duo with variant="sidebarAdaptable": "sidebar" floats a sidebar
+  customizable?: boolean                       // pad: the sidebar's Edit, and holding a top-bar item to customize the bar
+  sidebarFocused?: boolean                     // pad: the selected sidebar row as with keyboard focus (blue, default) or without (gray)
+  safeAreaInsets?: Partial<{ top; left; bottom; right }>   // overrides env(safe-area-inset-*) per side
+  icons?: Partial<TabViewIcons>                // the pad bars' glyphs (sidebar, hideSidebar, chevronLeft/Right/Down, done, lock) as 24-unit SVG content
+  aria-label?: string                          // names the tablist
+  className? style?
+>
+  <Tab<T>
+    value: T
+    label: string
+    icon: ReactNode                            // 24 px, currentColor (Lucide icons fit)
+    badge?: number | string                    // 0 and "" hide it
+    role?: "search"                            // the search tab: its own circle on phones, the bar's trailing button on pads
+    customizationId?: string
+    customizationBehavior?: "automatic" | "reorderable" | "disabled"
+    placement?: "automatic" | "pinned" | "sidebarOnly" | "optional"
+    defaultVisibility?: "automatic" | "hidden"
+    sidebarItem?: { onDelete?; thumbnail?; wraps?; locked?; fixedInSection? }
+  >
+    {content}
+  </Tab>
+  <TabSection label customizationId? placement?: "automatic" | "sidebarOnly">  <Tab /> ...  </TabSection>
+</TabView>
+```
+
+The TabView fills its box; the selected tab's content fills it under the bar. The layout follows the idiom and the TabView's own size:
+
+- phone: the floating bottom bar, items stacked (inline when the box is wider than tall); more than five tabs put the fifth and later under More, a list with its own back button.
+- pad: a floating top bar from 668 px wide, a sidebar too with `variant="sidebarAdaptable"` in a landscape box over 1024 px wide (toggled from the bar); a narrower box keeps a bottom bar with the pad's spacing.
+- duo: a vertical strip at the trailing edge, or a floating sidebar.
+
+Press and drag across the bar to move the lens; a tab once shown keeps its state and scroll. The content's insets under the pad bars are set on the content as `--tab-view-inset-top|left|bottom|right`. The bars are one `role="tablist"` with arrow keys, Home and End; each panel is a `role="tabpanel"` labelled by its tab. Under reduced motion a new selection and the minimized bar settle at once; where glass does not render, the bars draw a flat selection and no lens.
+
+## Stepper, ProgressView, Gauge, Link
+
+These are flat, as on iOS: no glass, so they look the same in every browser and render mode.
+
+```tsx
+<Stepper
+  value?: number
+  defaultValue?: number                        // default 0
+  onValueChange?: (value: number) => void      // each step, including each repeat while held
+  min?: number                                 // default -Infinity; an end dims its side and stops there, a step past it lands on it
+  max?: number                                 // default Infinity
+  step?: number                                // default 1
+  onIncrement?: () => void                     // the manual form: no value of its own, neither side ever dims
+  onDecrement?: () => void
+  label?: ReactNode                            // at the leading edge, the control at the trailing one
+  labelHidden?: boolean                        // the label is only spoken; the control sits at the leading edge on its stronger fill
+  disabled?: boolean                           // stops responding; looks the same, as on iOS
+  incrementLabel?: string                      // the manual form's button names, default "Increment" / "Decrement"
+  decrementLabel?: string
+  name?: string                                // a hidden input holding the value
+  {...aria-* props, id, className, style}      // id and aria-* go on the role="spinbutton" (the manual form: on its role="group")
+/>
+```
+
+A press shows at once and acts when it lifts, on the side under the finger; released off the control it does nothing. Held, it repeats from touch-down: 506 ms, five at 501 ms, fourteen at 102 ms, then every 52 ms. With a value it is a `role="spinbutton"` (ArrowUp/ArrowRight step up, ArrowDown/ArrowLeft down, Home and End jump to a finite min or max); the manual form is two buttons in a `role="group"` (arrow keys step too).
+
+```tsx
+<ProgressView
+  value?: number | null                        // null or left out: indeterminate
+  max?: number                                 // default 1
+  variant?: "automatic" | "circular" | "linear"   // automatic: a bar with a value, a spinner without; circular always spins; linear without a value is an empty, still track
+  size?: "mini" | "small" | "regular" | "large" | "extraLarge"   // spinners: 14 px (mini, small), 20, 37 (large, extraLarge)
+  tint?: string                                // a bar's fill, a spinner's blades
+  label?: ReactNode                            // under a spinner (centered, secondary), over a bar
+  currentValueLabel?: ReactNode                // under a bar
+  {...aria-* props, id, className, style}      // on the role="progressbar" element
+/>
+```
+
+A `role="progressbar"`: with a value it has `aria-valuenow`, `aria-valuemin` 0 and `aria-valuemax`; without one it is `aria-busy` (a spinner is named "Loading" unless labelled). A bar's value changes in a step, never animated. The spinner is 16 frames stepped on the compositor, so it keeps time with the main thread busy; it keeps turning under reduced motion, since the turning is what says the work is going on.
+
+```tsx
+<Gauge
+  value: number
+  min?: number                                 // default 0; the value is clamped to min..max
+  max?: number                                 // default 1
+  variant?: "automatic" | "linearCapacity" | "accessoryLinear" | "accessoryLinearCapacity" | "accessoryCircular" | "accessoryCircularCapacity"   // automatic = linearCapacity
+  label?: ReactNode                            // centered over the bar; in the ring's opening; spoken only where a variant doesn't draw it
+  currentValueLabel?: ReactNode
+  minimumValueLabel?: ReactNode
+  maximumValueLabel?: ReactNode
+  tint?: string | string[]                     // a colour, or a gradient's colours across the whole bar
+  animated?: boolean                           // value changes ease on a critically damped spring (a step under reduced motion)
+  {...aria-* props, id, className, style}      // on the role="meter" element
+/>
+```
+
+```tsx
+<Link
+  href: string
+  tint?: string                                // default the accent blue
+  disabled?: boolean                           // the label at a quarter of its colour, no href, aria-disabled
+  onOpen?: (href: string) => boolean | void    // runs on click; return true when you've handled it and the browser doesn't follow
+  {...AnchorHTMLAttributes<HTMLAnchorElement>, ref}   // target, rel, onClick, aria-*, ...
+>
+  {label}
+</Link>
+```
+
+A real `<a>`. Pressed, it dims a moment after the touch and fades back from the release.
+
+| SwiftUI | @adamexu/glass |
+| --- | --- |
+| `Stepper(title, value:, in:, step:)` | `<Stepper label value min max step onValueChange>` |
+| `Stepper(title) { } onDecrement: { }` | `<Stepper label onIncrement onDecrement>` |
+| `ProgressView()` / `ProgressView(value:, total:)` | `<ProgressView />` / `<ProgressView value max>` |
+| `.progressViewStyle(.circular / .linear)` | `variant="circular" / "linear"` |
+| `Gauge(value:, in:) { } currentValueLabel: { }` | `<Gauge value min max label currentValueLabel>` |
+| `.gaugeStyle(.accessoryCircular)` | `variant="accessoryCircular"` |
+| `withAnimation { value = x }` on a Gauge | `animated` |
+| `Link(title, destination:)` | `<Link href>` |
+| `.environment(\.openURL, OpenURLAction { })` | `onOpen` |
+| `.labelsHidden()` | `labelHidden` |
+
+## NavigationPicker
+
+```tsx
+<NavigationPicker<T extends string>
+  label: ReactNode                              // the row's title
+  title?: string                                // the pushed page's title, default the label when it is a string
+  options: { value: T; label: string; disabled?: boolean }[]
+  value?: T
+  defaultValue?: T                              // default: the first option
+  onValueChange?: (value: T) => void
+  disabled?: boolean
+  name?: string                                 // a hidden input holding the value
+/>
+```
+
+A row of a List or Form inside a NavigationStack: the label, the selected option's label and a disclosure chevron. Pressing it pushes an inline-titled page listing the options with a check on the selection; picking another selects it and goes back, picking the selection stays. The stack draws the page itself (no `destination` needed); while it is shown the stack's path holds an opaque entry for it.
 
 ## TextField, SecureField, TextEditor
 
@@ -395,6 +540,19 @@ The text-edit menu is glass, like a menu: a press-and-lift that makes a selectio
 | `ControlGroup { }.controlGroupStyle(.compactMenu / .menu)` | `<MenuGroup size="small" / "medium">` |
 | `.contextMenu { } preview: { }` | `<ContextMenu menu={...} preview={...}>` |
 | `Picker(selection:).pickerStyle(.menu)` | `<MenuPicker options value onValueChange>` |
+| `Picker(selection:).pickerStyle(.navigationLink)` in a Form | `<NavigationPicker label options value onValueChange>` |
+| `TabView(selection:)` | `<TabView value onValueChange>` |
+| `Tab("Home", systemImage: "house", value: 0)` | `<Tab value={0} label="Home" icon={<House />}>` |
+| `Tab(role: .search)` | `<Tab role="search">` |
+| `.badge(3)` | `badge={3}` |
+| `TabSection("Albums")` | `<TabSection label="Albums">` |
+| `.tabViewStyle(.sidebarAdaptable)` | `variant="sidebarAdaptable"` |
+| `.tabBarMinimizeBehavior(.onScrollDown)` | `minimizeBehavior="onScrollDown"` |
+| `.tabViewBottomAccessory { }` | `accessory={...}` |
+| `.tabViewCustomization($c)` | `customizable` |
+| `.tabPlacement(.sidebarOnly)` | `placement="sidebarOnly"` |
+| `.defaultVisibility(.hidden, for: .tabBar)` | `defaultVisibility="hidden"` |
+| `.defaultTabBarPlacement(.sidebar)` | `placement="sidebar"` (TabView, duo) |
 | `TextField("Name", text: $name)` | `<TextField placeholder="Name" value onValueChange>` |
 | `TextField(..., prompt: Text("..."))` | `placeholder="..."` |
 | `TextField(..., axis: .vertical).lineLimit(3...6)` | `<TextField axis="vertical" lineLimit={[3, 6]}>` |
