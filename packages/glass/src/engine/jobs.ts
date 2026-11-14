@@ -26,8 +26,8 @@ export const runHere = <K extends JobKind>(kind: K, input: JobInput<K>, material
   Promise.resolve().then(() => (JOBS[kind] as Handler<JobInput<K>, JobOutput<K>>)(input, material));
 
 /**
- * Pieces come back as 8-bit gray BMP data URLs: blob URLs cost the main thread a synchronous call to the browser each, and PNG
- * encoding queued up across workers at 50-140 ms a map set where an uncompressed BMP takes well under one.
+ * Pieces come back as 8-bit gray BMP data URLs: a blob URL costs the main thread a synchronous call to the browser, and PNG
+ * encoding takes 50-140 ms a map set where an uncompressed BMP takes well under one.
  */
 function encodeMaps(maps: MaterialMaps<ImageData>): MaterialMaps {
   const { channels, ...rest } = maps;

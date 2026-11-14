@@ -20,6 +20,7 @@ export function useGlassSettings(): GlassSettings {
   return useContext(GlassSettingsContext);
 }
 
+// Window width where iOS switches its bars from phone to pad layout.
 const PAD_FROM = 668;
 
 const subscribeResize = (changed: () => void) => {
@@ -27,7 +28,6 @@ const subscribeResize = (changed: () => void) => {
   return () => window.removeEventListener("resize", changed);
 };
 
-/** "auto" is a phone under 668 px of window width, as iOS lays its bars out; on the server, a phone. */
 export function useIdiom(): "phone" | "pad" {
   const { idiom } = useGlassSettings();
   const wide = useSyncExternalStore(
@@ -38,7 +38,6 @@ export function useIdiom(): "phone" | "pad" {
   return idiom === "auto" ? (wide ? "pad" : "phone") : idiom;
 }
 
-/** The material for glass of `variant` under the current settings; null while its tables load. Re-renders when they arrive. */
 export function useMaterial(variant: "regular" | "clear" | "identity", scheme: GlassScheme, tintAmount: number): Material | null {
   useSyncExternalStore(subscribeMaterials, materialsVersion, materialsVersion);
   return variant === "identity" ? null : materialFor(variant, scheme, tintAmount);

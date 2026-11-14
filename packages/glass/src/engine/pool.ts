@@ -46,10 +46,7 @@ const idOf = (material: Material | undefined) => {
   return id;
 };
 
-/**
- * Runs a job in the shared worker pool, or on this thread when workers can't run. Urgent jobs (a drag's frame, a lens a finger is
- * waiting on) jump the queue. `cancel` drops a job no worker has taken yet (then `result` never settles) and says whether it did.
- */
+/** `cancel` drops a job no worker has taken yet and says whether it did; a dropped job's `result` never settles. */
 export function runJob<K extends JobKind>(kind: K, input: JobInput<K>, options: { material?: Material; urgent?: boolean } = {}): { result: Promise<JobOutput<K>>; cancel: () => boolean } {
   const workers = workerPool();
   if (!workers) return { result: runHere(kind, input, options.material), cancel: () => false };

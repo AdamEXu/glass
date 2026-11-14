@@ -1,12 +1,6 @@
 import { filterSpace, P3_TO_SRGB, SRGB_TO_P3 } from "./colorSpace";
 import { edgeDistance } from "./shape";
 
-/**
- * What a control's lifted thumb (`_UILiquidLensView`: the Toggle's, the Slider's) is made of: a static filter over a box larger
- * than the lens (displacement from gray maps, tone added by depth) and textures for the gain and for the shadow it casts.
- * The field's own numbers differ per control; each brings them (ui/switch/lens.ts, ui/slider/lens.ts).
- */
-
 const DSF = 3;
 
 const read = (table: number[], step: number, depth: number) => {
@@ -19,10 +13,9 @@ const read = (table: number[], step: number, depth: number) => {
 
 const capsule = (width: number, height: number) => edgeDistance({ halfWidth: width / 2, halfHeight: height / 2, radius: height / 2, continuous: false });
 
-/** The lens's outline: how large, and how far its filter's box reaches past it. */
 export type ThumbBox = { width: number; height: number; pad: number; bleed: number };
 
-/** Gray, so that Chrome doesn't colour-manage it (validate-in-real-chrome notes); holds gain / gainScale at every depth (table per 0.5 pt). */
+/** Gray so that Chrome doesn't colour-manage it. `gain` is sampled every 0.5 pt of depth. */
 export function thumbGainImage({ width: w, height: h, pad, bleed }: ThumbBox, gain: number[], gainScale: number): ImageData {
   const W = w + 2 * pad + 2 * bleed;
   const H = h + 2 * pad + 2 * bleed;
@@ -46,7 +39,6 @@ export function thumbGainImage({ width: w, height: h, pad, bleed }: ThumbBox, ga
 export type ThumbShade = { amount: number; shift: number; inset: number; sigmaOut: number; sigmaIn: number };
 export type ThumbOutline = { from: number; to: number; alpha: number };
 
-/** The shade over the lens and past it, black at an alpha: a soft ring around a capsule below the lens, and a dark line just outside it. */
 export function thumbShadeImage(w: number, h: number, margin: number, s: ThumbShade, { from, to, alpha }: ThumbOutline): ImageData {
   const W = w + 2 * margin;
   const H = h + 2 * margin;
@@ -63,7 +55,6 @@ export function thumbShadeImage(w: number, h: number, margin: number, s: ThumbSh
       const depth = -lens(x, y).distance;
       const u = -ring(x, y - s.shift).distance;
       const shade = 1 - s.amount * Math.exp(-(u * u) / (2 * (u < 0 ? s.sigmaOut : s.sigmaIn) ** 2));
-      // The outline's coverage of this pixel (antialiased both sides).
       const cover = Math.max(0, Math.min(depth + half, to) - Math.max(depth - half, from)) * DSF;
       image.data[4 * (j * pw + i) + 3] = Math.round(255 * (1 - shade * (1 - alpha * Math.min(1, cover))));
     }
@@ -87,13 +78,12 @@ export async function encodePng(image: ImageData): Promise<string> {
   return `data:image/png;base64,${btoa(binary)}`;
 }
 
-/** `overX`, `overY`: a second field to blend to mid-swell (the Toggle's), `smallX`, `smallY` a third (its small lens's); without them the filter has none to pay for. */
+/** `overX`/`overY` and `smallX`/`smallY`: optional second and third fields to blend toward mid-swell; omit them to skip their cost. */
 export type ThumbMaps = { mapX: string; mapY: string; overX?: string; overY?: string; smallX?: string; smallY?: string; gain: string };
 export type ThumbFilterSpec = {
   /** Without the display space's suffix, which this adds. */
   id: string;
   defsClass: string;
-  /** The filter's box, its images reaching `bleed` past it. */
   width: number;
   height: number;
   bleed: number;
@@ -102,9 +92,9 @@ export type ThumbFilterSpec = {
   gainScale: number;
   soft: number;
   /**
-   * Chrome converts a displacement map's colours into a P3 display's before reading them, so the x map's channel leaks into the y's and
-   * back (grays alone survive): a vertical line bends where the map pushes vertically. This converts the map the other way first, with
-   * blue at the middle gray to stay in gamut. Maps must then keep to about 0.22..0.78 (field scale >= 34 for +-9.5 pt).
+   * Chrome converts a displacement map's colours into a P3 display's space before reading them, so the x channel leaks
+   * into y and back (only grays survive). This converts the map the other way first, with blue at mid gray to stay in
+   * gamut; maps must then keep to about 0.22..0.78.
    */
   mapInverse?: boolean;
 };
@@ -112,10 +102,10 @@ export type ThumbFilterSpec = {
 const SVG = "http://www.w3.org/2000/svg";
 const filters = new Map<string, string>();
 const defsByClass = new Map<string, SVGSVGElement>();
-/** The filter's displacements, to scale per frame during a swell; only while it changes (a static filter costs least). */
+/** Scaled per frame only during a swell: a static filter costs least. */
 const displacements = new Map<string, Element[]>();
 
-/** The field through a filter drawn at `sx` x `sy` of its size (the transform scales its displacement too), `overshoot` and `small` of the way to its second and third. */
+/** `sx`, `sy`: the filter's drawn scale, which also scales its displacement. */
 export function setThumbField(url: string, mapScale: number, strength: number, overshoot: number, sx: number, sy: number, small = 0) {
   const scale = (mapScale * strength) / ((sx + sy) / 2);
   const text = (Math.round(scale * 8) / 8).toFixed(3);
@@ -126,7 +116,7 @@ export function setThumbField(url: string, mapScale: number, strength: number, o
       if (el.getAttribute("scale") !== text) el.setAttribute("scale", text);
       continue;
     }
-    // "…Blend": the rest field against the others; "…Side": the second against the third (only one of them is ever in use).
+    // "...Blend" mixes the rest field with the others; "...Side" mixes the second with the third (only one is ever in use).
     const side = el.getAttribute("result")!.endsWith("Side");
     const [k2, k3] = side ? [over, less] : el.getAttribute("in2")!.endsWith("Side") ? [1 - over - less, 1] : [1 - over, over];
     if (el.getAttribute("k2") !== String(k2) || el.getAttribute("k3") !== String(k3)) {
@@ -136,7 +126,6 @@ export function setThumbField(url: string, mapScale: number, strength: number, o
   }
 }
 
-/** The one filter a kind of thumb uses, per its id (scheme) and display space, built once as DOM (static: only a lifted thumb draws it). */
 export function thumbFilter({ id: base, defsClass, width, height, bleed, maps, mapScale, gainScale, soft, mapInverse = false }: ThumbFilterSpec): string {
   const p3 = filterSpace() === "p3";
   const id = `${base}${p3 ? "-p3" : ""}`;
@@ -165,8 +154,8 @@ export function thumbFilter({ id: base, defsClass, width, height, bleed, maps, m
     if (name === "feDisplacementMap" || /(Blend|Side)$/.test(values.result?.toString() ?? "")) bends.push(el);
   };
   const image = (href: string, result: string) => add("feImage", { href, x: -bleed, y: -bleed, width: width + 2 * bleed, height: height + 2 * bleed, preserveAspectRatio: "none", result });
-  // Two samples half a device pixel apart (Chrome's displacement takes the nearest pixel, and straight edges wobble by a
-  // whole one; iOS samples smoothly). Each with its own map images: a result used twice is evaluated twice anyway.
+  // Two samples half a device pixel apart: Chrome's displacement takes the nearest pixel, so straight edges wobble by a
+  // whole one where iOS samples smoothly. Each has its own map images since a result used twice is evaluated twice anyway.
   const half = 0.5 / window.devicePixelRatio / mapScale;
   for (const [name, shift] of [["a", 0], ["b", half]] as const) {
     const map = (x: string, y: string, tag: string) => {
@@ -194,7 +183,6 @@ export function thumbFilter({ id: base, defsClass, width, height, bleed, maps, m
   add("feComposite", { in: "aBent", in2: "bBent", operator: "arithmetic", k2: 0.5, k3: 0.5, result: "sharp" });
   add("feGaussianBlur", { in: "sharp", stdDeviation: soft, edgeMode: "duplicate", result: "bent" });
   if (p3) add("feColorMatrix", { in: "bent", "color-interpolation-filters": "linearRGB", type: "matrix", values: P3_TO_SRGB, result: "levels" });
-  // Light added in inverse proportion to the luma under it.
   add("feColorMatrix", { in: p3 ? "levels" : "bent", type: "matrix", values: "-0.2126 -0.7152 -0.0722 0 1  -0.2126 -0.7152 -0.0722 0 1  -0.2126 -0.7152 -0.0722 0 1  0 0 0 0 1", result: "inverse" });
   image(maps.gain, "gain");
   add("feComposite", { in: "gain", in2: "inverse", operator: "arithmetic", k1: gainScale / 255, result: "light" });

@@ -1,61 +1,42 @@
 /**
- * The shape of a glass container (SwiftUI `GlassEffectContainer`): its
- * members' shapes merged into one, as iOS's CASDFLayer does. Measured on
- * iOS 27.2 (tools/fit_smin.py, tools/container_model.py):
+ * A `GlassEffectContainer`'s members merged into one shape, as measured on iOS:
  *
- * - Members are folded in order with a quadratic smooth minimum of their
- *   signed distances. Its width is the container's `spacing` (the layer's
- *   `smoothness`) scaled by how opposed the two shapes' outward normals are,
- *   k (1 − nₐ·n_b) / 2: shapes facing each other across a gap bridge with the
- *   full width; where they overlap (normals alike) they barely blend, so
- *   overlapping glass does not swell. Two 60 pt circles part at a gap of
- *   about k / 2.
- * - Normals (and the lens's sampling direction, and each member's tint) are
- *   blended with the same weight as the distances.
+ * - Members are folded in order with a quadratic smooth minimum of their signed distances. Its width is the
+ *   container's spacing scaled by how opposed the two shapes' outward normals are, k (1 - nₐ·n_b) / 2: shapes facing
+ *   each other across a gap bridge with the full width, while overlapping ones (normals alike) barely blend, so
+ *   overlapping glass does not swell.
+ * - Normals, the lens's sampling direction and each member's tint are blended with the same weight as the distances.
  */
 import { type EdgeDistance, edgeDistance } from "./shape";
 
 export type SceneShape = {
-  /** Top-left corner and size in pt, in the scene's coordinates. */
   x: number;
   y: number;
   width: number;
   height: number;
-  /** Corner radius in pt, already clamped to half the smaller side. */
   radius: number;
   continuous: boolean;
   /** Index into the scene's tints, or -1 for none. */
   tint: number;
-  /** The size whose tables draw it, default its own: pressed glass keeps its resting size's lens and rim, in pt. */
   tableSize?: number;
 };
 
 export type Scene = {
   shapes: SceneShape[];
-  /** The container's spacing (pt): the smooth union's width. */
+  /** The container's spacing: the smooth union's width. */
   smoothness: number;
 };
 
-/**
- * The merged field at a point: signed distance (pt), outward normal, the
- * field's gradient (g: its length, 1 off the bridges), lens sampling
- * direction, tint and member weights.
- */
+/** `g`: the field's gradient length, 1 off the bridges. `lx`, `ly`: the lens sampling direction. */
 export type SceneSample = EdgeDistance & { g: number; lx: number; ly: number; tints: number[]; members: number[] };
 
 /**
- * The material's size for a container: iOS draws all its members with one
- * material, that of the member with the largest smaller side (a 44 pt circle
- * next to a 200 pt panel looks like the panel's glass).
+ * iOS draws all of a container's members with one material, that of the member with the largest smaller side (a small
+ * circle next to a panel looks like the panel's glass).
  */
 export const tableSizeOf = (s: { width: number; height: number; tableSize?: number }) => s.tableSize ?? Math.min(s.width, s.height);
 export const sceneSize = (shapes: { width: number; height: number; tableSize?: number }[]) => Math.max(...shapes.map(tableSizeOf));
 
-/**
- * The field of `shapes` (a cluster of a scene). `pulls` are the lens's pull
- * toward each member's center (material tables, by its size); `tintCount`
- * the number of scene tints. Samples carry each member's weight (`members`).
- */
 export function sceneField(shapes: SceneShape[], smoothness: number, pulls: number[], tintCount: number, table?: (shape: SceneShape) => DistanceTable): (x: number, y: number) => SceneSample {
   const members = shapes.map((shape, index) => {
     const halfWidth = shape.width / 2;
@@ -67,14 +48,13 @@ export function sceneField(shapes: SceneShape[], smoothness: number, pulls: numb
       halfHeight,
       tint: shape.tint,
       pull: pulls[index],
-      // Circular corners (circles, capsules drawn circular) inline below; continuous ones through shape.ts.
       circular: !shape.continuous || shape.radius <= 0,
       radius: shape.radius,
       distance: edgeDistance({ halfWidth, halfHeight, radius: shape.radius, continuous: shape.continuous }),
       table: !shape.continuous || shape.radius <= 0 ? undefined : table?.(shape),
     };
   });
-  // Two samples, reused for every point: the union so far and the member being folded in (this runs per pixel).
+  // Reused for every point: this runs per pixel.
   const blank = (): SceneSample => ({ distance: 0, nx: 0, ny: 0, g: 1, lx: 0, ly: 0, tints: new Array<number>(tintCount).fill(0), members: new Array<number>(members.length).fill(0) });
   const acc = blank();
   const next = blank();
@@ -86,7 +66,7 @@ export function sceneField(shapes: SceneShape[], smoothness: number, pulls: numb
     let nx: number;
     let ny: number;
     if (m.circular) {
-      // shape.ts's circularDistance, without Math.hypot (slow, and this runs per pixel per member).
+      // circularDistance inlined without Math.hypot, which is slow per pixel per member.
       const qx = Math.abs(px) - (m.halfWidth - m.radius);
       const qy = Math.abs(py) - (m.halfHeight - m.radius);
       if (qx > 0 && qy > 0) {
@@ -104,7 +84,6 @@ export function sceneField(shapes: SceneShape[], smoothness: number, pulls: numb
         ny = py < 0 ? -1 : 1;
       }
     } else if (m.table && Math.abs(px) < m.table.halfWidth && Math.abs(py) < m.table.halfHeight) {
-      // The distance's table (bilinear), per member: squircle corners are what made this slow.
       const t = m.table;
       const fx = px + t.halfWidth;
       const fy = py + t.halfHeight;
@@ -142,8 +121,8 @@ export function sceneField(shapes: SceneShape[], smoothness: number, pulls: numb
     for (let i = 0; i < out.tints.length; i += 1) out.tints[i] = i === m.tint ? 1 : 0;
     for (let i = 0; i < out.members.length; i += 1) out.members[i] = i === index ? 1 : 0;
   };
-  // A member whose box is at least `smoothness` farther than the union so far cannot change it (the smooth
-  // minimum is the plain one past that): skipped. Box distance never exceeds the shape's.
+  // A member whose box is at least `smoothness` farther than the union so far cannot change it: past that the smooth
+  // minimum is the plain one, and box distance never exceeds the shape's.
   const boxDistance = (m: (typeof members)[number], x: number, y: number) => {
     const bx = Math.max(0, Math.abs(x - m.cx) - m.halfWidth);
     const by = Math.max(0, Math.abs(y - m.cy) - m.halfHeight);
@@ -156,8 +135,7 @@ export function sceneField(shapes: SceneShape[], smoothness: number, pulls: numb
       one(i, x, y, next);
       smoothUnion(acc, next, smoothness, acc);
     }
-    // Each member's tint stays on its own shape, its edge soft a little past the outline, whatever the bridge's width
-    // (measured, tinted circle bridged to plain glass at spacing 40: all tint to 2 pt out, none from 8).
+    // As on iOS, each member's tint stays on its own shape, softening just past the outline, whatever the bridge's width.
     if (tintCount) {
       acc.tints.fill(0);
       for (let i = 0; i < members.length; i += 1) {
@@ -172,10 +150,9 @@ export function sceneField(shapes: SceneShape[], smoothness: number, pulls: numb
   };
 }
 
-/** A tint fades over these distances from its member's outline (pt). */
 const TINT_EDGE = [2, 8];
 
-/** A shape's distance and normal at 1 px per pt around it (`halfWidth` × `halfHeight` from its center), for a field evaluated many times. */
+/** A shape's distance and normal at 1 px per pt, `halfWidth` × `halfHeight` around its center. */
 export type DistanceTable = { halfWidth: number; halfHeight: number; columns: number; data: Float32Array };
 
 export function distanceTable(shape: SceneShape, pad: number): DistanceTable {
@@ -197,20 +174,18 @@ export function distanceTable(shape: SceneShape, pad: number): DistanceTable {
   return { halfWidth, halfHeight, columns, data };
 }
 
-/** The quadratic smooth minimum of two samples, its width scaled by how opposed their normals are, into `out` (may be `a`). */
+/** `out` may be `a`. */
 export function smoothUnion(a: SceneSample, b: SceneSample, smoothness: number, out: SceneSample): SceneSample {
-  // With a's gradient as it is, not renormalized: at a bridge's saddle (three shapes meeting) its direction flips, which
-  // would jump this width, and the outline with it (notches iOS doesn't have). One shape's has length 1.
+  // a's gradient is not renormalized: at a bridge's saddle (three shapes meeting) its direction flips, which would jump
+  // this width and notch the outline, which iOS doesn't do.
   const k = (smoothness * (1 - a.g * b.g * (a.nx * b.nx + a.ny * b.ny))) / 2;
   if (k <= 1e-6 || Math.abs(a.distance - b.distance) >= k) {
     if (b.distance < a.distance) copySample(b, out);
     else if (out !== a) copySample(a, out);
     return out;
   }
-  // h: a's share of the blend (1 where a is the nearer by k or more, 0.5 at a = b).
   const h = Math.min(1, Math.max(0, 0.5 + (0.5 * (b.distance - a.distance)) / k));
   const mix = (p: number, q: number) => q + (p - q) * h;
-  // The gradient of the smooth minimum is h ∇a + (1 − h) ∇b exactly.
   const gx = mix(a.g * a.nx, b.g * b.nx);
   const gy = mix(a.g * a.ny, b.g * b.ny);
   const g = Math.sqrt(gx * gx + gy * gy);
@@ -219,8 +194,7 @@ export function smoothUnion(a: SceneSample, b: SceneSample, smoothness: number, 
   out.nx = gx / n;
   out.ny = gy / n;
   out.g = g;
-  // The lens follows the field's gradient, not renormalized: where the two shapes' gradients cancel (the
-  // saddle in a bridge) the lens fades out instead of flipping across it.
+  // Not renormalized: where the two gradients cancel (the saddle in a bridge) the lens fades out instead of flipping.
   out.lx = mix(a.lx, b.lx);
   out.ly = mix(a.ly, b.ly);
   for (let i = 0; i < out.tints.length; i += 1) out.tints[i] = mix(a.tints[i], b.tints[i]);
@@ -239,12 +213,6 @@ function copySample(from: SceneSample, to: SceneSample) {
   for (let i = 0; i < to.members.length; i += 1) to.members[i] = from.members[i];
 }
 
-/**
- * Members whose fields meet within `reach` pt of their outlines, as groups
- * (indices): the union blends two shapes only where both distances are
- * within the smoothness of each other, so shapes further apart than
- * smoothness + 2 reach are drawn as they are.
- */
 export function clusters(shapes: SceneShape[], smoothness: number, reach: number): number[][] {
   const parent = shapes.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
@@ -289,11 +257,7 @@ export function clusters(shapes: SceneShape[], smoothness: number, reach: number
 
 type Box = { x: number; y: number; width: number; height: number };
 
-/**
- * Where a scene's merged field differs from its members drawn apart: the overlaps of pairs of boxes grown by
- * `reach` + smoothness (the blend needs both distances within the smoothness of each other, and only shows within
- * `reach` of the outline), joined until no two touch. `shapes`: the members reaching each region.
- */
+/** Where a scene's merged field differs from its members drawn apart, joined until no two regions touch. */
 export function scenePatches(shapes: SceneShape[], smoothness: number, reach: number): { region: Box; shapes: number[] }[] {
   // The blend needs |a - b| < k and shows at (a + b) / 2 - k / 4 < reach: neither distance past reach + 3 k / 4.
   const by = reach + (3 * smoothness) / 4 + 1;
@@ -335,12 +299,11 @@ export function scenePatches(shapes: SceneShape[], smoothness: number, reach: nu
 }
 
 /**
- * The gap past which two shapes can't change each other's drawing: the union is at least min(a, b) less k h (1 - h), so
- * it can reach within `reach` of the outline between them only if gap / 2 - k / 4 < reach (the widest k is the smoothness).
+ * The gap past which two shapes can't change each other's drawing: the union is at least min(a, b) - k h (1 - h), so it
+ * comes within `reach` of the outline between them only if gap / 2 - k / 4 < reach.
  */
 const blendLimit = (smoothness: number, reach: number) => 2 * reach + smoothness / 2 + 1;
 
-/** Members that can change each other's drawing, as groups (indices), each drawn with its own filter while moving. */
 export function liveClusters(shapes: SceneShape[], smoothness: number, reach: number): number[][] {
   const parent = shapes.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));

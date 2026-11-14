@@ -7,17 +7,11 @@ import { ensureSpaceLayers, type FilterSpace, filterSpace, P3_TO_SRGB, SPACE_LAY
 const TO_SRGB = `url(#${SPACE_LAYERS.toSrgb})`;
 const TO_DISPLAY = `url(#${SPACE_LAYERS.toDisplay})`;
 
-/** The space backdrop filters run in (engine/colorSpace.ts); "srgb" on the server and in the first render. */
 export function useFilterSpace(): FilterSpace {
   return useSyncExternalStore(subscribeFilterSpace, filterSpace, () => "srgb");
 }
 
-/**
- * A `<filter>` whose primitives run in sRGB whatever the display: on a P3
- * display the backdrop is converted to sRGB before `children` and their
- * result back after. `children` must read the backdrop as the default input,
- * not by `SourceGraphic`.
- */
+/** `children` must read the backdrop as the default input, not `SourceGraphic`, or they skip the P3 to sRGB conversion. */
 export function SrgbFilter({ children, ...props }: SVGProps<SVGFilterElement> & { children: ReactNode }) {
   const p3 = useFilterSpace() === "p3";
   return (
@@ -30,15 +24,12 @@ export function SrgbFilter({ children, ...props }: SVGProps<SVGFilterElement> & 
 }
 
 /**
- * Children blended in sRGB on a P3 display (engine/colorSpace.ts SPACE_LAYERS):
- * a backdrop layer turning what is under the box into sRGB levels, the
- * children, and one turning it all back. Colors drawn by the children must be
- * written with `spellInSrgb` while `active`. Off (or in sRGB) it renders the
- * children alone. The children must be positioned (they paint in order with
- * the layers), and nothing between here and the page may be a backdrop root
- * (opacity, filter, mask, clip-path).
+ * While `active`, colors drawn by the children must be written with
+ * `spellInSrgb`. The children must be positioned (they paint in order with the
+ * conversion layers), and nothing between here and the page may be a backdrop
+ * root (opacity, filter, mask, clip-path), or the layers read nothing.
  */
-export function SrgbBlend({ active, live = false, style, children }: { active: boolean; /** Comes and goes with a touch: never baked. */ live?: boolean; style?: CSSProperties; children: ReactNode }) {
+export function SrgbBlend({ active, live = false, style, children }: { active: boolean; live?: boolean; style?: CSSProperties; children: ReactNode }) {
   useLayoutEffect(() => {
     if (active) ensureSpaceLayers();
   }, [active]);

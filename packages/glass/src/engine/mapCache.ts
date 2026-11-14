@@ -4,22 +4,15 @@ import type { MaterialMaps } from "./maps";
 import type { MapRequest } from "./rasterize";
 
 /**
- * Maps, shared by every glass of the same material, shape and margins, and
- * built off the main thread (engine/mapBuilder.ts): a glass that comes back
- * to a size it had, or a second one of a size already on screen, gets them at
- * once. Kept while in use, and the last `MAP_CACHE_SIZE` unused ones after
- * that; maps nobody waits for any more are not built (a glass resizing every
- * frame only builds the sizes it rests at long enough for a worker).
+ * Kept while in use, and the last `MAP_CACHE_SIZE` unused ones after that. Maps nobody waits for any more are not built,
+ * so a glass resizing every frame only builds the sizes it rests at long enough for a worker.
  */
 type CachedMaps = { maps: Promise<MaterialMaps>; users: number; cancel: () => boolean };
 const mapCache = new WeakMap<Material, Map<string, CachedMaps>>();
 const unused: { material: Material; key: string }[] = [];
 const MAP_CACHE_SIZE = 48;
 
-/**
- * Hold the maps for `request` (built if new); `ready` gets them once built.
- * Returns the release.
- */
+/** Returns the release. */
 export function acquireMaps(material: Material, request: MapRequest, ready: (maps: MaterialMaps) => void): () => void {
   const key = JSON.stringify(request);
   let byKey = mapCache.get(material);
@@ -42,7 +35,6 @@ export function acquireMaps(material: Material, request: MapRequest, ready: (map
     live = false;
     held.users -= 1;
     if (held.users > 0) return;
-    // Not started yet: drop it rather than build maps nobody waits for.
     if (held.cancel()) {
       byKey.delete(key);
       return;

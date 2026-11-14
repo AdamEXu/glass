@@ -4,24 +4,16 @@ import field from "./lens-field.json";
 import { SWITCH_SIZE } from "./physics";
 
 /**
- * The lifted thumb's optics, measured on the iOS 27.2 simulator with its track hidden (tools/switch/field.py, tone.py,
- * fit_shade.py), a pt of the lifted lens (58 x 38.33). There is no chromatic dispersion and no frost here (unlike the tab
- * bar's lens): every channel samples the same place, through one static filter, with a textured layer for the shade.
- * - the field is the sim's own, per pixel (lens-field.json, tools/switch/build_field.py, corrected for what Chrome does with
- *   it): outward along a normal between the capsule's and an ellipse's (gradientOvalization 0.5), inward over the outer
- *   ~1.5 pt (-4.5 pt at the rim, a thin mirrored strip), the most at ~5.5 pt in (3.9 pt), tapering to nothing on the spine;
- *   past the lifted size it's another (`over`: a stronger mirror, a third of the body), and under ~.7 of the lift another again (`small`: no mirror,
- *   a ramp to ~6 pt at 9 pt in), each a table by depth (build_field.py, from lens_field.py --fit: swl-field-*);
- * - `gain`: at every depth (every 0.5 pt) a light is added in inverse proportion to what is under it:
- *   out = in + gain (1 - luma), in levels and encoded luma: black gets it all, white none. 25 levels over the
- *   middle, 66 on the rim's bright line;
- * - `shade`: a layer of black at an alpha, multiplying everything, inside and out: the lens's shadow, a soft ring around a capsule below it, seen
- *   through the lens at the top and past it at the bottom: `amount` x gauss(distance from the ring / sigma);
+ * The lifted thumb's optics, measured on iOS, in pt of the lifted lens. No dispersion and no frost: every channel samples
+ * the same place through one static filter. The field (lens-field.json) has three maps by lift: the lifted lens's, `over`
+ * past the lifted size and `small` below it.
+ * - `gain`: per 0.5 pt of depth, light added in inverse proportion to what is under it, out = in + gain (1 - luma), in levels.
+ * - `shade`: black multiplied over everything, a soft ring around a capsule below the lens: `amount` x gauss(distance / sigma).
  * - `outline`: a dark line just outside the lens, multiplied.
  */
 export const SWITCH_OPTICS = {
   gain: [60, 66, 43, 32, 30, 29.5, 29, 28, 27, 26.5, 26, 25.5, 25, 25],
-  /** A pixel's worth of softness (pt): iOS's magnified edges are smooth, Chrome's displacement takes the nearest pixel. */
+  /** pt of blur: iOS's magnified edges are smooth, Chrome's displacement takes the nearest pixel. */
   soft: 0.16,
   shade: {
     light: { amount: 0.081, shift: 6.82, inset: 1.57, sigmaOut: 3.64, sigmaIn: 3.83 },
@@ -31,10 +23,8 @@ export const SWITCH_OPTICS = {
 };
 export type SwitchOptics = typeof SWITCH_OPTICS;
 
-/** The filter's box reaches this far (pt) past the lifted lens; it is clipped to the capsule. */
 export const SWITCH_LENS_PAD = 4;
 export const SWITCH_FROST_PAD = 16;
-/** The shade's image reaches this far (pt) past the lifted lens: the shadow goes no farther. */
 export const SWITCH_SHADE_MARGIN = 24;
 const BLEED = 2;
 /** Gain images hold gain / GAIN_SCALE; displacement images 0.5 + offset / MAP_SCALE. */
@@ -58,7 +48,6 @@ export function switchMaps(optics: SwitchOptics = SWITCH_OPTICS): Promise<Switch
   return maps;
 }
 
-/** The filter's box and the shade's (pt). */
 export const SWITCH_LENS_BOX = {
   width: SWITCH_SIZE.liftedWidth + 2 * SWITCH_LENS_PAD,
   height: SWITCH_SIZE.liftedHeight + 2 * SWITCH_LENS_PAD,

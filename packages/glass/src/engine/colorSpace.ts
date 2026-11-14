@@ -1,25 +1,16 @@
 import { globalId } from "../internal/ids";
 
 /**
- * The color space backdrop filters run in. Chrome composites the page in the
- * display's space (Display P3 on a P3 Mac; sRGB only when forced with
- * --force-color-profile=srgb, as Playwright launches it) and hands a backdrop
- * filter the backdrop encoded in that space, then shows the filter's output as
- * that space: sRGB red reaches a filter as (234, 51, 35) on a P3 display.
- * `color-interpolation-filters` only picks the transfer curve (sRGB's, which
- * Display P3 shares), never the primaries.
+ * Chrome composites the page in the display's space (Display P3 on a P3 Mac; sRGB only when forced with
+ * --force-color-profile=srgb) and hands a backdrop filter the backdrop encoded in that space: sRGB red reaches a filter
+ * as (234, 51, 35) on a P3 display. `color-interpolation-filters` only picks the transfer curve, never the primaries.
  *
- * Every color step of the glass and the bars was fit in sRGB against iOS's
- * sRGB screenshots, so on a P3 display each filter converts its input to sRGB
- * first and its result back (scripts/colorspace/probe.mjs measures this):
- * a 3×3 matrix on linear light, in a linearRGB primitive (Chrome fuses it
- * with neighbouring color primitives). A round trip through color primitives
- * alone is exact, but composites write 8-bit targets, so values that cross
- * one in sRGB come back within a level or two (scripts/colorspace/probe2.mjs,
- * bisect.mjs). In sRGB the conversions are left out and nothing changes.
+ * Every color step was fit in sRGB against iOS's sRGB screenshots, so on a P3 display each filter converts its input to
+ * sRGB first and its result back, as a 3×3 matrix in a linearRGB primitive (Chrome fuses it with neighbouring color
+ * primitives). A round trip through color primitives alone is exact, but composites write 8-bit targets, so values
+ * that cross one come back within a level or two.
  *
- * A wide-gamut display that is not P3 (`color-gamut: rec2020`) also matches
- * here and is treated as P3.
+ * A wide-gamut display that is not P3 (rec2020) also matches the query and is treated as P3.
  */
 export type FilterSpace = "srgb" | "p3";
 
@@ -29,7 +20,6 @@ export function filterSpace(): FilterSpace {
   return typeof window !== "undefined" && window.matchMedia(QUERY).matches ? "p3" : "srgb";
 }
 
-/** Calls `onChange` when the space changes (the window moved to another display); returns the unsubscribe. */
 export function subscribeFilterSpace(onChange: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const query = window.matchMedia(QUERY);
@@ -37,23 +27,18 @@ export function subscribeFilterSpace(onChange: () => void): () => void {
   return () => query.removeEventListener("change", onChange);
 }
 
-/** Linear Display P3 to linear sRGB (D65, no adaptation), as feColorMatrix values. */
+/** Linear, D65, no adaptation. */
 export const P3_TO_SRGB = "1.2249402 -0.2249402 0 0 0  -0.042057 1.042057 0 0 0  -0.0196376 -0.078636 1.0982736 0 0  0 0 0 1 0";
-/** Linear sRGB to linear Display P3. */
 export const SRGB_TO_P3 = "0.822462 0.177538 0 0 0  0.0331942 0.9668058 0 0 0  0.0170826 0.0723974 0.9105199 0 0  0 0 0 1 0";
 
 /**
- * CSS blends (alpha, opacity, gradients) happen in the same space: on a P3
- * display, white at 0.3 over sRGB red comes out 255,103,94 where iOS (and
- * Chrome in sRGB) gives 255,77,77 (scripts/colorspace/probe-blend.mjs). To
- * blend in sRGB, content goes between two backdrop layers (SrgbBlend): the
- * first turns what is under it into sRGB levels, the last turns the result
- * back. In between, colors are written with their sRGB levels as Display P3
- * (`spellInSrgb`), which Chrome then stores as they are.
+ * CSS blends (alpha, opacity, gradients) happen in the display's space too: on a P3 display, white at 0.3 over sRGB red
+ * comes out 255,103,94 where iOS gives 255,77,77. To blend in sRGB, content goes between two backdrop layers: the first
+ * turns what is under it into sRGB levels, the last turns the result back. In between, colors are written with their
+ * sRGB levels as Display P3 (`spellInSrgb`), which Chrome then stores as they are.
  */
 export const SPACE_LAYERS = { toSrgb: globalId("glass-space-to-srgb"), toDisplay: globalId("glass-space-to-display") } as const;
 
-/** The two backdrop filters of SPACE_LAYERS: added once to the page. */
 export function ensureSpaceLayers() {
   if (typeof document === "undefined" || document.getElementById(SPACE_LAYERS.toSrgb)) return;
   const ns = "http://www.w3.org/2000/svg";
@@ -84,8 +69,8 @@ const parseMatrix = (values: string) => {
 const product = (a: number[][], b: number[][]) => a.map((row) => [0, 1, 2].map((j) => row[0] * b[0][j] + row[1] * b[1][j] + row[2] * b[2][j]));
 
 /**
- * The id of a backdrop filter (added once to the page) applying c + g c + s (c - L) + t in linear sRGB, one fused colour primitive: pressed glass's exposure (container/motion.ts pressGlow).
- * Its primaries are the display's, so on P3 it's the sRGB matrix between the two conversions: no clipping between them.
+ * c + g c + s (c - L) + t in linear sRGB as one fused colour primitive. On P3 the sRGB matrix is sandwiched between the
+ * two conversions in a single matrix, so nothing clips between them.
  */
 export function exposureFilter(g: number, s: number, t: number, space: FilterSpace): string {
   const id = globalId(`glass-exposure-${space}-${g.toFixed(4)}-${s.toFixed(4)}-${t.toFixed(4)}`.replaceAll(".", "_"));
@@ -108,7 +93,7 @@ export function exposureFilter(g: number, s: number, t: number, space: FilterSpa
   return id;
 }
 
-/** A CSS color (parsed, 0-1 sRGB) written for inside an SrgbBlend: its sRGB levels as Display P3. */
+/** For use inside an sRGB blend layer: the color's sRGB levels written as Display P3. */
 export function spellInSrgb({ r, g, b, a }: { r: number; g: number; b: number; a: number }): string {
   const f = (v: number) => Number(v.toFixed(5));
   return `color(display-p3 ${f(r)} ${f(g)} ${f(b)}${a < 1 ? ` / ${f(a)}` : ""})`;

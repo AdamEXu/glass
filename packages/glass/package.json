@@ -20,7 +20,8 @@
       "import": "./dist/index.js"
     },
     "./styles.css": "./dist/styles.css",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./worker.js": "./dist/worker.js"
   },
   "scripts": {
     "build": "node build.ts",

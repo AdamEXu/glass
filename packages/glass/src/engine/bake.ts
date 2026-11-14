@@ -2,48 +2,37 @@ import { createContext, useContext, useLayoutEffect, useState, type RefObject } 
 import { bakeEnabled } from "../internal/testing";
 
 /**
- * Glass whose backdrop can't change under it. A backdrop filter runs again every frame the page moves (~65 render passes per
- * glass, whatever it reads), but glass in a list row moves with all it reads: the row, the rows before it, and the page's flat
- * colour behind. So at rest a bake draws it once, into the scroller's own tiles: the same filters, as plain `filter:` on a copy
- * of what's under it (nothing composited, so Chrome rasterizes it with the page and just moves those tiles). The same pixels,
- * and no passes at all while scrolling.
+ * Baking: a backdrop filter runs again every frame the page moves (~65 render passes per glass), but glass in a list row
+ * moves with everything it reads. So at rest a bake draws it once into the scroller's own tiles: the same filters, as plain
+ * `filter:` on a copy of what paints before it. Nothing is composited, so Chrome rasterizes it with the page and scrolling
+ * costs no passes at all.
  *
- * What's under it is what's painted before it (rows after it paint over its margin: they aren't in its backdrop), so the copy
- * holds, in paint order, what lies in reach of its layer box, with the glass before it as they're baked themselves.
- *
- * Anything that could change the backdrop puts the glass in reach back on its live filters (`data-live`) until things have
- * been still for a moment: a press, a mutation or an animation near it. A backdrop that doesn't move with the glass (no flat
- * colour under the root, or something else there) never bakes.
- *
- * The root needs nothing painted over it that glass could read (bars are above, and aren't read), and is told by `useBakeRoot`.
+ * Anything that could change the backdrop (a press, a mutation or an animation near it) puts the glass back on its live
+ * filters (`data-live`) until things are still. A backdrop that doesn't move with the glass (no flat colour under the root)
+ * never bakes, and nothing glass could read may paint over the root.
  */
 export type BakeLayers = {
-  /** The layer box, on screen (px). */
   box: DOMRect;
-  /** `url(#...)` filters, first stage first. */
   filters: string[];
-  /** Only this much of the result is drawn (on screen, px): as far as the glass changes anything. */
+  /** Only this much of the result is drawn: as far as the glass changes anything. */
   reach?: DOMRect;
-  /** Drawn between the filters' first and second stage, moved with the box: an SrgbBlend's children. */
+  /** Drawn between the filters' first and second stage: an SrgbBlend's children. */
   content?: HTMLElement[];
 };
 
 export type BakeMember = {
-  /** The glass or blend (or its parent): carries `data-baked` and `data-live`. */
+  /** Carries `data-baked` and `data-live`. */
   element: HTMLElement;
-  /** Empty, in paint order where the layers are: the bake goes in here. */
+  /** Empty, and in paint order where the layers are. */
   host: HTMLElement;
-  /** Its content is in the bake (an SrgbBlend's): a change in it is a change to the bake. */
   flat?: boolean;
-  /** Its layers now; null when they're not drawable as they stand (maps building, no box). */
+  /** Null when not drawable as they stand (maps building, no box). */
   layers: () => BakeLayers | null;
 };
 
 export type BakeApi = {
   register: (member: BakeMember) => () => void;
-  /** Something about a member may have changed: look again soon. */
   touch: () => void;
-  /** A press is on this member: live until released. */
   hold: (element: HTMLElement, held: boolean) => void;
 };
 
@@ -53,38 +42,29 @@ const BakeContext = createContext<BakeApi | null>(null);
 export const BakeProvider = BakeContext.Provider;
 export const useBake = () => useContext(BakeContext);
 
-/**
- * A root for what's inside `root` (a List's element), as a context value: `<BakeProvider value={bake}>`. `rigid`: the backdrop is inside the root too, in one
- * piece with its glass (a page that scrolls with its background), so it needn't be a flat colour.
- */
+/** `rigid`: the backdrop is inside the root too and moves with its glass, so it needn't be a flat colour. */
 export function useBakeRoot(root: RefObject<HTMLElement | null>, { rigid = false }: { rigid?: boolean } = {}) {
   const [bake, setBake] = useState<BakeRoot | null>(null);
   useLayoutEffect(() => {
     const made = createBakeRoot(rigid);
-    // Only on the client, once mounted: server and first render agree.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    // Only once mounted, so the server and first render agree.
     setBake(made);
     return made && root.current ? made.attach(root.current) : undefined;
   }, [root, rigid]);
   return bake;
 }
 
-/** Quiet for this long (ms) before anything's baked again. */
 const QUIET = 300;
-/** A menu source's label found clear of all glass isn't looked at again for this long (ms): a scroll may bring it into reach, and no open lasts longer. */
+/** ms a menu source's label found clear of all glass is ignored: no open lasts longer, and a scroll may bring it into reach. */
 const CLEAR_FOR = 1000;
 
 type Entry = BakeMember & { baked: string; live: boolean; held: boolean };
 
-/**
- * Off with `?nobake`, and at a scale other than 1, 2 or 4: a layer's snap to the device's pixels can't be worked out from layout at 3x
- * (emulated: 1/64 of a CSS px doesn't hold a device pixel; 436.625 snaps down a third, 371.96 and 501.29 to the nearest), so a bake would sit a pixel off.
- */
+/** At scales other than 1, 2 or 4 a layer's snap to device pixels can't be worked out from layout, so a bake would sit a pixel off. */
 const disabled = () => !bakeEnabled() || ![1, 2, 4].includes(window.devicePixelRatio);
 
 const hit = (a: { left: number; right: number; top: number; bottom: number }, b: { left: number; right: number; top: number; bottom: number }) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
-/** The flat colour under `root`: the nearest opaque background above it, if nothing else is in between. */
 function flatBackdrop(root: HTMLElement): string | null {
   const chain: Element[] = [];
   let color: string | null = null;
@@ -101,7 +81,6 @@ function flatBackdrop(root: HTMLElement): string | null {
     if (parsed && parsed[3] > 0) return null;
   }
   if (!color) return null;
-  // Nothing else painted between them, at a point of the root that's on screen.
   const r = root.getBoundingClientRect();
   const x = Math.min(Math.max(r.left + r.width / 2, 1), innerWidth - 1);
   const y = Math.min(Math.max(r.top + 1, 1), innerHeight - 1);
@@ -115,20 +94,19 @@ function flatBackdrop(root: HTMLElement): string | null {
   return color;
 }
 
-/** Painted in its own turn among its stacking context's positioned elements. */
+/** Painted in its own turn among its stacking context's positioned elements, not in tree order. */
 function positioned(style: CSSStyleDeclaration) {
   return style.position !== "static" || style.opacity !== "1" || style.transform !== "none" || style.filter !== "none";
 }
 
 /**
- * `real` as it's painted before `member`, as far as it's in reach of `box`: `past` turns true at the member. Positioned elements
- * after it paint over it (they aren't in its backdrop); static ones paint first, wherever they are. What's out of reach only keeps
- * its place in the layout.
+ * Positioned elements after the member paint over it, so they aren't in its backdrop; static ones paint first, wherever they
+ * are. What's out of reach only keeps its place in the layout.
  */
 function copyOf(real: Element, member: Entry, box: DOMRect, past: { value: boolean }, kept: [HTMLElement, Element][]): Element | null {
   if (real.classList.contains("glass-effect__defs") || real.classList.contains("glass-effect__layer") || real.classList.contains("srgb-blend") || real.classList.contains("glass-effect__exposure")) return null;
   if (real === member.element) {
-    // Only its own box (a shadow is under its layers).
+    // Only its own box: a shadow is under its layers.
     past.value = true;
     const shell = real.cloneNode(false) as HTMLElement;
     shell.removeAttribute("id");
@@ -139,7 +117,7 @@ function copyOf(real: Element, member: Entry, box: DOMRect, past: { value: boole
     if (past.value) return null;
     const copy = real.cloneNode(true) as Element;
     copy.querySelector(":scope > .glass-bake__anchor")?.remove();
-    // (Their own backdrop comes through them too faintly to reach 8 bits: measured, nothing changes without it, and a chain of rows doesn't grow with its length.)
+    // Nested bakes are emptied: their backdrop comes through too faintly to reach 8 bits, and a chain of rows doesn't grow with its length.
     for (const inner of copy.querySelectorAll(".glass-bake")) inner.replaceChildren();
     return copy;
   }
@@ -176,10 +154,8 @@ const wrap = (width: number, height: number, filter?: string) => {
   return box;
 };
 
-/** The filters over the copy, placed in the host. */
 function buildBake(root: HTMLElement, member: Entry, layers: BakeLayers, color: string, dpr: number): HTMLElement {
   const { box, filters, reach, content } = layers;
-  // A layer of its own snaps to the device's pixels.
   const x = Math.round(box.left * dpr) / dpr;
   const y = Math.round(box.top * dpr) / dpr;
   const here = member.host.parentElement!.getBoundingClientRect();
@@ -200,7 +176,7 @@ function buildBake(root: HTMLElement, member: Entry, layers: BakeLayers, color: 
     if (i === 0 && content?.length) {
       const over = wrap(box.width, box.height);
       over.appendChild(stage);
-      // (A layer of their own, as they are live: what's translucent rounds as it does in one.)
+      // A layer of their own, as when live: translucency rounds as it does there.
       const group = wrap(box.width, box.height, "opacity(1)");
       over.appendChild(group);
       for (const el of content) {
@@ -214,15 +190,15 @@ function buildBake(root: HTMLElement, member: Entry, layers: BakeLayers, color: 
     }
   });
   const outer = wrap(box.width, box.height);
-  // Laid out on a whole CSS px (layout keeps 1/64 of one, and the filters' images a hair off a device pixel land between pixels), moved the rest of the way by a transform.
+  // Laid out on a whole CSS px and moved the rest of the way by a transform: layout keeps 1/64 px, and filter images a hair off a device pixel land between pixels.
   Object.assign(outer.style, { left: `${Math.round(x) - here.left}px`, top: `${Math.round(y) - here.top}px`, transform: `translate(${x - Math.round(x)}px, ${y - Math.round(y)}px)` });
-  // (Past it the filters only round what's there, and what's there is on the page already.)
+  // Past the reach the filters only round what's already on the page.
   if (reach) outer.style.clipPath = `inset(${reach.top - y}px ${x + box.width - reach.right}px ${y + box.height - reach.bottom}px ${reach.left - x}px)`;
   outer.appendChild(node);
   outer.className = "glass-bake__outer";
-  // (Copies of buttons and links: not for focus or the accessibility tree.)
+  // Copies of buttons and links must stay out of focus and the accessibility tree.
   outer.inert = true;
-  // Whatever left out changed in the layout (a margin that collapsed through what's gone) is put back: each thing kept where it really is.
+  // What was left out can shift the layout (a margin collapsing through it): put each kept element back where it really is.
   member.host.parentElement!.appendChild(outer);
   outer.style.visibility = "hidden";
   const origin = source.getBoundingClientRect();
@@ -244,7 +220,6 @@ function buildBake(root: HTMLElement, member: Entry, layers: BakeLayers, color: 
   return outer;
 }
 
-/** A root's bakes: its members in paint order, baked at rest. Null with `?nobake`. */
 export function createBakeRoot(rigid = false): BakeRoot | null {
   if (disabled()) return null;
   let root!: HTMLElement;
@@ -252,7 +227,7 @@ export function createBakeRoot(rigid = false): BakeRoot | null {
   let timer = 0;
   let visible = false;
   let lastUse = 0;
-  // Something asked for a bake while the root was off screen (or nothing's been baked yet). Otherwise coming back on screen (a tab switch) has nothing to do: walking every member to find that out took ~50 ms.
+  // Coming back on screen only rebakes if something asked while off screen: walking every member to find out costs ~50 ms.
   let stale = true;
 
   const ordered = () =>
@@ -298,7 +273,6 @@ export function createBakeRoot(rigid = false): BakeRoot | null {
       if (e.held) continue;
       const layers = e.layers();
       if (!layers || !layers.box.width) {
-        // Not drawable as it stands (or hidden); it stays as it was.
         if (e.element.style.transform || layers) again = true;
         continue;
       }
@@ -310,7 +284,7 @@ export function createBakeRoot(rigid = false): BakeRoot | null {
       const made = buildBake(root, e, layers, color, dpr);
       const signature = made.outerHTML;
       if (signature !== e.baked) {
-        // (A layer before it, as its live layers would be: what paints before it stays on a layer of its own.)
+        // A layer before it, as its live layers would be, so what paints before it stays on the same layers.
         const anchor = wrap(layers.box.width, layers.box.height);
         anchor.className = "glass-bake__anchor";
         Object.assign(anchor.style, { left: made.style.left, top: made.style.top, transform: made.style.transform });
@@ -355,7 +329,8 @@ export function createBakeRoot(rigid = false): BakeRoot | null {
           if (!target || target.closest(".glass-bake, .glass-bake__outer")) continue;
           if (record.type === "attributes" && (record.attributeName === "data-baked" || record.attributeName === "data-live" || record.attributeName === "data-bake-content")) continue;
           if (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].every((n) => n instanceof Element && (n.classList.contains("glass-bake") || n.classList.contains("glass-bake__outer")))) continue;
-          // A plain menu source fades its label every frame of an open (opacity and blur: nothing moves). Clear of all glass that's nothing to a bake, and it was a look at every layer each frame and a rebuild of them all after.
+          // A menu source fades its label every frame of an open. Clear of all glass it can't change a bake, and treating it as a
+          // change meant checking every layer each frame and rebuilding them all after.
           if (record.type === "attributes" && target.closest("[data-menu-source]") && !target.querySelector(".glass-effect")) {
             if (performance.now() < (clear.get(target) ?? 0)) continue;
             const r = target.getBoundingClientRect();
@@ -368,7 +343,7 @@ export function createBakeRoot(rigid = false): BakeRoot | null {
           const rect = target.getBoundingClientRect();
           for (const e of entries.values()) {
             if (e.live || !e.baked) continue;
-            // (Its own label is over it, not under.)
+            // Its own label is over it, not under.
             if (e.element.contains(target) && !e.element.hasAttribute("data-blend-baked") && !target.closest(".glass-bake")) continue;
             const box = e.host.parentElement?.getBoundingClientRect();
             const layers = e.layers();

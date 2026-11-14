@@ -1,9 +1,8 @@
 /**
- * An open glass panel under a finger on iOS 27.2 (tools/popstretch: filmed against the touches the app received, -touchTrace). While a finger is down it leans
- * after it, wherever the press began (the source too): narrower and taller for a finger above or below it, wider and shorter for one beside it, its area kept
- * (within .5%), and it moves that way by what it grew along the pull. Contents go with it. Nothing for a finger still at its center: there's no press swell.
- *
- * This is the panel's own law, not `.interactive()` glass's (container/motion.ts pressStretch): on a 250 x 146 menu about ten times as far.
+ * Measured on iOS: while a finger is down, an open glass panel leans after it wherever the press began: narrower and
+ * taller for a finger above or below it, wider and shorter for one beside it, its area kept, and it moves that way by
+ * what it grew along the pull. There is no press swell. This is not `.interactive()` glass's stretch, which is about
+ * ten times smaller.
  */
 export type LeanLaw = {
   /** Width gained per pt off center sideways over the panel, then per pt past its edge. */
@@ -14,12 +13,12 @@ export type LeanLaw = {
   endOuter: number;
 };
 
-export type Lean = { x: number; y: number; width: number; height: number; /** What a pull sideways made of it: it runs ahead by less than one up or down. */ side?: Lean };
+export type Lean = { x: number; y: number; width: number; height: number; /** The part a sideways pull made, which leads less than one up or down. */ side?: Lean };
 export const NO_LEAN: Lean = { x: 0, y: 0, width: 0, height: 0 };
 
 /**
- * A finger at (`x`, `y`) from the panel's resting center. `ax`, `ay`: the edge its size changes about, where it opened from: -1 its left or top, 1 its right or bottom,
- * 0 its center. (Filmed: a menu under its source -1, one opening up 1, one lined up with a source's right side `ax` 1.)
+ * `x`, `y`: the finger from the panel's resting center. `ax`, `ay`: the edge its size changes about, the side it opened
+ * from: -1 left or top, 1 right or bottom, 0 center.
  */
 export function leanOf(law: LeanLaw, width: number, height: number, x: number, y: number, ax: number, ay: number): Lean {
   const ix = Math.abs(x);
@@ -34,11 +33,11 @@ export function leanOf(law: LeanLaw, width: number, height: number, x: number, y
 
 export const leanTransform = (l: Lean, width: number, height: number) => `translate(${l.x.toFixed(2)}px, ${l.y.toFixed(2)}px) scale(${((width + l.width) / width).toFixed(5)}, ${((height + l.height) / height).toFixed(5)})`;
 
-/** Lift: a plain spring to rest. */
 const LET_GO = { response: 0.65, damping: 0.49 };
 /**
- * Held: the panel reads `target + lead (target - lag)`, `lag` a spring after the target, up and down and sideways each their own (iOS's touches replayed, tools/menuup/lean_cmp.py). Steady drags run a little ahead (~1 pt at 450 pt/s); a sudden pull goes well past
- * (a 130 ms flick up 1.9x, a 40 ms hop 2.3x), reaches it ~80 ms on, and is back through it at ~300 ms; sideways a third of that, gone in ~100 ms (a 60 ms flick 1.2x). What's drawn eases in over `EASE` s: nothing iOS draws jumps, whatever the finger does.
+ * Fitted to iOS. While held the panel reads `target + lead (target - lag)`, `lag` a spring after the target, with its
+ * own spring up/down and sideways: steady drags run a little ahead and a sudden pull overshoots well past before
+ * settling. What's drawn eases in over `EASE` s, since nothing iOS draws jumps whatever the finger does.
  */
 const HELD = { end: { response: 0.72, damping: 0.55, lead: 1.15 }, side: { response: 0.25, damping: 0.6, lead: 0.35 } };
 const EASE = 0.02;
@@ -50,8 +49,8 @@ type Axis = { side: Part; end: Part; out: number; v: number; aim: number };
 const newPart = (): Part => ({ target: 0, lag: 0, lagV: 0 });
 
 /**
- * Runs one panel's lean: `to(lean)` while a finger's down, `release()` on lift. `apply` gets what to draw, and null at rest: nothing runs and nothing's written then.
- * `anchor(lean)`: where a press began on the panel; what counts is from there (iOS: a still press anywhere on a panel changes nothing, and a press off center leans only as far as it's moved).
+ * `apply` gets null at rest, when nothing runs. `anchor(lean)` is where a press began: lean counts from there, since on
+ * iOS a still press anywhere on a panel changes nothing.
  */
 export function createLeaner(apply: (lean: Lean | null) => void) {
   const axes = Object.fromEntries(KEYS.map((k) => [k, { side: newPart(), end: newPart(), out: 0, v: 0, aim: 0 } as Axis])) as Record<Key, Axis>;
@@ -68,7 +67,7 @@ export function createLeaner(apply: (lean: Lean | null) => void) {
   };
   const step = (now: number) => {
     frame = 0;
-    // (A frame's timestamp can be from before the wake that asked for it: a step backward would throw the panel the wrong way for a frame.)
+    // A frame's timestamp can predate the wake that asked for it: a step backward would throw the panel the wrong way.
     const dt = Math.min(1 / 30, Math.max(1 / 240, (now - last) / 1000));
     last = now;
     let moving = false;
@@ -112,7 +111,7 @@ export function createLeaner(apply: (lean: Lean | null) => void) {
     to(lean: Lean) {
       const from = base;
       if (!held) {
-        // From wherever a spring back had got to: the lags where they read that now.
+        // Seed the lags so the panel continues from wherever a spring back had got to.
         for (const k of KEYS) {
           const a = axes[k];
           const side = (lean.side?.[k] ?? 0) - (from?.side?.[k] ?? 0);

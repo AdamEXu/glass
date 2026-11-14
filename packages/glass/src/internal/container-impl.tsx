@@ -58,70 +58,49 @@ import { materialFor } from "../material";
 import { useGlassSettings, useMaterialsVersion } from "./settings";
 import { type ContainerApi, ContainerContext, type MemberSpec } from "./container-context";
 import { globalId } from "./ids";
+import { useBackdropRootWarning } from "./backdrop-root";
 import { useFilterSpace } from "./srgb";
 import { now } from "./testing";
 
 export type { GlassAnimation, GlassTransition } from "../motion/motion";
 export { useGlassContainer } from "./container-context";
 
-/** Default `spacing` of SwiftUI's GlassEffectContainer (its CASDFLayer smoothness when none is given). */
+/** SwiftUI's GlassEffectContainer default. */
 const DEFAULT_SPACING = 8;
-/** How far the filter layer reaches past the members (pt), cut back to the viewport (see GlassEffect's MARGIN). */
 const MARGIN = 40;
-/** Map frames of a running animation, per second. */
 const SAMPLE_RATE = 60;
-/** How far a moving stack's layers reach past its members (pt). */
 const LIVE_MARGIN = 12;
-/** Moved less recently than this (ms), a moving container goes back to its resting maps. */
+/** ms without movement before a live container goes back to its resting maps. */
 const LIVE_HOLD = 120;
-/** Updates arriving closer than this (ms) mean something is moving members continuously: it stops being a morph to plan ahead. */
+/** Updates closer than this (ms) mean members are being moved continuously, so there is no morph to plan ahead. */
 const CONTINUOUS = 60;
-/** Frames waiting for their merged regions, at most. */
 const LIVE_PENDING = 3;
 
 type Member = MemberSpec & {
   id: string;
   order: number;
-  /** Laid-out frame in the container (pt). */
   target: Frame | null;
-  /** The glass frame's motion toward `target` (null: at rest there). */
   move: Motion<Frame> | null;
-  /** Press scale. */
   pressMotion: Motion<number> | null;
   pressed: boolean;
-  /** The press glow's level when it last changed direction, and when (container/motion.ts glowLevel). */
   glow: { from: number; at: number };
-  /** Drawn as its own glass, fading: in (1) or out (-1), with its motion. */
   materialize: { direction: 1 | -1; motion: Motion<number> } | null;
-  /** Gone from the page, kept while it animates out. */
   leaving: boolean;
-  /** Content fading in (a member that grew out of another). */
   fadeIn: Motion<number> | null;
-  /** Not drawn (`visibility: hidden` on the member). */
   hidden: boolean;
-  /** A scale the member is drawn at (`transform: scale(s)` on it, as a press-grow sets it), followed at once. */
   scale: number;
-  /** Where its glass is on screen while the container moves (null: where its motion says): its content stays there. */
+  /** While live: where its glass is on screen, which its content follows. */
   drawn: Frame | null;
-  /** Its share of the glass's shadow, under everything. */
   shadow: HTMLDivElement | null;
-  /** A union joined or left: its element's frame moves from what it was to what it is now (geometry). */
   reshape: Motion<Frame> | null;
-  /** Its union when the glass was last drawn. */
   drawnUnion: string | undefined;
-  /** Swelling beside a morph. */
   swell: Swell | null;
-  /** Pressed, leaning after a finger that has left it (pressStretch): where it's going, and from. */
   lean: Motion<Stretch> | null;
-  /** The last time the lean's target was taken up. */
   leanAt: number;
-  /** The lean's target waiting for its turn. */
   leanTimer: number;
-  /** Where the finger is on screen (px). */
   leanTo: { x: number; y: number };
 };
 
-/** A frame of a moving container: its clusters of merging members, with the merged regions it can't be drawn without. */
 type LiveFrame = {
   seq: number;
   clusters: {
@@ -131,25 +110,20 @@ type LiveFrame = {
   }[];
 };
 
-/** The pieces of a member at a size, built once. */
 type LivePieces = { maps: MaterialMaps | null; release: () => void };
 
-/** One cluster's filter layers. */
 type LiveStack = {
   element: HTMLDivElement;
   filter: LiveFilter;
   layer: Frame;
-  /** Its only member, which moves and scales with the layer (the rest of them move in its filter). */
+  /** A lone member moves and scales with the layer itself; a cluster's members move inside its filter. */
   lone: Member | null;
-  /** That member's frame without its press (on the device's pixels). */
   rest: Frame | null;
   transform: string;
-  /** Where its members were last drawn, and whether they've moved since it rested. */
   place: string;
   moving: boolean;
 };
 
-/** A moving container: its clusters' filters (rebuilt only when a cluster's members change), and the frames on their way to them. */
 type Live = {
   scene: LiveScene | null;
   sceneKey: string;
@@ -161,7 +135,6 @@ type Live = {
   signature: string;
   lastChange: number;
   shownPatches: { release: () => void }[];
-  /** Still (a draggable container): full detail and margins. */
   resting: boolean;
 };
 
@@ -176,7 +149,6 @@ type Sample = {
 type Timeline = {
   layer: Frame;
   samples: Sample[];
-  /** Index of the sample shown, -1 for none yet. */
   shown: number;
   end: number;
 };
@@ -186,11 +158,10 @@ let nextTimeline = 1;
 const clock = now;
 
 /**
- * Replica of SwiftUI's `GlassEffectContainer(spacing:)`: the GlassEffects
- * inside draw as one piece of glass, merging where they come within
- * `spacing` of each other (engine/scene.ts), with one filter for all of them.
- * Members with an `id` morph when they move, change shape, appear or leave,
- * along `animation` (SwiftUI's transaction; null changes them at once).
+ * SwiftUI's `GlassEffectContainer(spacing:)`: the GlassEffects inside merge
+ * within `spacing` of each other and draw through one filter. Members with an
+ * `id` morph along `animation` when they move, change shape, appear or leave
+ * (null applies changes at once).
  */
 export function GlassEffectContainer({
   spacing = DEFAULT_SPACING,
@@ -203,22 +174,22 @@ export function GlassEffectContainer({
   style,
 }: {
   spacing?: number;
-  /** How far the filter layer reaches past the members (pt), by default 40 cut back to the viewport. A fixed value isn't cut. */
+  /** pt past the members. The default, 40, is cut back to the viewport; a value given here isn't. */
   margin?: number;
   animation?: GlassAnimation | null;
   /**
-   * Members will be moved directly (dragged): the glass stays one stack of filters per cluster even at rest, more render
-   * passes than the one filter of other containers, so that a touch finds them up. Created by the touch, Chrome holds their
-   * first frame ~250 ms decoding their maps, with the finger already moving.
+   * For members moved directly (dragged). Keeps one filter stack per cluster even at rest, costing more render
+   * passes: stacks created on touch hold their first frame ~250 ms in Chrome while their maps decode.
    */
   draggable?: boolean;
-  /** Members' tints drawn by a filter of their own: fewer passes, for glass that moves with what's under it. */
+  /** Draw tints in a filter of their own: fewer passes, for glass that moves with what's under it. */
   tintLayer?: boolean;
   children?: ReactNode;
   className?: string;
   style?: CSSProperties;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  useBackdropRootWarning(root);
   const glassLayer = useRef<HTMLDivElement>(null);
   const defsHost = useRef<HTMLDivElement>(null);
   const members = useRef(new Map<string, Member>());
@@ -237,14 +208,11 @@ export function GlassEffectContainer({
   const tintLayerRef = useRef(tintLayer);
   tintLayerRef.current = tintLayer;
   const dirty = useRef(false);
-  /** A member's look changed (tint, shape, union), not only its frame: new maps even if nothing moved. */
   const replan = useRef(false);
   const live = useRef<Live | null>(null);
   const liveHost = useRef<HTMLDivElement>(null);
   const shadowHost = useRef<HTMLDivElement>(null);
-  /** Members' position-independent maps, built ahead at rest so a first touch waits for nothing, and kept for the next drag. */
   const warmPieces = useRef(new Map<string, LivePieces>());
-  /** Where members' glass was at the last resting or planned sample put on screen. */
   const shownFrames = useRef(new Map<string, Frame>());
   const warmedTables = useRef("");
   const lastMove = useRef(-Infinity);
@@ -254,7 +222,6 @@ export function GlassEffectContainer({
     return "regular";
   }, []);
 
-  /** Every member's glass frame at `now`, as the scene draws it (unions merged, materializing ones apart). */
   const geometry = useCallback((now: number) => {
     const shapes: { member: Member; frame: Frame }[] = [];
     const unions = new Map<string, { member: Member; frame: Frame }>();
@@ -273,7 +240,6 @@ export function GlassEffectContainer({
           const x = Math.min(u.frame.x, f.x);
           const y = Math.min(u.frame.y, f.y);
           u.frame = { x, y, width: Math.max(u.frame.x + u.frame.width, f.x + f.width) - x, height: Math.max(u.frame.y + u.frame.height, f.y + f.height) - y };
-          // Joining: its glass stays until it has flowed into the union's.
           if (m.reshape) joining.push(m);
           continue;
         }
@@ -284,7 +250,6 @@ export function GlassEffectContainer({
         shapes.push({ member: m, frame: f });
       }
     }
-    // Elements on their way from what a union change made of them.
     for (const m of joining) shapes.push({ member: m, frame: unions.get(m.union!)!.frame });
     return shapes.map((shape) => {
       const { reshape, swell } = shape.member;
@@ -293,7 +258,6 @@ export function GlassEffectContainer({
     });
   }, []);
 
-  /** The map request for the scene at `now` on `layer`, and the tints its members use. */
   const requestAt = useCallback(
     (now: number, layer: Frame, tints: string[], moving = false): MapRequest | null => {
       const shapes = geometry(now);
@@ -305,14 +269,13 @@ export function GlassEffectContainer({
         layer: { width: layer.width, height: layer.height },
         resolution,
         tints: tints.length > 1 ? tints.filter(Boolean).length : 0,
-        // Frames of a motion draw merged glass's tone at 1 px per pt (built 4-9x faster; motion hides it).
+        // Motion frames build merged tone at 1 px per pt: 4-9x faster, and the motion hides it.
         ...(moving ? { detail: 1 } : {}),
       };
     },
     [geometry],
   );
 
-  /** Distinct tints of the members ("" for none), in member order. */
   const tintList = useCallback(() => {
     const list: string[] = [];
     for (const m of [...members.current.values()].sort((a, b) => a.order - b.order)) {
@@ -320,7 +283,7 @@ export function GlassEffectContainer({
       const t = m.glass.tint ?? "";
       if (!list.includes(t)) list.push(t);
     }
-    // Untinted last: the weight maps cover the tinted ones.
+    // Untinted must come last: the weight maps cover only the tinted ones.
     return list.includes("") ? [...list.filter(Boolean), ""] : list;
   }, []);
 
@@ -329,13 +292,11 @@ export function GlassEffectContainer({
     return v === "identity" ? null : materialFor(v, settings.current.scheme, settings.current.tintAmount);
   }, [variant]);
 
-  /** Lay the glass's maps out over time from now until every motion rests, sampled at SAMPLE_RATE. */
   const plan = useCallback(() => {
     const host = defsHost.current;
     const container = root.current;
     const mat = material();
     if (!host || !container) return;
-    // Moving, or always ready to: the next frame draws whatever changed.
     if (alwaysLive.current && !live.current) startLive();
     if (live.current) {
       live.current.signature = "";
@@ -349,7 +310,6 @@ export function GlassEffectContainer({
     const times: number[] = [];
     for (let t = now; t < end; t += 1000 / SAMPLE_RATE) times.push(t);
     times.push(end);
-    // One layer for the whole run: every sample's members, plus margins cut to the viewport.
     const boxes = times.flatMap((t) => geometry(t).map((g) => g.frame));
     const old = timeline.current;
     if (!boxes.length || !mat) {
@@ -372,7 +332,6 @@ export function GlassEffectContainer({
       if (request) {
         sample.release = acquireMaps(mat, request, (maps) => {
           if (timeline.current !== next) return;
-          // (`tintLayer`: a tint in a filter of its own, not lerped in the finish, which evaluates all of it twice.)
           const own = tintLayerRef.current && maps.tints > 0 ? { ...maps, tintLayer: true } : maps;
           sample.maps = own;
           host.appendChild(glassFilters(sample.filterId, mat, own, tint, layer.width, layer.height));
@@ -383,8 +342,7 @@ export function GlassEffectContainer({
     });
     timeline.current = next;
     container.dataset.ready = "false";
-    // The old run's sample on screen stays up until the new one has one to show; the rest of it goes now
-    // (maps not built yet are dropped before a worker takes them).
+    // The old run's on-screen sample stays up until the new run has one to show.
     if (old) {
       old.samples.forEach((s, i) => {
         if (i === old.shown) return;
@@ -394,12 +352,10 @@ export function GlassEffectContainer({
       pending.current.push(old);
     }
     tick();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- tick and retire are stable (refs only)
   }, [geometry, material, requestAt, tintList]);
 
   const pending = useRef<Timeline[]>([]);
 
-  /** A resting or planned run's layer around `bounds`: margins, on whole pt. */
   function planLayer(bounds: Frame): Frame {
     const rect = root.current!.getBoundingClientRect();
     const fixed = fixedMargin.current;
@@ -414,7 +370,7 @@ export function GlassEffectContainer({
     };
   }
 
-  /** Scrolling ended: members may have moved in the container (a scroller inside it); layers cut back to the viewport get what's now in view. */
+  /** Layers cut back to the viewport must grow to cover what scrolled into view. */
   function scrolled() {
     if (!root.current) return;
     if (dirty.current || measure()) return;
@@ -429,11 +385,9 @@ export function GlassEffectContainer({
     const boxes = geometry(t.samples[0].time).map((g) => g.frame);
     if (!boxes.length) return;
     const wanted = planLayer(boundsOf(boxes));
-    // Grown only: past an edge it's just clipped.
     if (wanted.x < t.layer.x || wanted.y < t.layer.y || wanted.x + wanted.width > t.layer.x + t.layer.width || wanted.y + wanted.height > t.layer.y + t.layer.height) plan();
   }
 
-  /** Drop a timeline's maps and filters, keeping sample `keep`'s filter (the one on screen). */
   function retire(t: Timeline, keep: number) {
     t.samples.forEach((s, i) => {
       if (i === keep) return;
@@ -442,7 +396,6 @@ export function GlassEffectContainer({
     });
   }
 
-  /** Per display frame while anything moves: content transforms, and the latest ready map sample. */
   function tick() {
     cancelAnimationFrame(frame.current);
     const now = clock();
@@ -462,7 +415,6 @@ export function GlassEffectContainer({
         const dy = f.y + lean.y + f.height / 2 - (m.target.y + m.target.height / 2);
         content.style.transform = dx || dy || sx !== 1 || sy !== 1 ? `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` : "";
         if (m.fadeIn) {
-          // Content of glass growing out of another fades in from a blur.
           const p = Math.min(1, Math.max(0, progress(m.fadeIn.curve, now - m.fadeIn.start)));
           content.style.opacity = p < 1 ? String(p) : "";
           content.style.filter = p < 1 ? `blur(${6 * (1 - p)}px)` : "";
@@ -471,7 +423,6 @@ export function GlassEffectContainer({
         }
       }
       if (swell) {
-        // Its icon blurs and fades a little with it, then comes back (filmed).
         const b = iconBlurAt(swell, now);
         if (content) {
           content.style.filter = b > 0 ? `blur(${(ICON_BLUR * b).toFixed(2)}px)` : "";
@@ -488,7 +439,6 @@ export function GlassEffectContainer({
       }
       if ((m.lean && now < m.lean.end) || (m.move && now < m.move.end) || (m.pressMotion && now < m.pressMotion.end) || (m.materialize && now < m.materialize.motion.end) || (m.reshape && now < m.reshape.end)) moving = true;
     }
-    // Members that faded in join the glass; ones that left are gone.
     let changed = false;
     for (const m of [...members.current.values()]) {
       if (m.materialize && now >= m.materialize.motion.end) {
@@ -516,7 +466,6 @@ export function GlassEffectContainer({
       if (liveStep(now)) frame.current = requestAnimationFrame(tick);
       return;
     }
-    // The map sample for now: the latest one ready at or before it.
     const t = timeline.current;
     if (t) {
       let best = -1;
@@ -528,10 +477,9 @@ export function GlassEffectContainer({
       if (best < t.samples.length - 1 || t.shown < t.samples.length - 1) moving = true;
     }
     if (moving) frame.current = requestAnimationFrame(tick);
-    else if (t && t.samples.length > 1) plan(); // At rest: maps on a layer fitted to where things ended.
+    else if (t && t.samples.length > 1) plan(); // At rest: replan on a layer fitted to where things ended.
   }
 
-  /** Put sample `index` of `t` on screen. */
   function show(t: Timeline, index: number) {
     const layerEl = glassLayer.current;
     const sample = t.samples[index];
@@ -558,7 +506,6 @@ export function GlassEffectContainer({
     shownFrames.current = new Map(geometry(sample.time).map(({ member, frame: f }) => [member.id, f]));
     if (root.current) root.current.dataset.ready = index === t.samples.length - 1 ? "true" : "false";
     if (index === t.samples.length - 1) setTimeout(warmLive);
-    // Earlier samples, and earlier runs, are done with.
     t.samples.forEach((s, i) => {
       if (i < index && i !== previous) {
         s.release();
@@ -574,18 +521,16 @@ export function GlassEffectContainer({
     });
   }
 
-
   const liveLeftovers = useRef<HTMLElement[]>([]);
 
-  /** Everything continuous goes through here from now until it rests: no map is planned ahead, none is waited on but a merge's. */
+  /** Live mode until rest: nothing is planned ahead, and only merged regions are waited on. */
   function startLive() {
     const container = root.current;
     if (!container) return;
     if (!live.current) {
       live.current = { scene: null, sceneKey: "", stacks: new Map(), pieces: warmPieces.current, frames: [], nextSeq: 1, shownSeq: 0, signature: "", lastChange: clock(), shownPatches: [], resting: false };
-      // Content stays with the glass on screen until the first frame is up.
       for (const m of members.current.values()) m.drawn = m.target && !m.union ? (shownFrames.current.get(m.id) ?? m.target) : null;
-      // What the resting plan still has queued (a press's spring is a whole scene per frame) would run before anything of this.
+      // Queued resting samples (a press spring is a whole scene per frame) would otherwise build before any live frame.
       const t = timeline.current;
       t?.samples.forEach((sample, i) => {
         if (i === t.shown) return;
@@ -596,7 +541,6 @@ export function GlassEffectContainer({
     tick();
   }
 
-  /** One display frame of a moving container. False once it has gone back to rest. */
   function liveStep(now: number): boolean {
     const L = live.current!;
     const mat = material();
@@ -611,11 +555,9 @@ export function GlassEffectContainer({
       requestLiveFrame(L, shapes, mat);
     }
     settleLive(L);
-    // Moved last, and shown: done.
     if (!moving && !L.frames.length && signature === L.signature && now - L.lastChange > LIVE_HOLD) {
       if (!alwaysLive.current) return endLive();
       if (!L.resting) {
-        // One more frame, at full detail and margins.
         L.resting = true;
         requestLiveFrame(L, shapes, mat);
         settleLive(L);
@@ -628,7 +570,6 @@ export function GlassEffectContainer({
     return true;
   }
 
-  /** Back to the resting maps; what's on screen stays up until they are in. */
   function endLive(): boolean {
     const L = live.current;
     live.current = null;
@@ -642,7 +583,7 @@ export function GlassEffectContainer({
     return false;
   }
 
-  /** Starts the frame for `shapes`: at once if nothing merges, else when its merged regions are in. Nothing in flight is ever dropped for a newer frame. */
+  /** Nothing in flight is ever dropped for a newer frame. */
   function requestLiveFrame(L: Live, shapes: LiveFrame["clusters"][number]["shapes"], mat: NonNullable<ReturnType<typeof material>>) {
     const resolution = Math.max(1, Math.round(window.devicePixelRatio || 1));
     const all = shapes.map(({ member, frame: f }) => sceneShape(member, f, { x: 0, y: 0 }, []));
@@ -654,8 +595,8 @@ export function GlassEffectContainer({
     const scene = L.scene!;
     const smoothness = settings.current.spacing;
     const out: LiveFrame = { seq: L.nextSeq++, clusters: [] };
-    // Merging members move inside a filter, and each change to a filter redraws every filter on the page: then one filter
-    // for everything (a merged drag: 568 render passes a frame -> 297).
+    // Merging members move inside a filter, and any change to a filter redraws every filter on the page, so once
+    // anything merges everything goes in one filter (a merged drag: 568 render passes a frame down to 297).
     const planned = liveClusters(all, smoothness, scene.reach);
     for (const group of planned.some((g) => g.length > 1) ? [planned.flat()] : planned) {
       const groupShapes = group.map((i) => shapes[i]);
@@ -668,7 +609,7 @@ export function GlassEffectContainer({
       for (const { region, shapes: near } of scenePatches(onScene, smoothness, scene.reach)) {
         const entry: LiveFrame["clusters"][number]["patches"][number] = { maps: null, region, release: () => {} };
         cluster.patches.push(entry);
-        // Patches are drawn relative to their region, so a member coming back to a place finds them built.
+        // Relative to their region, so a member coming back to a place finds its patches already built.
         const local = near.map((i) => ({ ...onScene[i], x: round3(onScene[i].x - region.x), y: round3(onScene[i].y - region.y) }));
         entry.release = acquireMaps(
           mat,
@@ -685,7 +626,6 @@ export function GlassEffectContainer({
     L.frames.push(out);
   }
 
-  /** Puts the newest complete frame on screen; older ones are dropped only once a newer one is up. */
   function settleLive(L: Live) {
     let index = -1;
     for (let i = L.frames.length - 1; i >= 0; i -= 1) {
@@ -704,7 +644,6 @@ export function GlassEffectContainer({
     L.shownSeq = next.seq;
   }
 
-  /** At rest: every member's pieces ready for a drag. */
   function warmLive() {
     const mat = material();
     if (!mat || (live.current && !live.current.resting)) return;
@@ -712,7 +651,7 @@ export function GlassEffectContainer({
     const shapes = geometry(clock()).map(({ member, frame: f }) => ({ member, frame: snapFrame(f) }));
     if (!shapes.length) return;
     const warm = { scene: liveScene(mat, shapes.map(({ member, frame: f }) => sceneShape(member, f, { x: 0, y: 0 }, [])), resolution), pieces: warmPieces.current };
-    // (A changed scene orphans the old ones: let them go now and then.)
+    // A changed scene orphans old pieces: let them go now and then.
     if (warm.pieces.size > 64) {
       for (const p of warm.pieces.values()) p.release();
       warm.pieces.clear();
@@ -728,12 +667,11 @@ export function GlassEffectContainer({
     }
   }
 
-  /** Each member with its pieces, asking for the ones not built yet (kept across moves: where a member is doesn't change them). */
   function pieceEntries(L: Pick<Live, "scene" | "pieces">, shapes: LiveFrame["clusters"][number]["shapes"], mat: NonNullable<ReturnType<typeof material>>, resolution: number) {
     const scene = L.scene!;
     return shapes.map(({ member, frame: at }) => {
-      // Resting pieces, stretched to the frame however far it's pressed: a filter of new images mid-press stalled the first
-      // drag's first frames ~220 ms, as the finger starts to move. At rest the exact pressed maps come back (plan).
+      // Resting pieces stretched to the pressed frame: a filter of new images mid-press stalled the first drag's first
+      // frames ~220 ms. At rest, plan() brings back the exact pressed maps.
       const whole = !!member.union;
       const raw = { width: whole ? at.width : member.width, height: whole ? at.height : member.height };
       const circle = member.shape.type === "circle";
@@ -763,7 +701,6 @@ export function GlassEffectContainer({
     });
   }
 
-  /** Draws frame `f`, one stack of filter layers per cluster. False if a member's pieces aren't built yet. */
   function commitLive(L: Live, f: LiveFrame): boolean {
     const mat = material();
     const host = liveHost.current;
@@ -783,22 +720,20 @@ export function GlassEffectContainer({
         L.stacks.set(key, stack);
         host.appendChild(stack.element);
       }
-      // A lone member's press is a CSS scale of its stack, its filter untouched: each change to a filter redraws every filter
-      // on the page, and that spring, as the finger starts to move, was the drag's first ~200 ms at ~35 ms a frame.
+      // A lone member's press is a CSS scale of its stack, leaving its filter untouched: any filter change redraws every
+      // filter on the page, and the press spring cost a drag's first ~200 ms at ~35 ms a frame.
       const lone = stack.lone && !stack.lone.union ? entries[0] : null;
       const atRest = lone ? restFrame(lone.at, lone.width, lone.height) : null;
-      // The layer: its members plus margins, inside the viewport.
       const b = atRest ?? boundsOf(entries.map((e) => e.at));
-      // (Whole device pixels, with its members at a fixed place in it: a lone member's filter never changes.)
+      // Whole device pixels, with members at a fixed place in it, so a lone member's filter never changes.
       const dpr = window.devicePixelRatio || 1;
       const snap = (v: number) => Math.round(v * dpr) / dpr;
-      // Tight while anything moves, still glass too: Chrome redraws every filter the moving one's damage touches, and that
-      // grows with their reach (a merged drag: 40 pt, ~40 fps; 12 pt, ~65). Against resting maps: mostly within 2 levels.
+      // Tight margins on moving stacks: Chrome redraws every filter the moving one's damage touches, and that grows with
+      // the reach (a merged drag: 40 pt ~40 fps, 12 pt ~65). Stacks left alone keep theirs, since any rebuild redraws every filter.
       const place = JSON.stringify(entries.map((e) => [e.at.x, e.at.y, e.at.width, e.at.height]));
       if (L.resting) stack.moving = false;
       else if (stack.place && stack.place !== place) stack.moving = true;
       stack.place = place;
-      // (Only what moves: others left alone have nothing to rebuild, and any rebuild redraws every filter on the page, which here is the drag's first frames.)
       const reach = fixedMargin.current ?? (stack.moving ? LIVE_MARGIN : MARGIN);
       const m = fixedMargin.current === undefined ? fitMargins({ left: rect.left + b.x, top: rect.top + b.y, right: rect.left + b.x + b.width, bottom: rect.top + b.y + b.height }, reach) : { top: reach, right: reach, bottom: reach, left: reach };
       const x0 = snap(b.x - m.left);
@@ -823,19 +758,16 @@ export function GlassEffectContainer({
     }
     for (const [key, stack] of L.stacks) {
       if (used.has(key)) continue;
-      // (Its shadow lands on what carries it next.)
       for (const shadow of stack.element.querySelectorAll(".glass-container__shadow")) shadowHost.current?.appendChild(shadow);
       stack.element.remove();
       L.stacks.delete(key);
     }
-    // The resting run this replaced, and stacks from before it.
     if (glassLayer.current) glassLayer.current.style.visibility = "hidden";
     if (root.current) root.current.dataset.ready = "false";
     if (timeline.current) retire(timeline.current, -1);
     timeline.current = null;
     for (const old of pending.current.splice(0)) retire(old, -1);
     for (const element of liveLeftovers.current.splice(0)) element.remove();
-    // Content and glow stay on the glass.
     for (const { entries } of clusters) {
       for (const e of entries) {
         if (e.member.union) continue;
@@ -846,7 +778,6 @@ export function GlassEffectContainer({
     return true;
   }
 
-  /** A stack of filter layers for one cluster. */
   function buildStack(scene: LiveScene, mat: NonNullable<ReturnType<typeof material>>, cluster: LiveFrame["clusters"][number], entries: ReturnType<typeof pieceEntries>): LiveStack {
     const { tints } = cluster;
     const weights = tints.length > 1 ? tints.filter(Boolean).length : 0;
@@ -879,7 +810,7 @@ export function GlassEffectContainer({
     return { element, filter, layer: { x: 0, y: 0, width: 0, height: 0 }, lone: entries.length === 1 ? entries[0].member : null, rest: null, transform: "", place: "", moving: false };
   }
 
-  /** The stack to `layer`: a translation of its layers alone unless its size changes (a filter left alone isn't rebuilt, and a lone member costs nothing else to move). */
+  /** Only a size change touches the filter: a filter left alone isn't rebuilt. */
   function moveStack(stack: LiveStack, layer: Frame, scale?: { sx: number; sy: number; pivot: { x: number; y: number } }) {
     const old = stack.layer;
     const scaled = scale && (scale.sx !== 1 || scale.sy !== 1) ? ` scale(${scale.sx}, ${scale.sy})` : "";
@@ -898,9 +829,8 @@ export function GlassEffectContainer({
   }
 
   /**
-   * Members' shadows, sized by the container's material (its largest member). Apart, each is a box
-   * shadow. Close enough to overlap, iOS has one shadow for their union, none of it under the glass: their shapes through
-   * one filter, which blurs them together and keeps what falls outside them (Chrome adds overlapping box shadows up).
+   * Overlapping shadows: iOS draws one for the union, none of it under the glass, while Chrome would add box shadows up.
+   * So close members' shapes go through one filter that blurs them together and keeps what falls outside them.
    */
   function placeShadows(now: number) {
     const host = shadowHost.current;
@@ -911,12 +841,12 @@ export function GlassEffectContainer({
     const params = shadowParams(size, settings.current.scheme);
     const reach = 3 * params.sigma + params.dy;
     const drawn = shapes.filter(({ member }) => !member.union);
-    // (At rest: a filter on the shadows, as members move, is one more thing every other filter redraws for: a merged drag at 30 updates/s, not 50.)
+    // Only at rest: a filter on moving shadows is one more thing every other filter redraws for (a merged drag at 30 updates/s, not 50).
     const resting = !live.current || live.current.resting;
     const united = resting && !plain && params.alpha > 0 && drawn.some((a, i) => drawn.some((b, j) => j > i && gap(a.frame, b.frame) < reach));
     const shadow = plain || united ? "none" : glassShadow(size, settings.current.scheme);
     host.style.filter = united ? `url(#${shadowFilter(host, params)})` : "";
-    // (Its strength as opacity: in the filter, its faint alpha would be rounded to a few 8-bit levels.)
+    // Strength as opacity: in the filter, the faint alpha would round to a few 8-bit levels.
     host.style.opacity = united ? String(params.alpha) : "";
     const seen = new Set<Member>();
     for (const { member: m, frame: moved } of drawn) {
@@ -953,13 +883,12 @@ export function GlassEffectContainer({
     }
   }
 
-  /** A member is gone: its shadow with it (left behind, a union's is a solid black shape once the filter on the shadows goes). */
+  /** Left behind, a union's shadow is a solid black shape once the filter on the shadows goes. */
   function forget(m: Member) {
     m.shadow?.remove();
     members.current.delete(m.id);
   }
 
-  /** A member's content and glow, where its glass is. */
   function drawMember(m: Member) {
     if (!m.target || !m.drawn) return;
     const f = m.drawn;
@@ -972,7 +901,6 @@ export function GlassEffectContainer({
     if (m.highlight) m.highlight.style.transform = transform;
   }
 
-  /** Where a member with no element of its own on screen comes from: the on-screen element whose frame holds its center. */
   function unionOrigin(member: Member, before: Map<string, Frame>): Frame | null {
     const t = member.target!;
     const cx = t.x + t.width / 2;
@@ -981,35 +909,31 @@ export function GlassEffectContainer({
     return null;
   }
 
-  /** Measure members' laid-out frames; start morphs for the ones that changed. */
   const measure = useCallback(() => {
     dirty.current = false;
     const container = root.current;
     if (!container) return;
     const origin = container.getBoundingClientRect();
-    // Under a scaled ancestor (a sheet): rects are on screen, frames are laid out. Exactly 1 otherwise.
+    // Under a scaled ancestor (a sheet), rects are on screen but frames are in layout space.
     const k = container.offsetWidth && origin.width ? container.offsetWidth / origin.width : 1;
     const now = clock();
     const anim = settings.current.animation;
     const curve = anim ? curveOf(anim) : null;
     let changed = replan.current;
     replan.current = false;
-    // Members moved, none resized: with no animation (set directly) or arriving continuously, there's nothing to plan ahead.
     let moved = false;
     let resized = false;
     const current = (m: Member) => (m.target ? frameAt(m.move, m.target, now) : null);
     const resting = [...members.current.values()].filter((m) => m.target && !m.leaving && !m.materialize);
     for (const m of members.current.values()) {
-      // Leaving, or already off the page (its unregistering is on the way).
       if (m.leaving || !m.element.isConnected) continue;
       const r = m.element.getBoundingClientRect();
-      // A member's own transform (a scale it is drawn at) is not its layout: measure its untransformed box.
+      // A member's own transform is not its layout: measure its untransformed box.
       const target = { x: (r.left - origin.left) * k, y: (r.top - origin.top) * k, width: m.width, height: m.height };
       if (m.element.style.transform) {
         target.x += (r.width * k - m.width) / 2;
         target.y += (r.height * k - m.height) / 2;
       }
-      // Shown or hidden, and drawn scaled: followed at once (not morphs).
       const hidden = m.element.style.visibility === "hidden";
       const scale = Number(/scale\(([\d.]+)\)/.exec(m.element.style.transform)?.[1] ?? 1);
       if (hidden !== m.hidden || scale !== m.scale) {
@@ -1021,14 +945,12 @@ export function GlassEffectContainer({
       if (prev && Math.abs(prev.x - target.x) < 0.01 && Math.abs(prev.y - target.y) < 0.01 && prev.width === target.width && prev.height === target.height) continue;
       changed = true;
       if (!prev) {
-        // Appearing.
         m.target = target;
         if (!curve || m.transition === "identity" || !resting.length) continue;
         const near = resting.filter((o) => o !== m).sort((a, b) => gap(a.target!, target) - gap(b.target!, target))[0];
         if (m.transition === "matchedGeometry" && near && gap(current(near)!, target) < settings.current.spacing) {
           m.move = motion(emergeDot(current(near)!), target, curve, now + EMERGE_DELAY);
           m.fadeIn = motion(0, 1, curve, now);
-          // It swells away from the new glass, from its top, across the distance between them.
           const from = current(near)!;
           near.swell = { kind: "emerge", start: now, rate: swellRate(curve), icon: true, anchor: { x: 2 * (from.x + from.width / 2) - (target.x + target.width / 2), y: from.y } };
         } else {
@@ -1042,7 +964,6 @@ export function GlassEffectContainer({
         m.move = curve ? motion(from, target, curve, now) : null;
       }
     }
-    // A union joined or left: each element leaves from the frame its first member had on screen (or its own, if it had none).
     const reunited = [...members.current.values()].filter((m) => m.drawnUnion !== m.union);
     if (reunited.length) {
       for (const m of reunited) m.drawnUnion = m.union;
@@ -1052,7 +973,6 @@ export function GlassEffectContainer({
           const from = before.get(member.id) ?? (member.target ? unionOrigin(member, before) : null);
           if (from) member.reshape = motion(from, member.target ?? from, curve, now + UNION_DELAY);
         }
-        // The first of a union carries the swell; the others' icons blur as their glass goes into it.
         reunited.forEach((member, i) => {
           if (member.union) member.swell = { kind: "union", start: now, rate: swellRate(curve), icon: i > 0, anchor: null };
         });
@@ -1073,7 +993,6 @@ export function GlassEffectContainer({
       register(id, spec) {
         let m = members.current.get(id);
         if (m && m.leaving) {
-          // Back before it finished leaving: morph from where it is.
           m.leaving = false;
         }
         if (!m) {
@@ -1092,13 +1011,12 @@ export function GlassEffectContainer({
         }
         const member = m;
         return () => {
-          // Unmounted: animate out (with the transaction's animation), else drop it.
           queueMicrotask(() => {
             if (members.current.get(id) !== member || member.element.isConnected) return;
             const now = clock();
             const anim = settings.current.animation;
             const curve = anim ? curveOf(anim) : null;
-            // (Members leaving in this same change, not yet marked, are no one to shrink into.)
+            // Members leaving in this same change aren't marked yet: none of them can be shrunk into.
             const others = [...members.current.values()].filter((o) => o !== member && o.target && !o.leaving && o.element.isConnected);
             if (!curve || !member.target || member.transition === "identity") {
               members.current.delete(id);
@@ -1133,14 +1051,14 @@ export function GlassEffectContainer({
         clearTimeout(m.leanTimer);
         m.leanTimer = 0;
         if (down) m.lean = null;
-        // Let go, the lean goes back on the same spring as the swell, past rest with it.
+        // On release the lean returns on the release spring, overshooting with the swell.
         else if (m.lean) m.lean = motion(leanAt(m, now), NO_STRETCH, curves.release, now);
         plan();
       },
       lean(id, clientX, clientY) {
         const m = members.current.get(id);
         if (!m || !m.target || !m.pressed) return;
-        // The glass's drawn from maps (workers', each change a new filter): its small, slow lean no more often than this.
+        // Each lean change is a new filter, so the target is taken up at most every LEAN_EVERY ms.
         const take = () => {
           m.leanTimer = 0;
           if (!m.pressed || !m.target) return;
@@ -1163,11 +1081,10 @@ export function GlassEffectContainer({
     [measure, plan],
   );
 
-  // Every render of the container (members re-render with it) may have moved things.
+  // No deps: every render of the container may have moved members.
   useLayoutEffect(() => {
     measure();
   });
-  // Scheme, tint amount or spacing: new maps; the filter space (another display): new filters.
   const space = useFilterSpace();
   const tables = useMaterialsVersion();
   useLayoutEffect(() => {
@@ -1186,7 +1103,6 @@ export function GlassEffectContainer({
       for (const p of warmPieces.current.values()) p.release();
       warmPieces.current.clear();
     };
-     
   }, [plan]);
 
   return (
@@ -1199,10 +1115,7 @@ export function GlassEffectContainer({
           ))}
         </div>
         <div ref={liveHost} style={{ display: "contents" }} />
-        {/*
-          Over the glass, not under it (they lie outside its shapes): anything moving under a backdrop filter damages it, and Chrome grows that damage by
-          the filter's blur reach, to every filter it then touches (a drag: every stack on the page, ~500 render passes a frame, 45 fps; so, ~125).
-        */}
+        {/* Shadows go over the glass (they lie outside its shapes): anything moving under a backdrop filter spreads damage to every filter it touches. */}
         <div ref={shadowHost} aria-hidden="true" className="glass-container__shadows" style={{ position: "absolute", inset: 0, zIndex: -1, pointerEvents: "none" }} />
         {materializing.map((m) => (
           <Materializing key={m.id} member={m} />
@@ -1218,7 +1131,6 @@ export function GlassEffectContainer({
   );
 }
 
-/** A member drawn as its own glass while it materializes (fades in from 1.2×) or dematerializes. */
 function Materializing({ member }: { member: Member }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1245,7 +1157,6 @@ function Materializing({ member }: { member: Member }) {
   );
 }
 
-/** A member that left the page: its last content, fading out where its glass goes. */
 function Ghost({ member, scheme }: { member: Member; scheme: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1280,10 +1191,7 @@ function Ghost({ member, scheme }: { member: Member; scheme: string }) {
   );
 }
 
-/**
- * The filter of a union's shadow: the shapes' alpha blurred and offset, outside the shapes. Its
- * id, in a `<svg>` in the host itself (what's up there can't be lost, which would leave the shapes as they are, black).
- */
+/** The `<svg>` lives in the host itself so it can't be lost: without the filter the shapes show as solid black. */
 function shadowFilter(host: HTMLElement, { dy, sigma }: ReturnType<typeof shadowParams>): string {
   const id = globalId(`glass-shadow-${dy.toFixed(1)}-${sigma.toFixed(1)}`.replace(/\./g, "_"));
   if (host.querySelector(`#${id}`)) return id;
@@ -1309,28 +1217,25 @@ function shadowFilter(host: HTMLElement, { dy, sigma }: ReturnType<typeof shadow
   return id;
 }
 
-/** A frame without a press: its center, its resting size (whole device pixels). */
 function restFrame(at: Frame, width: number, height: number): Frame {
   const dpr = window.devicePixelRatio || 1;
   return { x: Math.round((at.x + (at.width - width) / 2) * dpr) / dpr, y: Math.round((at.y + (at.height - height) / 2) * dpr) / dpr, width, height };
 }
 
-/** A member's lean at `now`. */
 function leanAt(m: Member, now: number): Stretch {
   const l = m.lean;
   if (!l) return NO_STRETCH;
-  // (Past its end a spring is where it's going: its last frame must leave nothing on the element.)
+  // Past its end the spring must land exactly on its target, or the element keeps a transform and can't bake.
   if (now >= l.end) return l.to;
   const p = progress(l.curve, now - l.start);
   return { x: l.from.x + (l.to.x - l.from.x) * p, y: l.from.y + (l.to.y - l.from.y) * p, width: l.from.width + (l.to.width - l.from.width) * p, height: l.from.height + (l.to.height - l.from.height) * p };
 }
-/** The lean's target is taken up at most this often (ms), and for a change of at least this (pt). */
 const LEAN_EVERY = 40;
 const LEAN_STEP = 0.1;
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
-/** On the device's pixel grid: maps stay 1:1 on it (fractions would resample them, and shimmer as they move). */
+/** Maps must stay 1:1 on the device's pixel grid: fractions resample them, and they shimmer as they move. */
 function snapFrame(f: Frame): Frame {
   const dpr = window.devicePixelRatio || 1;
   const x = Math.round(f.x * dpr) / dpr;
@@ -1338,7 +1243,6 @@ function snapFrame(f: Frame): Frame {
   return { x, y, width: Math.round(f.width * dpr) / dpr, height: Math.round(f.height * dpr) / dpr };
 }
 
-/** A member's shape for the merged field, on a layer at (`layer.x`, `layer.y`). */
 function sceneShape(member: Member, f: Frame, layer: { x: number; y: number }, tints: string[]): SceneShape {
   const radius = cornerRadius(member.shape, f.width, f.height);
   const circle = member.shape.type === "circle";
@@ -1352,7 +1256,7 @@ function sceneShape(member: Member, f: Frame, layer: { x: number; y: number }, t
     radius: round3(radius),
     continuous: !circle && (member.shape.type === "capsule" || member.shape.type === "rect" ? (member.shape.style ?? "continuous") === "continuous" : false),
     tint: tints.length > 1 ? tints.indexOf(member.glass.tint ?? "") : -1,
-    // Pressed glass keeps its resting size's tables (and the container's look doesn't change with a press).
+    // Pressed glass keeps its resting size's tables, so a press doesn't change the container's look.
     tableSize: Math.min(member.width, member.height),
   };
 }

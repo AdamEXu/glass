@@ -37,19 +37,17 @@ import { useGlassSettings, useMaterial } from "./settings";
 import type { Material } from "../material";
 import { type GroupApi, useGlassGroup } from "../group/GlassGroup";
 import { globalId } from "./ids";
+import { useBackdropRootWarning } from "./backdrop-root";
 import { SrgbBlend, useFilterSpace } from "./srgb";
 import { now as clock } from "./testing";
 
-/** SwiftUI `Glass`: `.regular`, `.clear`, or `.identity`, plus modifiers. */
 export type Glass = {
   variant?: "regular" | "clear" | "identity";
-  /** SwiftUI `.tint(_:)`. Any CSS color. */
+  /** Any CSS color. */
   tint?: string;
-  /** SwiftUI `.interactive()`. */
   interactive?: boolean;
 };
 
-/** The shape argument of `.glassEffect(_:in:)`. */
 export type GlassShape =
   | { type: "capsule"; style?: CornerStyle }
   | { type: "circle" }
@@ -60,25 +58,23 @@ export type CornerStyle = "continuous" | "circular";
 type GlassEffectProps = Omit<HTMLAttributes<HTMLDivElement>, "children" | "className" | "style" | "id"> & {
   /** SwiftUI `.glassEffectID(_:in:)`: matches this glass across changes in its container, for morphs. */
   id?: string;
-  /** The element's own DOM id (`id` is the glass's identity in its container). */
+  /** The DOM id: `id` is the glass's identity in its container. */
   elementId?: string;
-  /** SwiftUI `.glassEffectUnion(id:namespace:)`: glass of one union id is drawn as one shape over their frames. */
+  /** SwiftUI `.glassEffectUnion(id:namespace:)`. */
   union?: string;
-  /** SwiftUI `.glassEffectTransition(_:)`, when this glass appears in or leaves its container. */
+  /** SwiftUI `.glassEffectTransition(_:)`. */
   transition?: GlassTransition;
   /** Draw as glass of its own even inside a GlassEffectContainer. */
   standalone?: boolean;
   glass?: Glass;
   shape?: GlassShape;
-  /** The size whose frost it takes (ShapeGeometry.frostSize). */
+  /** See ShapeGeometry.frostSize. */
   frostSize?: number;
-  /** A popover's tail on the shape (ShapeGeometry.tail). */
   tail?: Tail;
-  /** The size whose tables draw it (ShapeGeometry.tableSize). */
+  /** See ShapeGeometry.tableSize. */
   tableSize?: number;
-  /** The lens's px per pt (ShapeGeometry.lensGrid). */
+  /** See ShapeGeometry.lensGrid. */
   lensGrid?: number;
-  /** Draw in this material, not the one of its variant and the provider's settings. */
   material?: Material;
   width: number;
   height: number;
@@ -86,52 +82,41 @@ type GlassEffectProps = Omit<HTMLAttributes<HTMLDivElement>, "children" | "class
   className?: string;
   style?: CSSProperties;
   /**
-   * How far (pt) the filter layer reaches past the shape on every side. By
-   * default MARGIN, cut back to the viewport; give a fixed value for glass that
-   * moves or scales every frame, so its maps are not rebuilt as it does.
+   * pt the filter layer reaches past the shape. The default is cut back to the
+   * viewport; give a fixed value for glass that moves or scales every frame, so
+   * its maps are not rebuilt as it does.
    */
   margin?: number;
   /**
-   * Glass drawn scaled at times (a swell under a finger, a morph): its maps
-   * stay whole images, which a scale resamples smoothly, rather than tiles,
-   * which would show seams. Implied by a fixed `margin`.
+   * For glass drawn scaled at times: keeps its maps whole images, since scaled
+   * tiles show seams. Implied by a fixed `margin`.
    */
   scales?: boolean;
 };
 
 /**
- * The layer the filter runs on extends this far past the shape (pt), so the
- * outline and shadow outside the edge and the glow's reach from backdrop
- * just outside the glass are both rendered. Never past the viewport, though:
- * Chrome clips a backdrop-filter's input to it and then places the filter's
- * maps against the clipped box (glass near a screen edge, like a tab bar,
- * would refract shifted maps). See `useViewportMargins`.
+ * Never past the viewport: Chrome clips a backdrop-filter's input to it and
+ * then places the filter's maps against the clipped box, so glass near a
+ * screen edge would refract shifted maps.
  */
 const MARGIN = 40;
 
-/**
- * While a glass's maps for a new size build (off the main thread, a frame or
- * a few), the last ones are drawn scaled onto it: up to this factor per axis.
- * Past it (a bar turning from vertical to horizontal), no glass is drawn until
- * the new maps are in.
- */
+/** While maps for a new size build, the old ones are drawn scaled up to this factor per axis; past it, nothing is drawn. */
 const MAX_STALE_SCALE = 2;
 
-/** Glass of its own smaller than this (pt) draws no shadow: under ~1.5% and only below it. */
+/** Below this size (pt) iOS's shadow is under ~1.5%, so none is drawn. */
 const SHADOW_FROM = 80;
 
 /**
- * Replica of SwiftUI `.glassEffect(glass, in: shape)` on a fixed-size frame.
- * Defaults match SwiftUI: regular glass in a capsule. Inside a
- * GlassEffectContainer its glass is drawn by the container, merged with the
- * other members'.
+ * SwiftUI `.glassEffect(glass, in: shape)` on a fixed-size frame. Inside a
+ * GlassEffectContainer the container draws its glass, merged with the other
+ * members'.
  */
 export function GlassEffect(props: GlassEffectProps) {
   const container = useGlassContainer();
   return container && !props.standalone ? <ContainerMember {...props} container={container} /> : <StandaloneGlass {...props} />;
 }
 
-/** A member of a GlassEffectContainer: its content, laid out where its glass goes; the container draws the glass. */
 function ContainerMember({
   id,
   union,
@@ -145,7 +130,6 @@ function ContainerMember({
   style,
   container,
   elementId,
-  // (Standalone's own; the container sees to these.)
   standalone: _standalone,
   frostSize: _frostSize,
   tail: _tail,
@@ -237,23 +221,22 @@ function StandaloneGlass({
   const measuredMaterial = useMaterial(givenMaterial ? "identity" : variant, scheme, tintAmount);
   const material = variant === "identity" ? null : (givenMaterial ?? measuredMaterial);
   const loading = variant !== "identity" && !material;
-  // In a GlassGroup its glass is the group's to draw while the page scrolls, and its own the rest of the time. (Glass that
-  // moves or scales, or casts a shadow, which must lie under its own glass, stays out.)
-  // Glass over a backdrop that moves with it (a list row) is drawn once and scrolls with the page while at rest (engine/bake.ts).
+  // Glass that moves or scales is never batched or baked, and glass with a shadow (which must lie under its own glass) is never batched.
   const givenBake = useBake();
   const bake = !standalone && margin === undefined && !scales && material ? givenBake : null;
   const group = useGlassGroup();
   const batched = !!group && !bake && !!material && !standalone && margin === undefined && !scales && !(variant === "regular" && Math.min(width, height) >= SHADOW_FROM);
   const continuous = shape.type !== "circle" && (shape.style ?? "continuous") === "continuous";
   const root = useRef<HTMLDivElement>(null);
+  useBackdropRootWarning(root);
   const measured = useViewportMargins(root, width, height, margin === undefined, !!bake);
   const margins = useMemo(
     () => (margin === undefined ? { top: measured.top, right: measured.right, bottom: measured.bottom, left: measured.left } : { top: margin, right: margin, bottom: margin, left: margin }),
     [margin, measured],
   );
-  // Margins measured for another size (the render before they are re-measured) would rasterize maps for nothing.
+  // Margins measured for another size (before they are re-measured) would rasterize maps for nothing.
   const stale = margin === undefined && (measured.width !== width || measured.height !== height);
-  // A new space (the window moved to another display) builds new filters, under new ids.
+  // A new filter space (the window moved to another display) needs new filters, under new ids.
   const filterId = globalId(`glass-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}-${useFilterSpace()}`);
   const tint = useMemo(() => (glass.tint ? parseColor(glass.tint) : null), [glass.tint]);
   const prepared = useRef<(maps: ShownMaps) => void>(() => {});
@@ -261,7 +244,7 @@ function StandaloneGlass({
   const highlight = useRef<HTMLDivElement>(null);
   const over = useRef<HTMLDivElement>(null);
   const press = usePress(root, over, width, height, interactive, batched ? group : null, bake);
-  // Interactive glass is drawn scaled when pressed: whole maps, which a scale resamples smoothly.
+  // Interactive glass is drawn scaled when pressed: whole maps, since scaled tiles show seams.
   const shown = useMaterialMaps(stale ? null : material, width, height, radius, continuous, margins, margin === undefined && !scales && !interactive, prepared, tableSize, frostSize, tail, lensGrid);
   const [groupReady, setGroupReady] = useState(false);
   useLayoutEffect(() => {
@@ -271,9 +254,8 @@ function StandaloneGlass({
   useLayoutEffect(() => {
     if (batched) group.touch();
   });
-  // Pressed, iOS draws the grown shape with the lens and rim of its resting size, in pt: scaling the resting
-  // maps would scale the lens and the blur with it (bending lines much further in). So pressed glass has maps
-  // of its own, at the pressed size with the resting size's tables, drawn while it is mostly grown (pressTo).
+  // iOS draws pressed glass with the lens and rim of its resting size, in pt: scaling the resting maps would scale
+  // the lens and blur too. So pressed glass has maps of its own, at the pressed size with the resting size's tables.
   const pressedScale = interactive ? pressScale(width, height) : 1;
   const preparedPressed = useRef<(maps: ShownMaps) => void>(() => {});
   const pressedShown = useMaterialMaps(
@@ -313,15 +295,13 @@ function StandaloneGlass({
   });
   const maps = shown?.maps ?? null;
   const stages = maps ? stagesFor(maps) : [];
-  // Maps of another size (new ones still building) are drawn scaled onto this box, unless that would distort them far.
   const exact = !!shown && shown.width === width && shown.height === height && sameMargins(shown.margins, margins);
   shownExact.current = exact;
   const scaleX = shown ? width / shown.width : 1;
   const scaleY = shown ? height / shown.height : 1;
   const drawn = exact || (!!shown && [scaleX, scaleY].every((s) => s >= 1 / MAX_STALE_SCALE && s <= MAX_STALE_SCALE));
-  // The filters, built (from a template shared by glass of the same maps) when maps arrive, in that task: each
-  // glass's first load of its map images (~35 µs each) apart from the others'. They go in under new ids (inserting
-  // into a filter the layers use invalidates them per element), and the layers move to them in one style change.
+  // New filters go in under new ids, since inserting into a filter the layers use invalidates them per element;
+  // the layers then move to them in one style change.
   const { defsHost, filterIds } = useFilterDefs(filterId, material, tint, shown, drawn, prepared);
   const pressedExact = !!pressedShown && pressedShown.width === width * pressedScale && pressedShown.height === height * pressedScale && sameMargins(pressedShown.margins, margins);
   const { defsHost: pressedDefsHost, filterIds: pressedFilterIds } = useFilterDefs(`${filterId}-pressed`, material, tint, pressedShown, pressedExact, preparedPressed);
@@ -381,7 +361,6 @@ function StandaloneGlass({
           ))
         : null}
       {interactive ? <GlowLayer layerRef={highlight} radius={radius} width={width} height={height} /> : null}
-      {/* SwiftUI's primary label color on glass: black in light, white in dark. */}
       <div className="glass-effect__content" style={{ color: labelColor(scheme) }}>
         {children}
         {interactive ? <GlowLayer layerRef={over} radius={radius} width={width} height={height} over /> : null}
@@ -390,10 +369,6 @@ function StandaloneGlass({
   );
 }
 
-/**
- * The filters of `shown` maps, under `${filterId}-${version}-STAGE` in `defsHost` (the ones for maps still to
- * show are added by `prepared` as they arrive; the others go once these are up).
- */
 function useFilterDefs(
   filterId: string,
   material: Material | null,
@@ -427,10 +402,7 @@ function useFilterDefs(
   return { defsHost, filterIds };
 }
 
-/**
- * A pressed-maps layer: the grown shape's maps drawn back down to the glass's own box (the glass element
- * carries the press scale, so at full press they land 1:1).
- */
+/** Drawn back down to the glass's own box: the element carries the press scale, so at full press the maps land 1:1. */
 function pressedLayerBox(shown: ShownMaps, width: number, height: number, scale: number, filterIds: string, stage: string): CSSProperties {
   const { margins: m } = shown;
   const grownX = (shown.width - width) / 2;
@@ -447,11 +419,6 @@ function pressedLayerBox(shown: ShownMaps, width: number, height: number, scale:
   };
 }
 
-/**
- * `.interactive()` on glass of its own: pressed, it scales about its center
- * (its long side grows 16 pt, less on large glass) on iOS's press spring and
- * brightens; released, it springs back (container/motion.ts).
- */
 function usePress(
   root: RefObject<HTMLDivElement | null>,
   over: RefObject<HTMLDivElement | null>,
@@ -477,7 +444,7 @@ function usePress(
         setLifted(root.current, group, true);
         if (root.current) bake?.hold(root.current, true);
         glow(root.current, over.current, width, height, event);
-        // The resting center (the box less the stretch it still has), which the finger's pull is measured from.
+        // The pull is measured from the resting center: the box less the stretch it still has.
         const rect = root.current?.getBoundingClientRect();
         st.center = rect ? { x: rect.left + rect.width / 2 - st.stretch.x, y: rect.top + rect.height / 2 - st.stretch.y } : null;
         st.letGo = null;
@@ -485,7 +452,7 @@ function usePress(
       } else {
         st.center = null;
         st.target = NO_STRETCH;
-        // Let go, the lean goes back on the same spring as the swell, past rest with it.
+        // On release the lean returns on the release spring, overshooting with the swell.
         st.letGo = st.stretch;
         st.velocity = { ...NO_STRETCH };
       }
@@ -501,7 +468,7 @@ function usePress(
   );
 }
 
-/** Pressed mid-scroll, glass in a group draws its own layers, and the group leaves it a hole. */
+/** Pressed mid-scroll, glass in a group draws its own layers and the group leaves it a hole. */
 function setLifted(element: HTMLElement | null, group: GroupApi | null, lifted: boolean) {
   if (!element || !group) return;
   if (lifted) element.dataset.lifted = "true";
@@ -511,7 +478,7 @@ function setLifted(element: HTMLElement | null, group: GroupApi | null, lifted: 
 
 type PressHandlers = NonNullable<ReturnType<typeof usePressHandlers>>;
 
-/** The caller's props on the glass's element, its own handlers running after the press's. */
+/** The caller's handlers run after the press's. */
 function withPress(props: HTMLAttributes<HTMLDivElement>, press: PressHandlers | null): HTMLAttributes<HTMLDivElement> {
   if (!press) return props;
   const merged: Record<string, unknown> = { ...props };
@@ -530,13 +497,7 @@ function withPress(props: HTMLAttributes<HTMLDivElement>, press: PressHandlers |
 type PressCallback = (down: boolean, event: { clientX: number; clientY: number } | null) => void;
 type MoveCallback = (event: { clientX: number; clientY: number }) => void;
 
-/**
- * Pointer and keyboard handlers for interactive glass, made once per element
- * and calling the latest callbacks (null when not interactive): a press
- * follows the finger (captured by the element it came down on, so a button
- * inside still gets its click) until it lifts; Space or Enter on something
- * focused inside presses from the center.
- */
+/** The pointer is captured by the element it came down on, so a button inside still gets its click. */
 function usePressHandlers(enabled: boolean, press: PressCallback, move: MoveCallback) {
   const latest = useRef({ press, move });
   const down = useRef(false);
@@ -580,25 +541,19 @@ type PressState = {
   motion: Motion<number> | null;
   frame: number;
   glow: { from: number; at: number };
-  /** When the glow settles (ms, performance.now()). */
   glowUntil: number;
-  /** The lean toward a finger off the glass (pressStretch), and where it is heading. */
   stretch: Stretch;
   target: Stretch;
-  /** How fast it's leaning (pt/s). */
   velocity: Stretch;
-  /** Its lean when the finger lifted, while that goes back. */
   letGo: Stretch | null;
-  /** The glass's resting center on screen while pressed (px). */
   center: { x: number; y: number } | null;
-  /** Called when a released press has fully come to rest. */
   rested: (() => void) | null;
 };
 
 /**
- * One of a press's two layers of light (container/motion.ts pressGlow), which only exist while it is up (`data-glowing`). Under the content: most of the exposure. Over it: the
- * label's share of the exposure, and the spot, which on a P3 display is blended in sRGB like iOS (white at alpha over saturated glass is far off blended in P3). The layer carries a
- * container's transform; what's inside it, the opacity.
+ * Under the content: most of the exposure. Over it: the label's share and the spot, which is blended in sRGB
+ * like iOS (white at alpha over saturated glass is far off blended in P3). The layer carries a container's
+ * transform; the opacity goes on what's inside it.
  */
 function GlowLayer({ layerRef, radius, width, height, over = false }: { layerRef: RefObject<HTMLDivElement | null>; radius: number; width: number; height: number; over?: boolean }) {
   const space = useFilterSpace();
@@ -619,14 +574,12 @@ function GlowLayer({ layerRef, radius, width, height, over = false }: { layerRef
 
 const glowOf = (layer: HTMLElement) => layer.querySelector<HTMLElement>(".glass-effect__glow")!;
 
-/** The spot, for the finger at `event` (null: a press from the center). */
 function glow(root: HTMLElement | null, over: HTMLElement | null, width: number, height: number, event: { clientX: number; clientY: number } | null) {
   if (!root || !over) return;
   const at: GlowTouch = event ? localPoint(root, width, height, event.clientX, event.clientY) : null;
   glowOf(over).style.background = glowBackground(width, height, at);
 }
 
-/** Press (or release) glass drawn by `element`, animating its scale and glow until they rest. */
 function pressTo(state: PressState, down: boolean, width: number, height: number, element: HTMLElement | null) {
   const full = pressScale(width, height);
   if (state.pressed === down) return;
@@ -639,19 +592,16 @@ function pressTo(state: PressState, down: boolean, width: number, height: number
   animatePress(state, width, height, element);
 }
 
-/**
- * Run the press until scale, glow and stretch rest. Mostly grown (past the geometric middle of its scale), the
- * glass draws its pressed maps (`data-lens`, glass-effect.css), which the scale then takes to 1:1.
- */
+/** Past the geometric middle of its scale, the glass switches to its pressed maps (`data-lens`). */
 function animatePress(state: PressState, width: number, height: number, element: HTMLElement | null) {
-  // Already running: the next frame reads the new target. (Restarting on every pointer move would step the
-  // stretch by ~0 ms each time, so it only caught up once the finger stopped.)
+  // Restarting on every pointer move would step the stretch by ~0 ms each time, so it only caught up once
+  // the finger stopped; the running frame reads the new target instead.
   if (state.frame) return;
   const full = pressScale(width, height);
   let last = clock();
   const step = () => {
     const now = clock();
-    // (Past its end a spring is where it's going: 0.999995 would stay on the element for good, and glass with a transform can't go back to being baked.)
+    // Past its end the spring must land exactly on 1: 0.999995 would stay on the element, and glass with a transform can't be baked.
     const s = state.motion && now < state.motion.end ? scalarAt(state.motion, state.pressed ? full : 1, now) : state.pressed ? full : 1;
     const { stretch: followed, settled } = followStretch(state.stretch, state.target, state.velocity, now - last);
     last = now;
@@ -676,23 +626,20 @@ function animatePress(state: PressState, width: number, height: number, element:
 
 const FULL_MARGINS: Margins = { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN };
 
-/** MARGIN on each side, cut back to the viewport edge (whole pt). Re-measured after every render, on resize, and when scrolling ends. */
 function useViewportMargins(ref: RefObject<HTMLElement | null>, width: number, height: number, enabled = true, fullHeight = false): Margins & { width?: number; height?: number } {
   const [margins, setMargins] = useState<Margins & { width?: number; height?: number }>(FULL_MARGINS);
   useLayoutEffect(() => {
     if (!enabled) return;
     const measure = () => {
       const element = ref.current;
-      // Glass being scaled or shifted (a tab bar's platter under a finger) keeps the margins of its resting box:
-      // measuring the transformed box would rebuild its maps every frame.
+      // Transformed glass keeps the margins of its resting box: measuring the transformed box would rebuild its maps every frame.
       if (!element) return;
       if (element.style.transform) {
-        // (Keep the margins, now for this size.)
         setMargins((last) => (last.width === width && last.height === height ? last : { ...last, width, height }));
         return;
       }
       const fit = fitMargins(element.getBoundingClientRect(), MARGIN);
-      // (Baked, it isn't clipped by the viewport as it moves, and its filters aren't rebuilt when it stops.)
+      // Baked glass keeps full top and bottom margins: it moves with the page, and its filters aren't rebuilt when it stops.
       const next = { ...fit, ...(fullHeight ? { top: MARGIN, bottom: MARGIN } : null), width, height };
       setMargins((last) =>
         last.top === next.top && last.right === next.right && last.bottom === next.bottom && last.left === next.left && last.width === width && last.height === height
@@ -701,15 +648,15 @@ function useViewportMargins(ref: RefObject<HTMLElement | null>, width: number, h
       );
     };
     measure();
-    // A resize also re-lays out the page (a tab bar moving to its new place): measure once that has landed,
-    // not the old box against the new viewport (each margin rasterizes the maps anew, ~0.1-0.8 s).
+    // Measure once the resize's relayout has landed, not the old box against the new viewport: each new margin
+    // rasterizes the maps anew (~0.1-0.8 s).
     let frame = 0;
     const later = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => (frame = requestAnimationFrame(measure)));
     };
     window.addEventListener("resize", later);
-    // Scrolled (in a scroller of its own, say) to where it was cut back: all of it, now it's at rest. Never less: past an edge, it's only clipped.
+    // Margins only grow on scroll end: past an edge the glass is only clipped.
     const scrolled = () => {
       const element = ref.current;
       if (!element || element.style.transform) return;
@@ -726,14 +673,12 @@ function useViewportMargins(ref: RefObject<HTMLElement | null>, width: number, h
   return margins;
 }
 
-/** Maps as drawn, with the size and margins they were built for. */
 type ShownMaps = { maps: MaterialMaps; width: number; height: number; margins: Margins; version: number };
 
 let nextVersion = 1;
 
 const sameMargins = (a: Margins, b: Margins) => a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left;
 
-/** The latest maps ready for this glass: for its current size once built, else the last ones it had. */
 function useMaterialMaps(
   material: Material | null,
   width: number,
@@ -742,11 +687,8 @@ function useMaterialMaps(
   continuous: boolean,
   margins: Margins,
   tiled: boolean,
-  /** Called with maps as they arrive, before they are shown. */
   prepare: RefObject<(maps: ShownMaps) => void>,
-  /** Draw with the tables of this size (ShapeGeometry.tableSize). */
   tableSize?: number,
-  /** Take the frost of this size (ShapeGeometry.frostSize). */
   frostSize?: number,
   tail?: Tail,
   lensGrid?: number,
@@ -762,14 +704,13 @@ function useMaterialMaps(
       if (cancelled) return;
       const next = { maps, width, height, margins, version: nextVersion++ };
       prepare.current(next);
-      // A transition: rendered in slices between frames (the old maps stay up meanwhile).
       startTransition(() => setShown(next));
     });
     return () => {
       cancelled = true;
       release();
     };
-  }, [material, width, height, radius, continuous, margins, tiled, prepare, tableSize, frostSize, tail?.side, tail?.at, lensGrid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [material, width, height, radius, continuous, margins, tiled, prepare, tableSize, frostSize, tail?.side, tail?.at, lensGrid]);
 
   return shown;
 }

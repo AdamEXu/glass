@@ -1,10 +1,7 @@
-/** A CSS color as sRGB channels and alpha, all 0-1. */
+/** sRGB channels and alpha, all 0-1. */
 export type Rgba = { r: number; g: number; b: number; a: number };
 
-/**
- * Parse a CSS color. Hex and rgb()/rgba() parse anywhere; any other CSS color
- * (names, hsl(), ...) goes through a canvas, so only in the browser.
- */
+/** Hex and rgb()/rgba() parse anywhere; other CSS colors go through a canvas, so only in the browser. */
 export function parseColor(value: string): Rgba | null {
   const text = value.trim();
   const hex = /^#([0-9a-f]{3,8})$/i.exec(text)?.[1];
@@ -25,6 +22,5 @@ export function parseColor(value: string): Rgba | null {
   if (!context) return null;
   context.fillStyle = "#000";
   context.fillStyle = text;
-  // The canvas normalizes to #rrggbb or rgba(...).
   return context.fillStyle === text ? null : parseColor(String(context.fillStyle));
 }

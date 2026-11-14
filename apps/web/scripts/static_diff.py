@@ -1,9 +1,9 @@
 """Per-image MAE / max / pixels off by more than 4 levels between two capture
-directories of web/scripts/glass-static.mjs (same file names), over the whole
-frame and over the glass (boxes.json, 14 pt past the shapes). PNGs with an
-embedded ICC profile (real Chrome on a P3 display) are converted to sRGB first.
+directories of scripts/glass-static.mjs (same file names), over the whole frame
+and over the glass (boxes.json, 14 pt past the shapes). PNGs with an embedded
+ICC profile (real Chrome on a P3 display) are converted to sRGB first.
 
-  static_diff.py BEFORE_DIR AFTER_DIR [--heat OUT_DIR]
+  uv run --with numpy --with pillow scripts/static_diff.py BEFORE_DIR AFTER_DIR [--heat OUT_DIR]
 
 --heat writes a 4x-amplified |difference| image per case.
 """

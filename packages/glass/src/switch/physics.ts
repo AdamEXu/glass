@@ -1,18 +1,11 @@
 /**
- * The Toggle's thumb under a finger (UISwitch on iOS 27.2: its thumb is a `_UILiquidLensView`), fit to its layers'
- * presentation values on the iPhone 18 Pro (GlassDemo `-fixture switch -trace`, GestureRunner; web/scripts/switch-fit.mjs,
- * which simulates this class). Lengths in pt, times in ms, springs as SwiftUI's response (s) / damping fraction.
- *
- * What happens, measured:
- * - A touch-down lifts the thumb (37 x 24 -> 58 x 38.33, overshooting to ~60.6 x 40) wherever on the switch it lands.
- *   The white fill fades as the glass comes in. A touch-up lets go, but not before `minHold` after touch-down.
- * - The thumb follows the finger 1:1 between its two ends (22 pt apart), rubber-banded past them; a finger that leaves
- *   the switch vertically changes nothing, however far (240 pt tested): x alone counts, and there is no cancel.
- * - The track flips while the finger is down: once the finger has travelled `flipTravel` pt toward the other side
- *   from where it came down, and back when it returns to within `flipBack` of its touch-down (`releaseBack` on release).
- * - Set from code (and from the keyboard, an action with no finger) it just slides: no lift, no glass.
- * - On touch-up the state becomes what the track shows if the drag ever flipped it; otherwise it toggles, wherever
- *   the thumb is (across and back, or dragged away from the other side, still toggles).
+ * The Toggle's thumb under a finger, fit to iOS: the values are measured, not tuned. Lengths in pt, times in ms, springs as
+ * SwiftUI's response (s) / damping fraction.
+ * - A touch-down anywhere on the switch lifts the thumb; a touch-up lets go, but not before `minHold` after touch-down.
+ * - The thumb follows x alone, rubber-banded past its ends; a finger leaving the switch vertically never cancels.
+ * - The track flips once the finger has gone `flipTravel` toward the other side, and back within `flipBack` of its touch-down.
+ * - On touch-up the state becomes what the track shows if the drag ever flipped it; otherwise it toggles, wherever the thumb is.
+ * - Set from code or the keyboard it slides, with no lift.
  */
 export const SWITCH_PHYSICS = {
   /** A touch takes effect this long after it was received. */
@@ -23,7 +16,7 @@ export const SWITCH_PHYSICS = {
   releaseDamping: 1.2463,
   rubberLength: 12.0685,
   rubberStiffness: 0.5771,
-  /** The lift's size, pressed and released; the glass's strength (fill = 1 - glass) rises with the size and falls on its own. */
+  /** The size springs on `lift` pressed and `size` released; the glass (fill = 1 - glass) rises with the lift and falls on its own. */
   liftResponse: 0.2404,
   liftDamping: 0.5487,
   sizeResponse: 0.4625,
@@ -32,8 +25,8 @@ export const SWITCH_PHYSICS = {
   glassDamping: 0.9265,
   minHold: 245.5162,
   /**
-   * The frost (iOS's `gaussianBlur` on the lens's backdrop, read per frame): radius 6 (1 - lift) while it rises, nothing
-   * lifted; on letting go it springs back to 6, on its own spring. Drawn as a Gaussian of `frostSigma` x radius.
+   * The frost's blur radius is `frostRadius` (1 - lift) while it rises, nothing lifted; letting go it springs back on its
+   * own spring. Drawn as a Gaussian of `frostSigma` x radius.
    */
   frostRadius: 6,
   frostResponse: 0.46,
@@ -44,27 +37,23 @@ export const SWITCH_PHYSICS = {
   stretchSpeed: 285.3953,
   stretchResponse: 0.522,
   stretchDamping: 0.1538,
-  /** The track's colour following what it shows, from the touch-up or the flip. */
   trackResponse: 0.4777,
   trackDamping: 1.3428,
-  /** Fading off it's quicker than coming on. */
   trackOffResponse: 0.252,
   trackOffDamping: 1.4641,
-  /** How long after a touch-up the thumb and the track set off (the value changes first). */
+  /** How long after a touch-up the thumb and the track set off; the value changes first. */
   releaseDelay: 21.6138,
   trackDelay: 21.3542,
   flipTravel: 25.5,
-  /** A finger creeping up with the thumb still gets this far first. */
+  /** Needed instead while the thumb is slow, as under a creeping finger. */
   flipTravelSlow: 30,
   flipBack: 1.5,
   /** A release within this much of the touch-down's place, after a flip, takes the flip back too. */
   releaseBack: 3,
   /**
-   * iPad only: a pan's gate. The thumb follows the finger until the pan takes over, past `slipGate` pt of travel (a shorter drag never gets there), and then
-   * it falls back: travel stops counting, for the thumb and the flip: what the finger covers in `slipTime` ms at its speed so far, at most `slipDrop` pt, or if
-   * more, what it had reached `slipHold` ms after `slipTravel` pt. So a 22 pt drag moves it 11 from 44 pt/s up, a creep less, a quick one loses more
-   * (tools/switch/pad_drags.py, pad-drags, pad-slow: iOS's thumb too is left behind a quick drag).
-   * 0: none (iPhone and Duo).
+   * iPad only, 0 elsewhere: the pan's gate. Past `slipGate` pt of travel the thumb falls back, and for the thumb and the flip
+   * travel stops counting by what the finger covers in `slipTime` ms at its speed so far, at most `slipDrop` pt, or if more,
+   * what it had reached `slipHold` ms after `slipTravel` pt.
    */
   slipTravel: 0,
   slipHold: 0,
@@ -75,36 +64,30 @@ export const SWITCH_PHYSICS = {
 
 export type SwitchParams = typeof SWITCH_PHYSICS;
 
-/** The iPad: the same but for the pan's gate (iPadOS 27.2 simulator; web/scripts/switch-fit.mjs --device pad). */
 export const PAD_SWITCH_PHYSICS: SwitchParams = { ...SWITCH_PHYSICS, slipTravel: 6.69, slipHold: 26, slipGate: 13, slipDrop: 11, slipTime: 460 };
 
-/** UISwitch's sizes (pt): the layout's 61 wide, the drawn track 63, whatever the control size or device. */
+/** pt, the same at every control size and device: the layout is 61 wide, the drawn track 63. */
 export const SWITCH_SIZE = { layoutWidth: 61, width: 63, height: 28, thumbWidth: 37, thumbHeight: 24, inset: 2, liftedWidth: 58, liftedHeight: 38.33 };
-/** How far the thumb's center travels between off and on. */
 export const SWITCH_TRAVEL = SWITCH_SIZE.width - SWITCH_SIZE.thumbWidth - 2 * SWITCH_SIZE.inset;
 
 /**
- * The field's shape by how lifted the lens is (swl-field-*, lens_field.py --fit, as it rises, settles, drags and shrinks, on and off): in screen pt it keeps
- * its strength, but past the lifted size it blends to a second map (`overshoot`, all of it at 1.12, 60.5 wide) and below it to a third (`small`, all of it
- * from ~.68, 51 wide). The old strength table (2.6 x at rest size) came from shots whose changing fill and frost faked a stronger field.
+ * Blend weights for the field's other maps by lift: `over` fully at 1.12, `small` fully from ~0.68. In screen pt the field
+ * keeps its strength at every size.
  */
 export const fieldOvershoot = (lift: number) => Math.min(1, Math.max(0, (lift - 1) / 0.12));
 export const fieldSmall = (lift: number) => Math.min(1, Math.max(0, (0.97 - lift) / 0.29));
 
 export type SwitchFrame = {
-  /** The thumb's center x from its off position, and its size. */
+  /** The thumb's center from its off position. */
   x: number;
   width: number;
   height: number;
-  /** The lens's strength (0 at rest; up to ~1.12 in its overshoot). The white fill's alpha is 1 - this, clamped. */
+  /** 0 at rest, up to ~1.12 in its overshoot. The white fill's alpha is 1 - this, clamped. */
   glass: number;
-  /** The frost's blur radius, iOS's units (0 lifted, about 6 at the ends of a swell). */
+  /** Blur radius in iOS's units. */
   frost: number;
-  /** 0: the lifted lens's field, 1: the overshoot's. */
   overshoot: number;
-  /** 0: the lifted lens's field, 1: the small lens's. */
   small: number;
-  /** The track's on colour (0 off, 1 on: UISwitch's sliding image, 1 = at its on stop). */
   track: number;
 };
 
@@ -135,7 +118,6 @@ export class SwitchPhysics {
   private size: Spring = { x: 0, v: 0 };
   private glass: Spring = { x: 0, v: 0 };
   private stretch: Spring = { x: 0, v: 0 };
-  /** How frosted (1 at rest) while letting go. */
   private frost: Spring = { x: 1, v: 0 };
   private track: Spring;
   private pressed = false;
@@ -143,15 +125,12 @@ export class SwitchPhysics {
   private finger = 0;
   private grab = 0;
   private downAt = -Infinity;
-  /** The pan's gate: 0 waiting, a time while it holds, -1 past (or none). */
+  /** 0 waiting, a time while it holds, -1 past or none. */
   private slipFrom = -1;
-  /** What the finger had reached by the end of the hold. */
   private slipAt = 0;
   private slipHeld = false;
-  /** When the finger first moved. */
   private movedAt = 0;
   private taken = 0;
-  /** Letting go, from this time (a touch-up after `minHold`, or `minHold` after a shorter touch's down). */
   private letGoAt = -Infinity;
   private releasedAt = -Infinity;
   private state: boolean;
@@ -161,7 +140,6 @@ export class SwitchPhysics {
   private trackFrom = -Infinity;
   private trackGoal: boolean;
   private everFlipped = false;
-  /** Set by a touch-up: the state it chose, until read. */
   private chosen: boolean | null = null;
 
   constructor(state: boolean, now: number, params: SwitchParams = SWITCH_PHYSICS) {
@@ -174,24 +152,21 @@ export class SwitchPhysics {
     this.trackGoal = state;
   }
 
-  /** A touch, in px along the switch's x (any origin), received at `time`. */
+  /** `x` along the switch, from any origin. */
   input(time: number, x: number, phase: Phase) {
     this.queue.push({ time: time + this.params.latency, x, phase });
   }
 
-  /** The state chosen by the last touch-up, once (null if none since the last call). */
   takeChoice(): boolean | null {
     const value = this.chosen;
     this.chosen = null;
     return value;
   }
 
-  /** The value the thumb is heading for. */
   get value() {
     return this.state;
   }
 
-  /** The value changed from outside (a controlled prop, the keyboard) at `now`: it slides there, with no lift. */
   setState(state: boolean, now: number) {
     if (state === this.state && !this.pressed) return;
     this.state = state;
@@ -239,7 +214,7 @@ export class SwitchPhysics {
         this.letGoAt = Infinity;
         this.releasedAt = -Infinity;
         this.x0 = x;
-        // A touch lands anywhere on the switch; the thumb stays and takes up the finger's travel from where it is.
+        // The thumb doesn't jump to the finger: it takes up the finger's travel from where it is.
         this.grab = this.state ? SWITCH_TRAVEL : 0;
         this.startState = this.state;
         this.flipped = false;
@@ -271,7 +246,7 @@ export class SwitchPhysics {
     }
   }
 
-  /** The pan's gate: `taken` is the finger's travel that doesn't count. */
+  /** `taken` is the finger's travel that doesn't count. */
   private slip(t: number, x: number) {
     const P = this.params;
     const moved = x - this.x0;
@@ -290,7 +265,6 @@ export class SwitchPhysics {
     }
   }
 
-  /** The finger's travel that counts. */
   private travel(x: number) {
     return x - this.x0 - this.taken;
   }

@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Glass, GlassContainer, GlassProvider } from "../src";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,6 +39,21 @@ describe("Glass", () => {
       </GlassContainer>,
     );
     expect(host.querySelectorAll(".glass-container .glass-effect--member")).toHaveLength(2);
+    unmount();
+  });
+});
+
+describe("backdrop-root warning", () => {
+  it("names an ancestor with group opacity once", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { unmount } = mount(
+      <div style={{ opacity: 0.5 }}>
+        <Glass width={120} height={44} />
+      </div>,
+    );
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain("opacity: 0.5");
+    warn.mockRestore();
     unmount();
   });
 });
