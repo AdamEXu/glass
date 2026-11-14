@@ -4,7 +4,7 @@ This is the frozen contract the v0.1 work builds against. Anything not listed he
 
 ```ts
 import "@adamexu/glass/styles.css";
-import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl } from "@adamexu/glass";
+import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover } from "@adamexu/glass";
 ```
 
 Every component is a client component (`"use client"`). Sizes are CSS px, which the library treats as iOS points.
@@ -159,6 +159,95 @@ isGlassSupported(): boolean   // true in Chromium browsers; false on the server 
 />
 ```
 
+## Presentations: shared behaviour
+
+Alert, ConfirmationDialog, Popover, Sheet and FullScreenCover (and Menu) portal to `document.body`, take focus when they open (Tab stays inside), give it back when they close, and close on Escape (an alert only through its cancel action, a sheet only when `dismissible`). Open state is controlled (`open` + `onOpenChange`) or not (`defaultOpen`); `onOpenChange` hears every change either way. A `trigger` element is cloned: clicking it opens, it gets `aria-haspopup`, `aria-expanded` and `aria-controls`, and the bubble kinds point at it. Their idiom (phone or iPad layout and motion) is the provider's `idiom`. Outside Chromium they draw the frosted fallback (or one opaque colour under reduced transparency or `fallback="none"`); under reduced motion they appear and go at once.
+
+```ts
+type PresentationAction = { label: string; role?: "destructive" | "cancel"; onAction?: () => void };
+type Anchor = RefObject<HTMLElement | null> | { x: number; y: number; width: number; height: number };   // a box in the viewport
+```
+
+## Alert
+
+```tsx
+<Alert
+  title: string
+  message?: string
+  actions?: PresentationAction[]                // default: one OK. Two short ones share a row (cancel first); more stack (cancel last)
+  textField?: { placeholder: string; value?: string; defaultValue?: string; onValueChange?: (value: string) => void; type?: "text" | "password" }
+  trigger?: ReactElement
+  open? defaultOpen? onOpenChange?
+/>
+```
+
+A glass panel centered in the window over a dim, `role="alertdialog"`, labelled by its title and described by its message. A tap outside is refused; Escape runs the cancel action. Its glass is interactive: it swells, lights and leans after a finger. A press on a button acts when it lifts on it.
+
+## ConfirmationDialog
+
+```tsx
+<ConfirmationDialog
+  title: string
+  titleVisibility?: "visible" | "hidden" | "automatic"   // default "automatic" (hidden, as iOS)
+  message?: string
+  actions: PresentationAction[]                // the cancel action isn't drawn: Escape and a tap outside cancel
+  trigger?: ReactElement                        // opens it, and is what it points at
+  anchor?: Anchor                               // what it points at, when not the trigger
+  open? defaultOpen? onOpenChange?
+/>
+```
+
+A glass bubble with a tail pointing at its trigger or anchor (above it, else below, else beside), `role="dialog"`. A tap outside dismisses.
+
+## Popover
+
+```tsx
+<Popover
+  trigger?: ReactElement
+  anchor?: Anchor
+  placement?: "top" | "bottom" | "left" | "right"   // the side of the anchor it tries first; default: above, else below, else beside
+  compactAdaptation?: "popover" | "sheet"           // on a phone: keep the bubble (default) or show the content in a sheet
+  aria-label?: string
+  open? defaultOpen? onOpenChange?
+>
+  {content}
+</Popover>
+```
+
+A glass bubble sized to its content (at least 68 x 68, at most the window's room), pointing at its trigger or anchor. A tap outside or Escape dismisses. The content is mounted once: unseen while closed (it sizes the bubble ahead of time), in the bubble while open.
+
+## Sheet
+
+```tsx
+<Sheet
+  detents?: ("medium" | "large" | { fraction: number } | { height: number })[]   // default ["large"]
+  selectedDetent?: number                       // index in detents, controlled
+  defaultSelectedDetent?: number
+  onSelectedDetentChange?: (index: number) => void
+  dragIndicator?: "automatic" | "visible" | "hidden"   // automatic: shown with more than one detent
+  cornerRadius?: number
+  background?: string                           // one colour instead of the glass and the opaque look
+  dismissible?: boolean                         // default true; false: no dismissing drag, outside tap or Escape (a rubber band past the bottom)
+  contentInteraction?: "resizes" | "scrolls"    // default "resizes": a drag in the content resizes up to the largest detent, then scrolls
+  sizing?: "automatic" | "form" | "page" | { fittedHeight: number }   // on an iPad-sized window with no detents
+  trigger?: ReactElement
+  id? aria-label? aria-labelledby?
+  open? defaultOpen? onOpenChange?
+>
+  {content}
+</Sheet>
+```
+
+Below `large` it is glass and, on a phone, floats scaled 8 px in from the sides; at `large` it is opaque and fills the width. A finger drives it 1:1 (a rubber band past the ends), a release picks the detent its speed projects to or dismisses past halfway down, a tap on the grabber goes to the next detent, a wheel pulls it like a finger. The glass to opaque change happens at the middle under a finger and on a spring in time. A sheet opened from inside a sheet stacks over it. What scrolls inside is the content itself when it overflows, or an element marked `data-sheet-scroll`.
+
+## FullScreenCover
+
+```tsx
+<FullScreenCover background? trigger? id? aria-label? aria-labelledby? open? defaultOpen? onOpenChange?>{content}</FullScreenCover>
+```
+
+The whole window, opaque, sliding up on the sheet's spring. No drag; Escape dismisses.
+
 ## CSS
 
 - `@adamexu/glass/styles.css` holds every style the library needs. Import it once.
@@ -182,3 +271,15 @@ isGlassSupported(): boolean   // true in Chromium browsers; false on the server 
 | `.buttonStyle(.glass)` / `.glassProminent` | `<Button variant="glass">` / `"glassProminent"` |
 | `.controlSize(.large)` | `size="large"` |
 | Settings > Liquid Glass > Tint Amount | `<GlassProvider tintAmount>` |
+| `.alert(title, isPresented:) { actions } message: { }` | `<Alert title message actions open onOpenChange>` |
+| `Button(title, role: .destructive / .cancel)` in a presentation | `{ label, role: "destructive" / "cancel", onAction }` |
+| `.confirmationDialog(title, isPresented:, titleVisibility:)` | `<ConfirmationDialog title titleVisibility actions trigger>` |
+| `.popover(isPresented:, arrowEdge: .top)` | `<Popover placement="bottom" trigger>` (arrowEdge names the bubble's side with the tail) |
+| `.presentationCompactAdaptation(.sheet)` | `compactAdaptation="sheet"` |
+| `.sheet(isPresented:)` + `.presentationDetents([.medium, .large], selection:)` | `<Sheet detents={["medium", "large"]} selectedDetent onSelectedDetentChange>` |
+| `.presentationDragIndicator(.visible)` | `dragIndicator="visible"` |
+| `.presentationCornerRadius(r)` / `.presentationBackground(c)` | `cornerRadius={r}` / `background={c}` |
+| `.interactiveDismissDisabled()` | `dismissible={false}` |
+| `.presentationContentInteraction(.scrolls)` | `contentInteraction="scrolls"` |
+| `.presentationSizing(.form / .page / .fitted)` | `sizing="form" / "page" / { fittedHeight }` |
+| `.fullScreenCover(isPresented:)` | `<FullScreenCover>` |

@@ -9,3 +9,5 @@ export { Button, type ButtonProps, type ButtonShape, type ButtonSize, type Butto
 export { Switch, type SwitchProps } from "./switch/Switch";
 export { Slider, type SliderProps } from "./slider/Slider";
 export { SegmentedControl, type SegmentedControlProps, type SegmentedControlSize, type SegmentedItem } from "./segmented/SegmentedControl";
+export { Alert, type AlertProps, ConfirmationDialog, type ConfirmationDialogProps, Popover, type PopoverProps, type PresentationAction } from "./presentation/Presentation";
+export { FullScreenCover, type FullScreenCoverProps, Sheet, type SheetDetent, type SheetProps, type SheetSizing } from "./sheet/Sheet";

@@ -1,0 +1,100 @@
+.glass-sheet-dim {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+}
+
+.glass-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+/* Laid out at the window's width, scaled. Nothing from here to the glass may be a backdrop root: no opacity, clip-path, mask or filter (overflow with a radius is fine). */
+.glass-sheet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  will-change: transform;
+  font-family: var(--glass-font, Inter, system-ui, sans-serif);
+}
+
+.glass-sheet-glass {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.glass-sheet-glass[data-look="opaque"] > .glass-effect__layer {
+  visibility: hidden;
+}
+
+.glass-sheet-frost {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The finger's light, over the glass, under the contents. Its opacity is safe as the fill's is: no glass under it in the tree. */
+.glass-sheet-light {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.glass-sheet-light[data-on] {
+  opacity: 1;
+  transition: opacity var(--glass-sheet-light-in) ease-out !important;
+}
+
+/* Opacity here is safe: it has no children, and nothing below it is under it in the tree. Shown by Sheet.tsx. */
+.glass-sheet-opaque {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+
+.glass-sheet-clip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  overflow: hidden;
+}
+
+.glass-sheet-content {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.glass-sheet-grabber {
+  position: absolute;
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.glass-sheet-grab {
+  position: absolute;
+  top: 0;
+}
+
+.glass-sheet-cover-dim {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
