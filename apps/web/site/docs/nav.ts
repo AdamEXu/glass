@@ -29,8 +29,8 @@ export const DOCS: DocGroup[] = [
       { slug: "progress-view", title: "ProgressView", summary: "A bar with a value, a spinner without one." },
       { slug: "gauge", title: "Gauge", summary: "A value in a range, as a bar or a ring." },
       { slug: "link", title: "Link", summary: "A real anchor that dims when pressed." },
-      { slug: "text-field", title: "Text fields", summary: "TextField, SecureField and TextEditor.", soon: true },
-      { slug: "pickers", title: "Pickers", summary: "DatePicker, ColorPicker and the navigation picker.", soon: true },
+      { slug: "text-field", title: "Text fields", summary: "TextField, SecureField and TextEditor, with the iOS caret, selection and glass edit menu." },
+      { slug: "pickers", title: "Pickers", summary: "DatePicker, ColorPicker, WheelPicker and the navigation picker." },
     ],
   },
   {

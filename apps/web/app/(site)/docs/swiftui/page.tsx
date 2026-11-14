@@ -43,6 +43,36 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
     ],
   },
   {
+    title: "Text input",
+    rows: [
+      ['TextField("Name", text: $name)', '<TextField placeholder="Name" value onValueChange>'],
+      ['TextField(..., prompt: Text("..."))', 'placeholder="..."'],
+      ["TextField(..., axis: .vertical).lineLimit(3...6)", '<TextField axis="vertical" lineLimit={[3, 6]}>'],
+      [".textFieldStyle(.roundedBorder / .plain)", 'variant="roundedBorder" / "plain"'],
+      ['LabeledContent("Label") { TextField(...) }', '<TextField label="Label">'],
+      [".onSubmit { }", "onSubmit"],
+      [".textContentType(.emailAddress) / .keyboardType(.emailAddress)", 'autoComplete="email" / inputMode="email"'],
+      [".textInputAutocapitalization(.never) / .autocorrectionDisabled()", 'autoCapitalize="none" / autoCorrect={false}'],
+      [".submitLabel(.search)", 'enterKeyHint="search"'],
+      [".tint(c) on a field", "tint={c}"],
+      ['SecureField("Password", text:)', '<SecureField placeholder="Password" value onValueChange>'],
+      ["TextEditor(text:).frame(minHeight: 120) / .frame(height: 80)", "<TextEditor minHeight={120}> / height={80}"],
+      [".disabled(true) on a field", "disabled"],
+    ],
+  },
+  {
+    title: "Pickers",
+    rows: [
+      ["Picker(selection:).pickerStyle(.navigationLink) in a Form", "<NavigationPicker label options value onValueChange>"],
+      ["Picker(selection:).pickerStyle(.wheel)", "<WheelPicker options value onValueChange>"],
+      ["DatePicker(_:selection:in:displayedComponents:)", "<DatePicker value onValueChange min max components>"],
+      [".datePickerStyle(.compact / .graphical / .wheel)", 'variant="compact" / "graphical" / "wheel"'],
+      ["displayedComponents: [.date, .hourAndMinute]", 'components="dateAndTime" (or "date", "hourAndMinute")'],
+      [".environment(\\.locale, Locale(identifier:)) on a DatePicker", "locale"],
+      ["ColorPicker(_:selection:supportsOpacity:)", "<ColorPicker value onValueChange supportsOpacity>"],
+    ],
+  },
+  {
     title: "Presentations",
     rows: [
       [".alert(title, isPresented:) { actions } message: { }", "<Alert title message actions open onOpenChange>"],
