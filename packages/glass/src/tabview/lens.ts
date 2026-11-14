@@ -273,6 +273,7 @@ export function lensMaps(width: number, height: number, dsf: number, optics: Len
   let maps = cache.get(key);
   if (!maps) {
     maps = runJob("tabLens", { width, height, dsf, optics }, { urgent: true }).result;
+    maps.catch(() => cache.delete(key));
     cache.set(key, maps);
   }
   return maps;

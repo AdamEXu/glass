@@ -1087,7 +1087,10 @@ export function useLensMaps(base: { width: number; height: number }, optics: Len
   const [maps, setMaps] = useState<LensMaps | null>(null);
   useEffect(() => {
     let live = true;
-    lensMaps(width, height, LENS_DSF, optics).then((next) => live && setMaps(next));
+    lensMaps(width, height, LENS_DSF, optics).then(
+      (next) => live && setMaps(next),
+      () => {},
+    );
     return () => {
       live = false;
     };
@@ -1554,9 +1557,10 @@ function useGlyphImages(source: RefObject<SVGGElement | null>, frames: ItemFrame
       }
       return image;
     });
-    Promise.all(made).then((list) => {
-      if (!cancelled) setImages({ key, list });
-    });
+    Promise.all(made).then(
+      (list) => !cancelled && setImages({ key, list }),
+      () => made.forEach((image) => glyphCache.forEach((cached, k) => cached === image && glyphCache.delete(k))),
+    );
     return () => {
       cancelled = true;
     };
@@ -1707,9 +1711,11 @@ export function useTextMeasure(): MeasureText | null {
   useEffect(() => {
     let cancelled = false;
     const faces = ["400 12px", "500 12px", "500 10px", "600 10px", "400 17px", "500 17px", "600 17px"].map((face) => `${face} ${family}`);
-    Promise.all(faces.map((font) => document.fonts.load(font))).then(() => {
-      if (!cancelled) setReady(family);
-    });
+    const loaded = typeof document.fonts?.load === "function" ? Promise.all(faces.map((font) => document.fonts.load(font))) : Promise.resolve();
+    loaded.then(
+      () => !cancelled && setReady(family),
+      () => !cancelled && setReady(family),
+    );
     return () => {
       cancelled = true;
     };
