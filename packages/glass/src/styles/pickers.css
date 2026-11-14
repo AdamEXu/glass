@@ -45,6 +45,10 @@
   white-space: pre-wrap;
 }
 
+.glass-picker-label[hidden] {
+  display: none;
+}
+
 .glass-picker[data-variant="compact"],
 .glass-color-row {
   display: flex;
