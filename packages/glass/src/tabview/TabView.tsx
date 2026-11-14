@@ -18,6 +18,7 @@ import {
   useState,
 } from "react";
 import { useGlassSettings, useIdiom } from "../internal/settings";
+import { type NavigationHost, NavigationHostContext } from "../navigation/host";
 import { TabFontContext, useResolvedFontFamily } from "./font";
 import { DEFAULT_ICONS, TabIconsContext, type TabViewIcons } from "./icons";
 import { useScrollMinimize } from "./Minimize";
@@ -238,6 +239,9 @@ export function TabView<T extends TabValue>({
   const duoSidebar = idiom === "duo" && size !== null && size.width >= DUO_INNER_WIDTH && variant === "sidebarAdaptable" && placement === "sidebar";
   const duoVertical = idiom === "duo" && size !== null && !duoSidebar && (size.width < DUO_INNER_WIDTH || size.width > size.height);
 
+  const navTabBar = !size || duoSidebar || duoVertical ? undefined : idiom === "pad" && padMode(size, variant) !== "compact" ? "top" : "bottom";
+  const navHost = useMemo<NavigationHost>(() => ({ tabBar: navTabBar }), [navTabBar]);
+
   const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const a11y = useMemo(
     () => ({
@@ -301,22 +305,24 @@ export function TabView<T extends TabValue>({
         <TabIconsContext.Provider value={allIcons}>
           <TabA11yContext.Provider value={a11y}>
             <div ref={content} className="tab-view__content">
-              {pages
-                ? pages.map((tab) => (
-                    <TabPage
-                      key={tab.value}
-                      id={a11y.panelId(tab.value)}
-                      labelledBy={a11y.tabId(tab.value)}
-                      hidden={tab !== selected}
-                      preparing={tab !== selected && tab.value === preparing}
-                      content={tab.content}
-                    />
-                  ))
-                : pageContent ?? (
-                    <div className="tab-view__page" role="tabpanel" id={selected ? a11y.panelId(selected.value) : undefined} aria-labelledby={selected ? a11y.tabId(selected.value) : undefined}>
-                      {selected?.content}
-                    </div>
-                  )}
+              <NavigationHostContext.Provider value={navHost}>
+                {pages
+                  ? pages.map((tab) => (
+                      <TabPage
+                        key={tab.value}
+                        id={a11y.panelId(tab.value)}
+                        labelledBy={a11y.tabId(tab.value)}
+                        hidden={tab !== selected}
+                        preparing={tab !== selected && tab.value === preparing}
+                        content={tab.content}
+                      />
+                    ))
+                  : pageContent ?? (
+                      <div className="tab-view__page" role="tabpanel" id={selected ? a11y.panelId(selected.value) : undefined} aria-labelledby={selected ? a11y.tabId(selected.value) : undefined}>
+                        {selected?.content}
+                      </div>
+                    )}
+              </NavigationHostContext.Provider>
             </div>
             {bar}
           </TabA11yContext.Provider>

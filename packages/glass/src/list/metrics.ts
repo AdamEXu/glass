@@ -1,5 +1,5 @@
 /**
- * Layout, colours and press timing of SwiftUI's List and Form, measured on iOS 27.2 (GlassDemo -fixture list; tools/list; see the list-facts note).
+ * Layout, colours and press timing of SwiftUI's List and Form, measured on iOS 27.2.
  * A row is at least 52 tall, else its content + 15 above and below; a separator is 1 pt, the row's last.
  */
 
@@ -114,7 +114,7 @@ export const EDIT_MOVE = { w: 20, delay: 84, end: 620 };
 /** Off the leading edge of a row, the edit control starts this far out. */
 export const EDIT_CONTROL = { x: 19.17, size: 25.67, travel: 33, text: 40, handleRight: 18.5, handleWidth: 27, chevronRight: 34.33 };
 
-/** `.swipeActions`, measured (tools/list/track.py list-swipe). */
+/** `.swipeActions`, measured. */
 export const SWIPE = {
   /** Finger travel sideways before the row moves. */
   gate: 14,
