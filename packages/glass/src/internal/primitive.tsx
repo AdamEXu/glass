@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, type HTMLAttributes, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject, startTransition, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type HTMLAttributes, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref, type RefObject, startTransition, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ContainerApi, useGlassContainer } from "./container-context";
 import {
   GLOW_SETTLE,
@@ -33,7 +33,9 @@ import { glassFilters, stagesFor } from "../engine/filter";
 import type { Margins, MaterialMaps } from "../engine/maps";
 import { fitMargins } from "../engine/viewportMargins";
 import { touched } from "../engine/warmup";
-import { useGlassSettings, useMaterial } from "./settings";
+import { type GlassRender, useGlassRender, useGlassSettings, useMaterial } from "./settings";
+import { useReducedMotion } from "./media";
+import { FallbackGlow, fallbackStyle } from "./fallback";
 import type { Material } from "../material";
 import { type GroupApi, useGlassGroup } from "../group/GlassGroup";
 import { globalId } from "./ids";
@@ -92,6 +94,12 @@ type GlassEffectProps = Omit<HTMLAttributes<HTMLDivElement>, "children" | "class
    * tiles show seams. Implied by a fixed `margin`.
    */
   scales?: boolean;
+  /** Axes sized by the element's own layout: the measured size comes in as width/height and is not written back. */
+  autoWidth?: boolean;
+  autoHeight?: boolean;
+  /** For a size that follows the layout: maps are rebuilt once it holds still, the last ones stretched meanwhile. */
+  settle?: boolean;
+  rootRef?: Ref<HTMLDivElement>;
 };
 
 /**
@@ -114,7 +122,30 @@ const SHADOW_FROM = 80;
  */
 export function GlassEffect(props: GlassEffectProps) {
   const container = useGlassContainer();
-  return container && !props.standalone ? <ContainerMember {...props} container={container} /> : <StandaloneGlass {...props} />;
+  const render = useGlassRender();
+  const member = !!container && !props.standalone && (render === "glass" || render === "pending");
+  return member ? <ContainerMember {...props} container={container} render={render} /> : <StandaloneGlass {...props} render={render} />;
+}
+
+const isSized = (width: number, height: number) => width > 0 && height > 0;
+
+/** Glass sized by its layout has no size until measured, and its first paint (the server's too) still needs round ends. */
+function radiusOf(shape: GlassShape, width: number, height: number): number {
+  if (isSized(width, height)) return cornerRadius(shape, width, height);
+  return shape.type === "rect" ? shape.cornerRadius : 9999;
+}
+
+const boxSize = (width: number, height: number, autoWidth: boolean, autoHeight: boolean): CSSProperties => ({ ...(autoWidth ? null : { width }), ...(autoHeight ? null : { height }) });
+
+function useRootRef(root: RefObject<HTMLDivElement | null>, extra: Ref<HTMLDivElement> | undefined) {
+  return useCallback(
+    (element: HTMLDivElement | null) => {
+      root.current = element;
+      if (typeof extra === "function") extra(element);
+      else if (extra) extra.current = element;
+    },
+    [root, extra],
+  );
 }
 
 function ContainerMember({
@@ -129,7 +160,12 @@ function ContainerMember({
   className,
   style,
   container,
+  render,
   elementId,
+  autoWidth = false,
+  autoHeight = false,
+  rootRef,
+  settle: _settle,
   standalone: _standalone,
   frostSize: _frostSize,
   tail: _tail,
@@ -139,17 +175,20 @@ function ContainerMember({
   margin: _margin,
   scales: _scales,
   ...rest
-}: GlassEffectProps & { container: ContainerApi }) {
+}: GlassEffectProps & { container: ContainerApi; render: GlassRender }) {
   const autoId = useId();
   const memberId = id ?? autoId;
   const root = useRef<HTMLDivElement>(null);
+  const setRoot = useRootRef(root, rootRef);
   const content = useRef<HTMLDivElement>(null);
   const highlight = useRef<HTMLDivElement>(null);
   const over = useRef<HTMLDivElement>(null);
   const { scheme } = useGlassSettings();
-  const radius = cornerRadius(shape, width, height);
-  useLayoutEffect(() =>
-    container.register(memberId, {
+  const radius = radiusOf(shape, width, height);
+  const registered = render === "glass" && isSized(width, height);
+  useLayoutEffect(() => {
+    if (!registered) return;
+    return container.register(memberId, {
       shape,
       width,
       height,
@@ -160,8 +199,8 @@ function ContainerMember({
       content: content.current,
       highlight: highlight.current,
       children,
-    }),
-  );
+    });
+  });
   const press = usePressHandlers(
     !!glass.interactive,
     (down, event) => {
@@ -177,11 +216,11 @@ function ContainerMember({
   );
   return (
     <div
-      ref={root}
+      ref={setRoot}
       id={elementId}
       className={`glass-effect glass-effect--member${className ? ` ${className}` : ""}`}
       data-variant={glass.variant ?? "regular"}
-      style={{ width, height, borderRadius: radius, ...style }}
+      style={{ ...boxSize(width, height, autoWidth, autoHeight), borderRadius: radius, ...style }}
       {...withPress(rest, press)}
     >
       {glass.interactive ? <GlowLayer layerRef={highlight} radius={radius} width={width} height={height} /> : null}
@@ -210,17 +249,24 @@ function StandaloneGlass({
   scales = false,
   standalone = false,
   elementId,
+  autoWidth = false,
+  autoHeight = false,
+  settle = false,
+  rootRef,
+  render,
   id: _id,
   union: _union,
   transition: _transition,
   ...rest
-}: GlassEffectProps) {
+}: GlassEffectProps & { render: GlassRender }) {
   const variant = glass.variant ?? "regular";
-  const radius = cornerRadius(shape, width, height);
+  const radius = radiusOf(shape, width, height);
   const { scheme, tintAmount } = useGlassSettings();
-  const measuredMaterial = useMaterial(givenMaterial ? "identity" : variant, scheme, tintAmount);
-  const material = variant === "identity" ? null : (givenMaterial ?? measuredMaterial);
-  const loading = variant !== "identity" && !material;
+  const live = render === "glass";
+  const measuredMaterial = useMaterial(givenMaterial || !live ? "identity" : variant, scheme, tintAmount);
+  const material = variant === "identity" || !live ? null : (givenMaterial ?? measuredMaterial);
+  const loading = render === "pending" || (live && variant !== "identity" && !material);
+  const still = useReducedMotion();
   // Glass that moves or scales is never batched or baked, and glass with a shadow (which must lie under its own glass) is never batched.
   const givenBake = useBake();
   const bake = !standalone && margin === undefined && !scales && material ? givenBake : null;
@@ -228,6 +274,7 @@ function StandaloneGlass({
   const batched = !!group && !bake && !!material && !standalone && margin === undefined && !scales && !(variant === "regular" && Math.min(width, height) >= SHADOW_FROM);
   const continuous = shape.type !== "circle" && (shape.style ?? "continuous") === "continuous";
   const root = useRef<HTMLDivElement>(null);
+  const setRoot = useRootRef(root, rootRef);
   useBackdropRootWarning(root);
   const measured = useViewportMargins(root, width, height, margin === undefined, !!bake);
   const margins = useMemo(
@@ -243,9 +290,26 @@ function StandaloneGlass({
   const interactive = !!glass.interactive && variant !== "identity";
   const highlight = useRef<HTMLDivElement>(null);
   const over = useRef<HTMLDivElement>(null);
-  const press = usePress(root, over, width, height, interactive, batched ? group : null, bake);
+  const press = usePress(root, over, width, height, interactive, batched ? group : null, bake, still);
+  const request = useSettledRequest(width, height, margins, stale, settle);
+  const mapWidth = request?.width ?? width;
+  const mapHeight = request?.height ?? height;
+  const mapMargins = request?.margins ?? margins;
   // Interactive glass is drawn scaled when pressed: whole maps, since scaled tiles show seams.
-  const shown = useMaterialMaps(stale ? null : material, width, height, radius, continuous, margins, margin === undefined && !scales && !interactive, prepared, tableSize, frostSize, tail, lensGrid);
+  const shown = useMaterialMaps(
+    request ? material : null,
+    mapWidth,
+    mapHeight,
+    cornerRadius(shape, mapWidth, mapHeight),
+    continuous,
+    mapMargins,
+    margin === undefined && !scales && !interactive,
+    prepared,
+    tableSize,
+    frostSize,
+    tail,
+    lensGrid,
+  );
   const [groupReady, setGroupReady] = useState(false);
   useLayoutEffect(() => {
     if (!batched || !material || !root.current) return;
@@ -256,20 +320,22 @@ function StandaloneGlass({
   });
   // iOS draws pressed glass with the lens and rim of its resting size, in pt: scaling the resting maps would scale
   // the lens and blur too. So pressed glass has maps of its own, at the pressed size with the resting size's tables.
-  const pressedScale = interactive ? pressScale(width, height) : 1;
+  const pressing = interactive && !still;
+  const pressedScale = pressing ? pressScale(width, height) : 1;
+  const requestScale = pressing && request ? pressScale(mapWidth, mapHeight) : pressedScale;
   const preparedPressed = useRef<(maps: ShownMaps) => void>(() => {});
   const pressedShown = useMaterialMaps(
-    interactive && !stale ? material : null,
-    width * pressedScale,
-    height * pressedScale,
-    radius * pressedScale,
+    pressing && request ? material : null,
+    mapWidth * requestScale,
+    mapHeight * requestScale,
+    cornerRadius(shape, mapWidth, mapHeight) * requestScale,
     continuous,
-    margins,
+    mapMargins,
     false,
     preparedPressed,
-    tableSize ?? Math.min(width, height),
+    tableSize ?? Math.min(mapWidth, mapHeight),
     undefined,
-    tail && { side: tail.side, at: tail.at * pressedScale },
+    tail && { side: tail.side, at: tail.at * requestScale },
     lensGrid,
   );
   const bakeHost = useRef<HTMLDivElement>(null);
@@ -299,11 +365,12 @@ function StandaloneGlass({
   shownExact.current = exact;
   const scaleX = shown ? width / shown.width : 1;
   const scaleY = shown ? height / shown.height : 1;
-  const drawn = exact || (!!shown && [scaleX, scaleY].every((s) => s >= 1 / MAX_STALE_SCALE && s <= MAX_STALE_SCALE));
+  const drawn = exact || (!!shown && (settle || [scaleX, scaleY].every((s) => s >= 1 / MAX_STALE_SCALE && s <= MAX_STALE_SCALE)));
   // New filters go in under new ids, since inserting into a filter the layers use invalidates them per element;
   // the layers then move to them in one style change.
   const { defsHost, filterIds } = useFilterDefs(filterId, material, tint, shown, drawn, prepared);
   const pressedExact = !!pressedShown && pressedShown.width === width * pressedScale && pressedShown.height === height * pressedScale && sameMargins(pressedShown.margins, margins);
+  const fallback = render === "frost" || render === "opaque" ? fallbackStyle(render, variant, scheme, tintAmount, glass.tint, Math.min(width, height)) : null;
   const { defsHost: pressedDefsHost, filterIds: pressedFilterIds } = useFilterDefs(`${filterId}-pressed`, material, tint, pressedShown, pressedExact, preparedPressed);
   const layerBox: CSSProperties | null = !shown
     ? null
@@ -320,18 +387,25 @@ function StandaloneGlass({
 
   return (
     <div
-      ref={root}
+      ref={setRoot}
       id={elementId}
       className={`glass-effect${className ? ` ${className}` : ""}`}
       data-variant={variant}
-      data-ready={material ? (exact && (!batched || groupReady) && (!interactive || pressedExact) ? "true" : "false") : loading ? "false" : "true"}
+      data-ready={material ? (exact && (!batched || groupReady) && (!pressing || pressedExact) ? "true" : "false") : loading ? "false" : "true"}
       data-batched={batched ? "true" : undefined}
-      style={{ width, height, borderRadius: radius, ...(variant === "regular" && Math.min(width, height) >= SHADOW_FROM ? { boxShadow: glassShadow(Math.min(width, height), scheme) } : null), ...style }}
+      data-fallback={live || render === "pending" ? undefined : render}
+      style={{
+        ...boxSize(width, height, autoWidth, autoHeight),
+        borderRadius: radius,
+        ...(variant === "regular" && render !== "none" && Math.min(width, height) >= SHADOW_FROM ? { boxShadow: glassShadow(Math.min(width, height), scheme) } : null),
+        ...style,
+      }}
       {...withPress(rest, press)}
     >
       {material ? <div ref={defsHost} aria-hidden="true" className="glass-effect__defs" /> : null}
       {material && interactive ? <div ref={pressedDefsHost} aria-hidden="true" className="glass-effect__defs" /> : null}
       {bake ? <div ref={bakeHost} aria-hidden="true" className="glass-bake" /> : null}
+      {fallback ? <span aria-hidden="true" className="glass-fallback" style={fallback} /> : null}
       {material && shown && maps && drawn ? (
         <>
           {stages.map((stage) => (
@@ -360,13 +434,35 @@ function StandaloneGlass({
             />
           ))
         : null}
-      {interactive ? <GlowLayer layerRef={highlight} radius={radius} width={width} height={height} /> : null}
+      {interactive && live ? <GlowLayer layerRef={highlight} radius={radius} width={width} height={height} /> : null}
       <div className="glass-effect__content" style={{ color: labelColor(scheme) }}>
         {children}
-        {interactive ? <GlowLayer layerRef={over} radius={radius} width={width} height={height} over /> : null}
+        {interactive && live ? <GlowLayer layerRef={over} radius={radius} width={width} height={height} over /> : interactive && fallback ? <FallbackGlow layerRef={over} radius={radius} /> : null}
       </div>
     </div>
   );
+}
+
+const SETTLE_AFTER = 120;
+
+type MapRequest = { width: number; height: number; margins: Margins };
+
+/**
+ * What maps are built for, null while margins are stale or there is no size yet. With `settle`, the first request goes
+ * out at once and later ones once the size and margins hold still.
+ */
+function useSettledRequest(width: number, height: number, margins: Margins, stale: boolean, settle: boolean): MapRequest | null {
+  const current = useMemo(() => ({ width, height, margins }), [width, height, margins]);
+  const [settled, setSettled] = useState<MapRequest | null>(null);
+  const usable = !stale && isSized(width, height);
+  useEffect(() => {
+    if (!settle || !usable || current === settled) return;
+    if (!settled) return void setSettled(current);
+    const timer = setTimeout(() => setSettled(current), SETTLE_AFTER);
+    return () => clearTimeout(timer);
+  }, [settle, usable, current, settled]);
+  if (!settle) return usable ? current : null;
+  return settled ?? (usable ? current : null);
 }
 
 function useFilterDefs(
@@ -427,8 +523,10 @@ function usePress(
   enabled: boolean,
   group: GroupApi | null,
   bake: BakeApi | null,
+  still: boolean,
 ) {
-  const state = useRef<PressState>({ pressed: false, motion: null, frame: 0, glow: { from: 0, at: 0 }, glowUntil: 0, stretch: NO_STRETCH, target: NO_STRETCH, velocity: { ...NO_STRETCH }, letGo: null, center: null, rested: null });
+  const state = useRef<PressState>({ pressed: false, still, motion: null, frame: 0, glow: { from: 0, at: 0 }, glowUntil: 0, stretch: NO_STRETCH, target: NO_STRETCH, velocity: { ...NO_STRETCH }, letGo: null, center: null, rested: null });
+  state.current.still = still;
   useLayoutEffect(() => {
     state.current.rested = () => {
       setLifted(root.current, group, false);
@@ -448,7 +546,7 @@ function usePress(
         const rect = root.current?.getBoundingClientRect();
         st.center = rect ? { x: rect.left + rect.width / 2 - st.stretch.x, y: rect.top + rect.height / 2 - st.stretch.y } : null;
         st.letGo = null;
-        if (st.center && event) st.target = pressStretch(width, height, event.clientX - st.center.x, event.clientY - st.center.y);
+        if (st.center && event && !st.still) st.target = pressStretch(width, height, event.clientX - st.center.x, event.clientY - st.center.y);
       } else {
         st.center = null;
         st.target = NO_STRETCH;
@@ -461,7 +559,7 @@ function usePress(
     (event) => {
       glow(root.current, over.current, width, height, event);
       const st = state.current;
-      if (!st.pressed || !st.center) return;
+      if (!st.pressed || !st.center || st.still) return;
       st.target = pressStretch(width, height, event.clientX - st.center.x, event.clientY - st.center.y);
       animatePress(st, width, height, root.current);
     },
@@ -538,6 +636,8 @@ function usePressHandlers(enabled: boolean, press: PressCallback, move: MoveCall
 
 type PressState = {
   pressed: boolean;
+  /** Reduced motion: no scale and no lean, only the light. */
+  still: boolean;
   motion: Motion<number> | null;
   frame: number;
   glow: { from: number; at: number };
@@ -581,7 +681,7 @@ function glow(root: HTMLElement | null, over: HTMLElement | null, width: number,
 }
 
 function pressTo(state: PressState, down: boolean, width: number, height: number, element: HTMLElement | null) {
-  const full = pressScale(width, height);
+  const full = state.still ? 1 : pressScale(width, height);
   if (state.pressed === down) return;
   const start = clock();
   const curves = pressCurves(width, height);
@@ -597,7 +697,7 @@ function animatePress(state: PressState, width: number, height: number, element:
   // Restarting on every pointer move would step the stretch by ~0 ms each time, so it only caught up once
   // the finger stopped; the running frame reads the new target instead.
   if (state.frame) return;
-  const full = pressScale(width, height);
+  const full = state.still ? 1 : pressScale(width, height);
   let last = clock();
   const step = () => {
     const now = clock();

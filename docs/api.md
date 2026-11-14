@@ -13,6 +13,10 @@ Every component is a client component (`"use client"`). Sizes are CSS px, which 
 
 Chromium browsers: Chrome, Edge, Android Chrome, Electron. In other browsers the library renders a frosted CSS fallback with the same layout and press behaviour (detection by Chromium UA brands, see `isGlassSupported`).
 
+- The server render and the hydrating render draw no glass (same box and content); glass, or its fallback, draws right after hydration, so markup always matches.
+- `prefers-reduced-transparency: reduce`: glass draws as an opaque material in every browser.
+- `prefers-reduced-motion: reduce`: presses neither scale nor lean (the light stays), and containers apply changes at once.
+
 ## GlassProvider
 
 ```tsx
@@ -20,7 +24,7 @@ Chromium browsers: Chrome, Edge, Android Chrome, Electron. In other browsers the
   scheme?: "system" | "light" | "dark"        // default "system"
   tintAmount?: number                          // 0 (clear) .. 1 (tinted), default 0.5 (iOS's default)
   idiom?: "auto" | "phone" | "pad"            // default "auto": a window under 668 px wide is a phone
-  fallback?: "frost" | "none"                 // non-Chromium rendering, default "frost"
+  fallback?: "frost" | "none"                 // non-Chromium rendering, default "frost"; "none" keeps layout, content and press, draws no material
   workerUrl?: string                           // serve the map worker from a URL instead of an inline Blob (strict CSP)
 >
 ```
@@ -35,13 +39,14 @@ Glass outside any provider uses the defaults.
   tint?: string                                // any CSS colour
   interactive?: boolean                        // press: scale, lean after the finger, light
   shape?: "capsule" | "circle" | { radius: number; corners?: "continuous" | "circular" }   // default "capsule", corners default "continuous"
-  width?: number                               // explicit size; without it the element's laid-out size is used
+  width?: number                               // explicit size; without it the element's laid-out size is measured (and not written back)
   height?: number
   moving?: boolean                             // glass that moves or scales every frame: fixed margins, whole maps
   // inside a GlassContainer only:
   glassId?: string                             // matches this glass across changes, for morphs
   union?: string                               // glass of one union id is drawn as one shape over their frames
   transition?: "matchedGeometry" | "materialize" | "identity"
+  ref?: Ref<HTMLDivElement>
   {...HTMLAttributes<HTMLDivElement>}          // className, style, handlers, aria-*, ...
 >
   {children}
@@ -67,7 +72,7 @@ Members draw as one piece of glass, merging where they come within `spacing` of 
 ## GlassSurface
 
 ```tsx
-<GlassSurface rigid?: boolean {...HTMLAttributes<HTMLDivElement>}>
+<GlassSurface rigid?: boolean ref?: Ref<HTMLDivElement> {...HTMLAttributes<HTMLDivElement>}>
 ```
 
 A region whose glass is drawn once at rest and scrolls with the page at no per-frame cost (a list, a settings page). `rigid`: the backdrop is inside the surface and scrolls with it, so it need not be a flat colour.

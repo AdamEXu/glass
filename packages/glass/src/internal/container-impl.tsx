@@ -168,6 +168,7 @@ export function GlassEffectContainer({
   animation = "default",
   draggable = false,
   tintLayer = false,
+  still = false,
   margin,
   children,
   className,
@@ -184,6 +185,8 @@ export function GlassEffectContainer({
   draggable?: boolean;
   /** Draw tints in a filter of their own: fewer passes, for glass that moves with what's under it. */
   tintLayer?: boolean;
+  /** Reduced motion: presses neither scale nor lean. */
+  still?: boolean;
   children?: ReactNode;
   className?: string;
   style?: CSSProperties;
@@ -199,8 +202,9 @@ export function GlassEffectContainer({
   const [materializing, setMaterializing] = useState<Member[]>([]);
   const timeline = useRef<Timeline | null>(null);
   const frame = useRef(0);
-  const settings = useRef({ spacing, animation, scheme, tintAmount });
-  settings.current = { spacing, animation, scheme, tintAmount };
+  const settings = useRef({ spacing, animation, scheme, tintAmount, still });
+  settings.current = { spacing, animation, scheme, tintAmount, still };
+  const pressedScale = useCallback((target: Frame) => (settings.current.still ? 1 : pressScale(target.width, target.height)), []);
   const fixedMargin = useRef(margin);
   fixedMargin.current = margin;
   const alwaysLive = useRef(draggable);
@@ -230,7 +234,7 @@ export function GlassEffectContainer({
     for (const m of sorted) {
       if (!m.target || m.hidden || (m.glass.variant ?? "regular") === "identity" || m.materialize) continue;
       let f = frameAt(m.move, m.target, now);
-      const s = scalarAt(m.pressMotion, m.pressed ? pressScale(m.target.width, m.target.height) : 1, now) * m.scale;
+      const s = scalarAt(m.pressMotion, m.pressed ? pressedScale(m.target) : 1, now) * m.scale;
       f = stretchFrame(scaleFrame(f, s), leanAt(m, now));
       if (m.swell && m.swell.kind !== "union") f = swollen(f, m.swell, now);
       if (f.width < 0.5 || f.height < 0.5) continue;
@@ -406,7 +410,7 @@ export function GlassEffectContainer({
       const moved = frameAt(m.move, m.target, now);
       const f = m.drawn ?? (swell && swell.kind !== "union" ? swollen(moved, swell, now) : moved);
       const lean = m.drawn ? NO_STRETCH : leanAt(m, now);
-      const s = m.drawn ? m.drawn.width / (m.target.width * m.scale) : scalarAt(m.pressMotion, m.pressed ? pressScale(m.target.width, m.target.height) : 1, now) * (f.width / moved.width);
+      const s = m.drawn ? m.drawn.width / (m.target.width * m.scale) : scalarAt(m.pressMotion, m.pressed ? pressedScale(m.target) : 1, now) * (f.width / moved.width);
       const sy = m.drawn ? m.drawn.height / (m.target.height * m.scale) : s + lean.height / m.target.height;
       const sx = s + lean.width / m.target.width;
       const content = m.content;
@@ -1042,7 +1046,7 @@ export function GlassEffectContainer({
         const m = members.current.get(id);
         if (!m || !m.target || m.pressed === down) return;
         const now = clock();
-        const full = pressScale(m.target.width, m.target.height);
+        const full = pressedScale(m.target);
         const s = scalarAt(m.pressMotion, m.pressed ? full : 1, now);
         m.glow = { from: glowLevel(m.pressed, now - m.glow.at, m.glow.from), at: now };
         m.pressed = down;
@@ -1057,7 +1061,7 @@ export function GlassEffectContainer({
       },
       lean(id, clientX, clientY) {
         const m = members.current.get(id);
-        if (!m || !m.target || !m.pressed) return;
+        if (!m || !m.target || !m.pressed || settings.current.still) return;
         // Each lean change is a new filter, so the target is taken up at most every LEAN_EVERY ms.
         const take = () => {
           m.leanTimer = 0;

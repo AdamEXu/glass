@@ -2,6 +2,8 @@
 
 import type { CSSProperties, ReactNode } from "react";
 import { GlassEffectContainer } from "./internal/container-impl";
+import { useReducedMotion } from "./internal/media";
+import { useGlassRender } from "./internal/settings";
 import type { GlassAnimation } from "./motion/motion";
 
 export type GlassContainerProps = {
@@ -13,6 +15,9 @@ export type GlassContainerProps = {
   children?: ReactNode;
 };
 
-export function GlassContainer(props: GlassContainerProps) {
-  return <GlassEffectContainer {...props} />;
+/** Outside Chromium its members draw as glass of their own (the fallback), and it only lays them out. */
+export function GlassContainer({ animation, draggable = false, ...props }: GlassContainerProps) {
+  const still = useReducedMotion();
+  const live = useGlassRender() === "glass";
+  return <GlassEffectContainer {...props} draggable={draggable && live} animation={still ? null : animation} still={still} />;
 }

@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { DEFAULT_TINT_AMOUNT, type GlassScheme, type Material, materialFor, materialsVersion, subscribeMaterials } from "../material";
+import { PREFERS_DARK, useGlassSupported, useMediaQuery, useReducedTransparency } from "./media";
 
 export type GlassIdiom = "auto" | "phone" | "pad";
 
@@ -14,10 +15,30 @@ export type GlassSettings = {
 
 export const DEFAULT_SETTINGS: GlassSettings = { scheme: "light", tintAmount: DEFAULT_TINT_AMOUNT, idiom: "auto", fallback: "frost" };
 
-export const GlassSettingsContext = createContext<GlassSettings>(DEFAULT_SETTINGS);
+const DARK_DEFAULTS: GlassSettings = { ...DEFAULT_SETTINGS, scheme: "dark" };
 
+export const GlassSettingsContext = createContext<GlassSettings | null>(null);
+
+/** Outside a provider, the defaults: the scheme follows the system's. */
 export function useGlassSettings(): GlassSettings {
-  return useContext(GlassSettingsContext);
+  const dark = useMediaQuery(PREFERS_DARK);
+  return useContext(GlassSettingsContext) ?? (dark ? DARK_DEFAULTS : DEFAULT_SETTINGS);
+}
+
+/**
+ * How glass draws: "glass" in Chromium, "frost" (a CSS blur) or "none" elsewhere, "opaque" under reduced transparency.
+ * "pending" on the server and while hydrating: the same box and content, nothing drawn yet.
+ */
+export type GlassRender = "pending" | "glass" | "frost" | "opaque" | "none";
+
+export function useGlassRender(): GlassRender {
+  const { fallback } = useGlassSettings();
+  const supported = useGlassSupported();
+  const reduced = useReducedTransparency();
+  if (supported === null) return "pending";
+  if (!supported && fallback === "none") return "none";
+  if (reduced) return "opaque";
+  return supported ? "glass" : "frost";
 }
 
 // Window width where iOS switches its bars from phone to pad layout.

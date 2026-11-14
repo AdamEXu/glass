@@ -43,14 +43,14 @@ export const BakeProvider = BakeContext.Provider;
 export const useBake = () => useContext(BakeContext);
 
 /** `rigid`: the backdrop is inside the root too and moves with its glass, so it needn't be a flat colour. */
-export function useBakeRoot(root: RefObject<HTMLElement | null>, { rigid = false }: { rigid?: boolean } = {}) {
+export function useBakeRoot(root: RefObject<HTMLElement | null>, { rigid = false, enabled = true }: { rigid?: boolean; enabled?: boolean } = {}) {
   const [bake, setBake] = useState<BakeRoot | null>(null);
   useLayoutEffect(() => {
-    const made = createBakeRoot(rigid);
+    const made = enabled ? createBakeRoot(rigid) : null;
     // Only once mounted, so the server and first render agree.
     setBake(made);
     return made && root.current ? made.attach(root.current) : undefined;
-  }, [root, rigid]);
+  }, [root, rigid, enabled]);
   return bake;
 }
 
