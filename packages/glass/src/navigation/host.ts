@@ -12,6 +12,8 @@ export type NavigationHost = {
   tabBar?: "top" | "bottom";
   /** An app that swaps the system font has its inline title this much off. */
   inlineTitleOffset?: number;
+  /** A stack in this host: what a drag in it scrolls (its top page). Returns the unregister. */
+  register?: (scroller: () => HTMLElement | null) => () => void;
 };
 
 export const NavigationHostContext = createContext<NavigationHost | null>(null);

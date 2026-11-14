@@ -98,3 +98,29 @@
   opacity: 0;
   pointer-events: none;
 }
+
+.glass-sheet[data-solid="0"] .glass-list {
+  --glass-list-page: transparent !important;
+  --glass-list-row: transparent !important;
+}
+
+.glass-sheet[data-solid="0"] .glass-nav-page {
+  --glass-nav-background: transparent !important;
+}
+
+.glass-sheet:not([data-solid="1"]) .glass-list-rows {
+  border-radius: var(--glass-list-corner);
+}
+
+.glass-sheet-content .glass-list {
+  padding-top: 35px;
+}
+
+.glass-sheet-content .glass-nav-page__clip {
+  border-radius: 0;
+}
+
+/* Off until content is under the bar (automatic), so nothing to draw. */
+.glass-sheet .glass-nav-page__edge[data-keyline-hidden] {
+  display: none;
+}

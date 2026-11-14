@@ -290,6 +290,8 @@ export function NavigationStack<T = unknown>({ children: root, destination, path
   }, []);
 
   const entries = useRef<Entry[]>([]);
+  const register = host?.register;
+  useEffect(() => register?.(() => elements.current.get(entries.current[entries.current.length - 1]?.key ?? 0)?.querySelector<HTMLElement>(".glass-nav-page__scroller") ?? null), [register]);
   // By depth: a path of the same length keeps its pages' identity.
   const wanted: Entry[] = useMemo(() => {
     const elements = [root, ...path.map((v) => (destination as (value: unknown) => ReactElement<NavigationPageProps>)(v))];
@@ -702,7 +704,7 @@ function PageView({ inheritedLarge, idiom, entry, metrics: m, size, scheme, back
     >
       <div className="glass-nav-page__clip">
         {p.backdrop}
-        <div ref={scroller} className="glass-nav-page__scroller" data-sheet-scroll="" onScroll={onScroll} tabIndex={-1}>
+        <div ref={scroller} className="glass-nav-page__scroller" onScroll={onScroll} tabIndex={-1}>
           <div style={{ position: "relative", paddingTop: top, paddingBottom: bottomInset }}>
             {large && p.title ? (
               <div ref={largeTitle} style={{ position: "absolute", left: 0, top: 0 }}>
