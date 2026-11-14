@@ -346,3 +346,14 @@
 .glass-list-row .glass-button {
   vertical-align: top;
 }
+.glass-gauge__label > .glass-list-text {
+  display: inline-block;
+}
+.glass-gauge-ring__label > .glass-list-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.glass-gauge-ring__center > .glass-list-text {
+  white-space: nowrap;
+}

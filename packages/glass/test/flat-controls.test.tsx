@@ -3,7 +3,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Gauge, GlassProvider, Link, ProgressView, Stepper } from "../src";
 import { repeatInterval } from "../src/controls/metrics";
-import { InListRow } from "../src/controls/row";
+import { ListRowContext } from "../src/list/row-context";
+
+const ROW = { claim: () => {}, separatorAnchor: () => {} };
 import { fakeMedia } from "./media";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -156,9 +158,9 @@ describe("Stepper", () => {
   it("in a list row: the press shows at 190 ms and the first repeat comes at 666", () => {
     const onValueChange = vi.fn();
     const host = mount(
-      <InListRow.Provider value={true}>
+      <ListRowContext.Provider value={ROW}>
         <Stepper onValueChange={onValueChange} />
-      </InListRow.Provider>,
+      </ListRowContext.Provider>,
     );
     pointer(host.querySelector(".glass-stepper__control")!, "pointerdown", PLUS);
     expect(host.querySelector("[data-pressed]")).toBeNull();
@@ -174,9 +176,9 @@ describe("Stepper", () => {
   it("in a list row a vertical drag before the press shows lets the list scroll", () => {
     const onValueChange = vi.fn();
     const host = mount(
-      <InListRow.Provider value={true}>
+      <ListRowContext.Provider value={ROW}>
         <Stepper onValueChange={onValueChange} />
-      </InListRow.Provider>,
+      </ListRowContext.Provider>,
     );
     pointer(host.querySelector(".glass-stepper__control")!, "pointerdown", PLUS, 16);
     pointer(window, "pointermove", PLUS, 23);

@@ -74,6 +74,54 @@ export const installVirtualClock = (page) =>
 });
 
 /**
+ * Web Animations on the virtual clock too (call after installVirtualClock): an animation started while the clock is on is
+ * paused and stepped to the clock's time, so effects animated with element.animate() film the same on both sides.
+ */
+export const installVirtualAnimations = (page) =>
+  page.addInitScript(() => {
+    const real = Element.prototype.animate;
+    const running = new Set();
+    Element.prototype.animate = function (keyframes, options) {
+      const animation = real.call(this, keyframes, options);
+      const vt = window.__vt;
+      if (vt?.on) {
+        animation.pause();
+        animation.currentTime = 0;
+        running.add({ animation, start: vt.now });
+      }
+      return animation;
+    };
+    const install = () => {
+      const vt = window.__vt;
+      if (!vt) return void setTimeout(install, 0);
+      const step = vt.step;
+      vt.step = async (to) => {
+        await step(to);
+        for (const entry of [...running]) {
+          const { animation, start } = entry;
+          if (animation.playState === "idle") {
+            running.delete(entry);
+            continue;
+          }
+          const end = animation.effect?.getComputedTiming().endTime ?? 0;
+          if (vt.now - start >= end) {
+            running.delete(entry);
+            animation.finish();
+          } else animation.currentTime = vt.now - start;
+        }
+        await new Promise((r) => vt.realSet(r, 0));
+      };
+      const disable = vt.disable;
+      vt.disable = () => {
+        for (const { animation } of running) if (animation.playState === "paused") animation.play();
+        running.clear();
+        disable();
+      };
+    };
+    install();
+  });
+
+/**
  * Runs `actions` ([ms, kind, ...args]) on the virtual clock and shoots at each of `shots` (virtual ms from the start).
  * `act(kind, args)` runs in the page for kinds other than "touch" ([ms, "touch", x, y, phase]).
  */
