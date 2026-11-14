@@ -113,3 +113,10 @@
   z-index: 2147483647;
 }
 
+
+.glass-slider[data-labelled] {
+  gap: 8px;
+  font-family: var(--glass-font, Inter, system-ui, sans-serif);
+  font-size: 17px;
+  line-height: 21px;
+}

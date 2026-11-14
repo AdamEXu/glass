@@ -358,6 +358,107 @@ The TabView fills its box; the selected tab's content fills it under the bar. Th
 
 Press and drag across the bar to move the lens; a tab once shown keeps its state and scroll. The content's insets under the pad bars are set on the content as `--tab-view-inset-top|left|bottom|right`. The bars are one `role="tablist"` with arrow keys, Home and End; each panel is a `role="tabpanel"` labelled by its tab. Under reduced motion a new selection and the minimized bar settle at once; where glass does not render, the bars draw a flat selection and no lens.
 
+## Stepper, ProgressView, Gauge, Link
+
+These are flat, as on iOS: no glass, so they look the same in every browser and render mode.
+
+```tsx
+<Stepper
+  value?: number
+  defaultValue?: number                        // default 0
+  onValueChange?: (value: number) => void      // each step, including each repeat while held
+  min?: number                                 // default -Infinity; an end dims its side and stops there, a step past it lands on it
+  max?: number                                 // default Infinity
+  step?: number                                // default 1
+  onIncrement?: () => void                     // the manual form: no value of its own, neither side ever dims
+  onDecrement?: () => void
+  label?: ReactNode                            // at the leading edge, the control at the trailing one
+  labelHidden?: boolean                        // the label is only spoken; the control sits at the leading edge on its stronger fill
+  disabled?: boolean                           // stops responding; looks the same, as on iOS
+  incrementLabel?: string                      // the manual form's button names, default "Increment" / "Decrement"
+  decrementLabel?: string
+  name?: string                                // a hidden input holding the value
+  {...aria-* props, id, className, style}      // id and aria-* go on the role="spinbutton" (the manual form: on its role="group")
+/>
+```
+
+A press shows at once and acts when it lifts, on the side under the finger; released off the control it does nothing. Held, it repeats from touch-down: 506 ms, five at 501 ms, fourteen at 102 ms, then every 52 ms. With a value it is a `role="spinbutton"` (ArrowUp/ArrowRight step up, ArrowDown/ArrowLeft down, Home and End jump to a finite min or max); the manual form is two buttons in a `role="group"` (arrow keys step too).
+
+```tsx
+<ProgressView
+  value?: number | null                        // null or left out: indeterminate
+  max?: number                                 // default 1
+  variant?: "automatic" | "circular" | "linear"   // automatic: a bar with a value, a spinner without; circular always spins; linear without a value is an empty, still track
+  size?: "mini" | "small" | "regular" | "large" | "extraLarge"   // spinners: 14 px (mini, small), 20, 37 (large, extraLarge)
+  tint?: string                                // a bar's fill, a spinner's blades
+  label?: ReactNode                            // under a spinner (centered, secondary), over a bar
+  currentValueLabel?: ReactNode                // under a bar
+  {...aria-* props, id, className, style}      // on the role="progressbar" element
+/>
+```
+
+A `role="progressbar"`: with a value it has `aria-valuenow`, `aria-valuemin` 0 and `aria-valuemax`; without one it is `aria-busy` (a spinner is named "Loading" unless labelled). A bar's value changes in a step, never animated. The spinner is 16 frames stepped on the compositor, so it keeps time with the main thread busy; it keeps turning under reduced motion, since the turning is what says the work is going on.
+
+```tsx
+<Gauge
+  value: number
+  min?: number                                 // default 0; the value is clamped to min..max
+  max?: number                                 // default 1
+  variant?: "automatic" | "linearCapacity" | "accessoryLinear" | "accessoryLinearCapacity" | "accessoryCircular" | "accessoryCircularCapacity"   // automatic = linearCapacity
+  label?: ReactNode                            // centered over the bar; in the ring's opening; spoken only where a variant doesn't draw it
+  currentValueLabel?: ReactNode
+  minimumValueLabel?: ReactNode
+  maximumValueLabel?: ReactNode
+  tint?: string | string[]                     // a colour, or a gradient's colours across the whole bar
+  animated?: boolean                           // value changes ease on a critically damped spring (a step under reduced motion)
+  {...aria-* props, id, className, style}      // on the role="meter" element
+/>
+```
+
+```tsx
+<Link
+  href: string
+  tint?: string                                // default the accent blue
+  disabled?: boolean                           // the label at a quarter of its colour, no href, aria-disabled
+  onOpen?: (href: string) => boolean | void    // runs on click; return true when you've handled it and the browser doesn't follow
+  {...AnchorHTMLAttributes<HTMLAnchorElement>, ref}   // target, rel, onClick, aria-*, ...
+>
+  {label}
+</Link>
+```
+
+A real `<a>`. Pressed, it dims a moment after the touch and fades back from the release.
+
+| SwiftUI | @adamexu/glass |
+| --- | --- |
+| `Stepper(title, value:, in:, step:)` | `<Stepper label value min max step onValueChange>` |
+| `Stepper(title) { } onDecrement: { }` | `<Stepper label onIncrement onDecrement>` |
+| `ProgressView()` / `ProgressView(value:, total:)` | `<ProgressView />` / `<ProgressView value max>` |
+| `.progressViewStyle(.circular / .linear)` | `variant="circular" / "linear"` |
+| `Gauge(value:, in:) { } currentValueLabel: { }` | `<Gauge value min max label currentValueLabel>` |
+| `.gaugeStyle(.accessoryCircular)` | `variant="accessoryCircular"` |
+| `withAnimation { value = x }` on a Gauge | `animated` |
+| `Link(title, destination:)` | `<Link href>` |
+| `.environment(\.openURL, OpenURLAction { })` | `onOpen` |
+| `.labelsHidden()` | `labelHidden` |
+
+## NavigationPicker
+
+```tsx
+<NavigationPicker<T extends string>
+  label: ReactNode                              // the row's title
+  title?: string                                // the pushed page's title, default the label when it is a string
+  options: { value: T; label: string; disabled?: boolean }[]
+  value?: T
+  defaultValue?: T                              // default: the first option
+  onValueChange?: (value: T) => void
+  disabled?: boolean
+  name?: string                                 // a hidden input holding the value
+/>
+```
+
+A row of a List or Form inside a NavigationStack: the label, the selected option's label and a disclosure chevron. Pressing it pushes an inline-titled page listing the options with a check on the selection; picking another selects it and goes back, picking the selection stays. The stack draws the page itself (no `destination` needed); while it is shown the stack's path holds an opaque entry for it.
+
 ## CSS
 
 - `@adamexu/glass/styles.css` holds every style the library needs. Import it once.
@@ -403,6 +504,7 @@ Press and drag across the bar to move the lens; a tab once shown keeps its state
 | `ControlGroup { }.controlGroupStyle(.compactMenu / .menu)` | `<MenuGroup size="small" / "medium">` |
 | `.contextMenu { } preview: { }` | `<ContextMenu menu={...} preview={...}>` |
 | `Picker(selection:).pickerStyle(.menu)` | `<MenuPicker options value onValueChange>` |
+| `Picker(selection:).pickerStyle(.navigationLink)` in a Form | `<NavigationPicker label options value onValueChange>` |
 | `TabView(selection:)` | `<TabView value onValueChange>` |
 | `Tab("Home", systemImage: "house", value: 0)` | `<Tab value={0} label="Home" icon={<House />}>` |
 | `Tab(role: .search)` | `<Tab role="search">` |

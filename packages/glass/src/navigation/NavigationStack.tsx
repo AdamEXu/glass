@@ -29,6 +29,7 @@ import { collect, type MenuNode } from "../menu/nodes";
 import { curveOf, progress } from "../motion/motion";
 import { EdgeEffect, type EdgeStyle } from "./EdgeEffect";
 import { useNavigationHost } from "./host";
+import { PageValue } from "./page-value";
 import { CheckGlyph, ChevronLeftGlyph, CloseGlyph, EllipsisGlyph, SearchGlyph } from "./icons";
 import {
   type BarGroup,
@@ -292,7 +293,7 @@ export function NavigationStack<T = unknown>({ children: root, destination, path
   const entries = useRef<Entry[]>([]);
   // By depth: a path of the same length keeps its pages' identity.
   const wanted: Entry[] = useMemo(() => {
-    const elements = [root, ...path.map((v) => (destination as (value: unknown) => ReactElement<NavigationPageProps>)(v))];
+    const elements = [root, ...path.map((v) => (v instanceof PageValue ? v.render() : (destination as (value: unknown) => ReactElement<NavigationPageProps>)(v)))];
     return elements.map((page, key) => ({ key, page }));
   }, [root, path, destination]);
 

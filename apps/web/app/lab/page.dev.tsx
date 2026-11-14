@@ -10,6 +10,7 @@ export default function Lab() {
       <Link href="/lab/scheme">scheme=&quot;system&quot;</Link>
       <Link href="/lab/fallback">fallback (in Chrome: /lab/fallback?force=fallback)</Link>
       <Link href="/lab/a11y">reduced motion and transparency</Link>
+      <Link href="/lab/controls">stepper, progress, gauge, link</Link>
       <Link href="/lab/pickers">pickers (research scene JSON in ?scene=)</Link>
       {Object.entries(CASES).map(([name, query]) => (
         <Link key={name} href={`/lab/glass?${query}`}>

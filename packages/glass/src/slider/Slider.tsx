@@ -1,9 +1,11 @@
 "use client";
 
-import { type AriaAttributes, type CSSProperties, type KeyboardEvent, type PointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type AriaAttributes, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { setThumbField, thumbFilter } from "../engine/thumbLens";
+import { labelColor } from "../internal/primitive";
 import { type Rehearsal, rehearse, touched, WARM } from "../engine/warmup";
 import { globalId } from "../internal/ids";
+import { useListRow } from "../list/row-context";
 import { fallbackStyle } from "../internal/fallback";
 import { useReducedMotion } from "../internal/media";
 import { useGlassRender, useGlassSettings, useIdiom } from "../internal/settings";
@@ -34,6 +36,9 @@ export type SliderProps = AriaAttributes & {
   tint?: string;
   thumbHidden?: boolean;
   disabled?: boolean;
+  /** Drawn before and after the track (an icon of the low and the high end). */
+  minLabel?: ReactNode;
+  maxLabel?: ReactNode;
   name?: string;
   id?: string;
   className?: string;
@@ -230,12 +235,15 @@ export function Slider({
   tint,
   thumbHidden = false,
   disabled = false,
+  minLabel,
+  maxLabel,
   name,
   id,
   className,
   style,
   ...aria
 }: SliderProps) {
+  const listRow = useListRow();
   const { scheme, tintAmount } = useGlassSettings();
   const idiom = useIdiom();
   const render = useGlassRender();
@@ -496,13 +504,16 @@ export function Slider({
       data-scheme={scheme}
       data-disabled={disabled ? "" : undefined}
       data-thumb-hidden={thumbHidden ? "" : undefined}
-      style={{ ["--slider-tint" as string]: tint ?? colors.tint, ["--slider-track" as string]: colors.track, ["--slider-tick" as string]: colors.tick, ["--slider-shadow" as string]: SHADOW, ...style }}
+      data-labelled={minLabel != null || maxLabel != null ? "" : undefined}
+      style={{ ["--slider-tint" as string]: tint ?? colors.tint, ["--slider-track" as string]: colors.track, ["--slider-tick" as string]: colors.tick, ["--slider-shadow" as string]: SHADOW, ...(minLabel != null || maxLabel != null ? { color: labelColor(scheme) } : null), ...style }}
     >
+      {minLabel != null ? <span className="glass-slider__label" aria-hidden="true">{minLabel}</span> : null}
       <div
         {...aria}
         ref={controlRef}
         id={id}
         className="glass-slider__control"
+        onPointerDownCapture={listRow?.claim}
         role="slider"
         tabIndex={disabled ? -1 : 0}
         aria-valuemin={lo}
@@ -543,6 +554,7 @@ export function Slider({
           </>
         )}
       </div>
+      {maxLabel != null ? <span className="glass-slider__label" aria-hidden="true">{maxLabel}</span> : null}
       {name !== undefined && !disabled ? <input ref={inputRef} type="hidden" name={name} defaultValue={formatValue(value ?? own)} /> : null}
     </div>
   );

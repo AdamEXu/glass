@@ -60,6 +60,8 @@ const mouse = (type, x, y, extra = {}) => cdp.send("Input.dispatchMouseEvent", {
 async function open(base, c) {
   const query = new URLSearchParams({ scene: JSON.stringify(c.scene) });
   await page.goto(`${base}/${c.page}?${query}`, { waitUntil: "networkidle" });
+  // Next's dev issue badge is a blur(48px) backdrop filter over the sheet's bottom edge: ~10 passes a frame on whichever side shows it.
+  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
   await page.waitForFunction(() => [...document.querySelectorAll(".glass-effect:not(.glass-effect--member)")].every((el) => el.dataset.ready === "true"), null, { timeout: 60000 });
   if (c.scene.open && c.page === "sheet") await page.evaluate(() => window.__sheetOpen(true));
   await page.evaluate(() => {

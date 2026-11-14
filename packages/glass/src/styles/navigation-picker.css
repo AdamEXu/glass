@@ -1,0 +1,14 @@
+.glass-picker-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+.glass-picker-choice[data-disabled] {
+  opacity: 0.5;
+}
+.glass-picker-check {
+  display: flex;
+  flex: none;
+  color: var(--glass-list-accent);
+}

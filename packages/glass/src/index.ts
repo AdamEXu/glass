@@ -30,6 +30,12 @@ export {
   type TabViewStyle,
 } from "./tabview/TabView";
 export type { TabViewIcons } from "./tabview/icons";
+export { Form, Label, type LabelProps, LabeledContent, type LabeledContentProps, List, type ListProps, type ListVariant, Section, type SectionProps, type SwipeAction, SwipeActions, type SwipeActionsProps, Text, type TextProps } from "./list/List";
+export { Gauge, type GaugeProps, type GaugeVariant } from "./controls/Gauge";
+export { Link, type LinkProps } from "./controls/Link";
+export { ProgressView, type ProgressViewProps, type ProgressViewSize } from "./controls/ProgressView";
+export { Stepper, type StepperProps } from "./controls/Stepper";
+export { NavigationPicker, type NavigationPickerOption, type NavigationPickerProps } from "./pickers/NavigationPicker";
 export { WheelPicker, type WheelPickerOption, type WheelPickerProps } from "./pickers/Wheel";
 export { DatePicker, type DatePickerComponents, type DatePickerProps, type DatePickerVariant } from "./pickers/DatePicker";
 export { ColorPicker, type ColorPickerProps } from "./pickers/ColorPicker";

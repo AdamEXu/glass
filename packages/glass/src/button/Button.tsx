@@ -147,7 +147,7 @@ export function Button({ variant = "glass", size = "regular", shape = "automatic
 const snap = (v: number, scale: number) => Math.round(v * scale) / scale;
 
 /** Whole device pixels per CSS px, as iOS's display scale. */
-function usePixelScale(): number {
+export function usePixelScale(): number {
   const [scale, setScale] = useState(3);
   useLayoutEffect(() => {
     const update = () => setScale(Math.max(1, Math.round(window.devicePixelRatio || 1)));
