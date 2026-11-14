@@ -29,20 +29,27 @@ function useLensDrag() {
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    grab.current = { id: event.pointerId, x: event.clientX, y: event.clientY, from: offset.current };
-    event.currentTarget.dataset.dragging = "";
-  };
-  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const g = grab.current;
-    if (!g || g.id !== event.pointerId) return;
-    place({ x: g.from.x + event.clientX - g.x, y: g.from.y + event.clientY - g.y });
-  };
-  const onPointerEnd = (event: PointerEvent<HTMLDivElement>) => {
-    if (grab.current?.id !== event.pointerId) return;
-    grab.current = null;
-    delete event.currentTarget.dataset.dragging;
+    if (event.button !== 0 || grab.current) return;
+    const target = event.currentTarget;
+    const id = event.pointerId;
+    grab.current = { id, x: event.clientX, y: event.clientY, from: offset.current };
+    target.dataset.dragging = "";
+    const move = (e: globalThis.PointerEvent) => {
+      const g = grab.current;
+      if (!g || e.pointerId !== id) return;
+      place({ x: g.from.x + e.clientX - g.x, y: g.from.y + e.clientY - g.y });
+    };
+    const end = (e: globalThis.PointerEvent) => {
+      if (e.pointerId !== id) return;
+      grab.current = null;
+      delete target.dataset.dragging;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? 64 : 16;
@@ -51,7 +58,7 @@ function useLensDrag() {
     event.preventDefault();
     place({ x: offset.current.x + delta[0], y: offset.current.y + delta[1] });
   };
-  return { stage, lens, handlers: { onPointerDown, onPointerMove, onPointerUp: onPointerEnd, onPointerCancel: onPointerEnd, onKeyDown } };
+  return { stage, lens, handlers: { onPointerDown, onKeyDown } };
 }
 
 export function Hero() {

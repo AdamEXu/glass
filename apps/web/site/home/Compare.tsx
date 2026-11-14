@@ -47,6 +47,7 @@ export function Compare() {
             </figcaption>
           </figure>
         </GlassSurface>
+        <p className="compare__fallback">This browser draws the frosted fallback on both sides. Open the page in Chrome, Edge or Arc to see the refraction.</p>
         <div className="compare__switch">
           <SegmentedControl
             aria-label="Glass variant"

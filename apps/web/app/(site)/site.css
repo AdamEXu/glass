@@ -722,6 +722,18 @@ html body {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35), 0 8px 24px rgba(0, 0, 0, 0.08);
 }
 
+.compare__fallback {
+  display: none;
+}
+
+:root[data-glass="fallback"] .compare__fallback {
+  display: block;
+  margin-top: 20px;
+  text-align: center;
+  font-size: 15px;
+  color: var(--fg-2);
+}
+
 .compare__switch {
   display: flex;
   justify-content: center;
