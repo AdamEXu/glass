@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Gauge, Glass, GlassContainer, GlassGroup, GlassProvider, GlassSurface, isGlassSupported, Link, ProgressView, Stepper } from "../src";
+import { Gauge, Glass, GlassContainer, GlassGroup, GlassProvider, GlassSurface, isGlassSupported, Link, List, NavigationLink, NavigationPage, NavigationStack, ProgressView, Section, Stepper, Switch, Text, ToolbarItem } from "../src";
 
 describe("server rendering", () => {
   it("says glass is unsupported on the server", () => {
@@ -44,5 +44,28 @@ describe("server rendering", () => {
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain('role="meter"');
     expect(html).toContain('href="/a"');
+  });
+
+  it("renders a navigation stack with a list without a window", () => {
+    const html = renderToString(
+      <GlassProvider scheme="light">
+        <NavigationStack>
+          <NavigationPage title="Settings" toolbar={<ToolbarItem role="close" />}>
+            <List>
+              <Section header="General">
+                <Text key="a">About</Text>
+                <Switch key="b">Wi-Fi</Switch>
+                <NavigationLink key="c" value={1}>
+                  Detail
+                </NavigationLink>
+              </Section>
+            </List>
+          </NavigationPage>
+        </NavigationStack>
+      </GlassProvider>,
+    );
+    expect(html).toContain("Settings");
+    expect(html).toContain("General");
+    expect(html).toContain('role="listitem"');
   });
 });
