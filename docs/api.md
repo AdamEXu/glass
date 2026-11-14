@@ -4,7 +4,7 @@ This is the frozen contract the v0.1 work builds against. Anything not listed he
 
 ```ts
 import "@adamexu/glass/styles.css";
-import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover, Menu, MenuItem, ContextMenu, MenuPicker } from "@adamexu/glass";
+import { GlassProvider, Glass, GlassContainer, GlassSurface, GlassGroup, isGlassSupported, Button, Switch, Slider, SegmentedControl, Alert, ConfirmationDialog, Popover, Sheet, FullScreenCover, Menu, MenuItem, ContextMenu, MenuPicker, TextField, SecureField, TextEditor } from "@adamexu/glass";
 ```
 
 Every component is a client component (`"use client"`). Sizes are CSS px, which the library treats as iOS points.
@@ -314,6 +314,42 @@ The value and an up-down chevron; its menu checks the selection (`menuitemradio`
 
 Menus share the presentations' behaviour (portal, focus, Escape, controlled or not, fallbacks, reduced motion). Under `fallback="none"` the panel is drawn opaque, since a menu over the page needs a backing to be read.
 
+## TextField, SecureField, TextEditor
+
+```tsx
+<TextField
+  value?: string
+  defaultValue?: string
+  onValueChange?: (value: string) => void
+  placeholder?: string                          // SwiftUI's title / prompt
+  label?: ReactNode                             // drawn beside the field, 8 px before it (LabeledContent); names the field
+  variant?: "automatic" | "plain" | "roundedBorder"   // default "automatic" (= "plain")
+  axis?: "horizontal" | "vertical"              // default "horizontal"; "vertical" is a <textarea> that grows with its text
+  lineLimit?: number | [min: number, max: number]   // vertical only: rows jump (no animation); past max it scrolls
+  onSubmit?: (value: string) => void            // Return in a one-line field, which also ends editing
+  tint?: string                                 // caret, handles and selection; default iOS's caret blue
+  autoCorrect?: boolean                         // false: autocorrect="off" and spellCheck false
+  editMenu?: boolean                            // default true: the glass text-edit menu after a selection or a tap on the caret
+  ref?: Ref<HTMLInputElement | HTMLTextAreaElement>
+  {...InputHTMLAttributes}                      // name, form, required, disabled, readOnly, autoFocus, autoComplete, inputMode,
+                                                // autoCapitalize, spellCheck, enterKeyHint, maxLength, pattern, aria-*, data-*,
+                                                // onFocus, onBlur, onKeyDown, onChange, onPaste, onCompositionStart, ... go on the element
+  className? style?                             // on the outer box (the label's row when `label` is given)
+/>
+<SecureField {...the same, without axis and lineLimit} />    // a real type="password" input; autoCorrect off
+<TextEditor
+  value? defaultValue? onValueChange? tint? autoCorrect? editMenu? ref?
+  minHeight?: number                            // grows with its text from here
+  height?: number                               // fixed: scrolls inside
+  {...TextareaHTMLAttributes}                   // name, form, required, disabled, readOnly, aria-*, ... (no placeholder, as SwiftUI)
+  className? style?
+/>
+```
+
+Real `<input>` and `<textarea>` elements, so forms, autofill, IME, undo, spell checking and native selection are the browser's. What is drawn: a 2 px caret on half pixels that blinks in iOS's discrete steps (1 s, restarted solid by any move or key, first shown 180 ms after focus, gone at once on blur; it keeps blinking under reduced motion, as iOS's does), the selection fill (line-tall, to the text view's edge on wrapped lines) and its handles (the end handle is clipped by the field unless a touch made the selection), and a secure field's discs, where the last character typed shows for 2 s (not the first into an empty field, never on backspace or while composing). Return in a one-line field calls `onSubmit` and ends editing; inside a form the browser's own submission still runs. Composition (IME) never submits. A vertical field and an editor take Return as a new line. The accessible name is `aria-label`, else `label`, else the placeholder; `disabled` looks the same, as on iOS.
+
+The text-edit menu is glass, like a menu: a press-and-lift that makes a selection opens Cut, Copy, (Paste,) AutoFill, Look Up and a chevron; a tap on the caret where it already stood opens Select, Select All, (Paste,) AutoFill 305 ms later. Paste shows only when this page cut or copied text, or the clipboard can be read without a prompt. The chevron morphs the capsule into a menu (Cut, Copy, Paste; AutoFill; Look Up, Translate, Search Web; Share...). Look Up, Translate and Search Web open a search page in a new tab; Share is the browser's share sheet (off where there is none); AutoFill is drawn off. The menu follows the fallback modes and reduced motion as menus do. The browser's own context menu stays on a secondary click.
+
 ## CSS
 
 - `@adamexu/glass/styles.css` holds every style the library needs. Import it once.
@@ -359,3 +395,16 @@ Menus share the presentations' behaviour (portal, focus, Escape, controlled or n
 | `ControlGroup { }.controlGroupStyle(.compactMenu / .menu)` | `<MenuGroup size="small" / "medium">` |
 | `.contextMenu { } preview: { }` | `<ContextMenu menu={...} preview={...}>` |
 | `Picker(selection:).pickerStyle(.menu)` | `<MenuPicker options value onValueChange>` |
+| `TextField("Name", text: $name)` | `<TextField placeholder="Name" value onValueChange>` |
+| `TextField(..., prompt: Text("..."))` | `placeholder="..."` |
+| `TextField(..., axis: .vertical).lineLimit(3...6)` | `<TextField axis="vertical" lineLimit={[3, 6]}>` |
+| `.textFieldStyle(.roundedBorder / .plain)` | `variant="roundedBorder" / "plain"` |
+| `LabeledContent("Label") { TextField(...) }` | `<TextField label="Label">` |
+| `.onSubmit { }` | `onSubmit` |
+| `.textContentType(.emailAddress)` / `.keyboardType(.emailAddress)` | `autoComplete="email"` / `inputMode="email"` |
+| `.textInputAutocapitalization(.never)` / `.autocorrectionDisabled()` | `autoCapitalize="none"` / `autoCorrect={false}` |
+| `.submitLabel(.search)` | `enterKeyHint="search"` |
+| `.tint(c)` on a field | `tint={c}` |
+| `SecureField("Password", text:)` | `<SecureField placeholder="Password" value onValueChange>` |
+| `TextEditor(text:).frame(minHeight: 120)` / `.frame(height: 80)` | `<TextEditor minHeight={120}>` / `height={80}` |
+| `.disabled(true)` on a field | `disabled` |

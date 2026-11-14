@@ -4,6 +4,7 @@ import { type ButtonHTMLAttributes, type PointerEvent, type ReactNode, useLayout
 import { parseColor, type Rgba } from "../engine/color";
 import { spellInSrgb } from "../engine/colorSpace";
 import { edgeDistance } from "../engine/shape";
+import { usePixelScale } from "../internal/pixel-scale";
 import { GlassEffect, type GlassShape } from "../internal/primitive";
 import { useGlassSettings, useIdiom } from "../internal/settings";
 import { SrgbBlend, useFilterSpace } from "../internal/srgb";
@@ -145,19 +146,6 @@ export function Button({ variant = "glass", size = "regular", shape = "automatic
 }
 
 const snap = (v: number, scale: number) => Math.round(v * scale) / scale;
-
-/** Whole device pixels per CSS px, as iOS's display scale. */
-function usePixelScale(): number {
-  const [scale, setScale] = useState(3);
-  useLayoutEffect(() => {
-    const update = () => setScale(Math.max(1, Math.round(window.devicePixelRatio || 1)));
-    update();
-    const query = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return scale;
-}
 
 function glassShape(shape: BorderShape, radius: number): GlassShape {
   if (shape === "circle") return { type: "circle" };

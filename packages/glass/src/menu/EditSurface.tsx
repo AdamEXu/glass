@@ -73,10 +73,18 @@ export function EditSurface({ open, gone = false, width, origin, after = 0, clas
     }
     touched();
     if (still) {
-      progress.current = 1;
-      rest(true);
-      scaler.current?.toggleAttribute("data-live", true);
-      return;
+      const show = () => {
+        progress.current = 1;
+        rest(true);
+        scaler.current?.toggleAttribute("data-live", true);
+      };
+      // The caret menu's wait leaves room for a double tap: it isn't motion.
+      if (!after) {
+        show();
+        return;
+      }
+      const timer = window.setTimeout(show, after);
+      return () => clearTimeout(timer);
     }
     let timer = 0;
     let live = true;
