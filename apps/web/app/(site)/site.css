@@ -17,7 +17,7 @@
   --code-fg: #1d1d1b;
   --accent: #2b55ff;
   --mono: Menlo, Consolas, "Liberation Mono", monospace;
-  --sans: var(--font-inter), Inter, system-ui, sans-serif;
+  --sans: var(--site-inter), Inter, system-ui, sans-serif;
   --glass-font: var(--sans);
   --wrap: 1240px;
   --gutter: 24px;
@@ -78,10 +78,10 @@ html body {
   font-size: 17px;
   line-height: 1.55;
   text-rendering: optimizeLegibility;
-  font-feature-settings: "cv11", "ss01";
 }
 
 .site {
+  font-feature-settings: "cv11", "ss01";
   min-height: 100vh;
   overflow-x: clip;
 }
@@ -90,10 +90,17 @@ html body {
   color: inherit;
 }
 
-.site :focus-visible {
+.site :focus-visible:not(:is([class^="glass-"], [class*=" glass-"], .tab-view, .nav-stack, .list, .menu-layer, .pres-layer, .sheet, .sheet-dim, .date-row, .wheel, .cal, .color-sheet, .status-bar, .camera-cutout, :is([class^="glass-"], [class*=" glass-"], .tab-view, .nav-stack, .list, .menu-layer, .pres-layer, .sheet, .sheet-dim, .date-row, .wheel, .cal, .color-sheet, .status-bar, .camera-cutout) *)) {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
   border-radius: 6px;
+}
+
+/* The library's components are measured with Inter's default glyphs and lay out their own text: the site's
+   stylistic sets would widen it past what they measure. */
+:is([class^="glass-"], [class*=" glass-"], .tab-view, .nav-stack, .list, .menu-layer, .pres-layer, .sheet, .sheet-dim, .date-row, .wheel, .cal, .color-sheet, .status-bar, .camera-cutout) {
+  font-feature-settings: normal;
+  text-rendering: auto;
 }
 
 .wrap {
@@ -1041,21 +1048,18 @@ html body {
   text-align: right;
 }
 
-.pickers {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 28px;
-  align-items: center;
+.card--pickers .card__body {
+  padding: 0;
 }
 
-@media (max-width: 680px) {
-  .pickers {
-    grid-template-columns: 1fr;
-    justify-items: center;
-  }
-  .pickers .stack {
-    width: 100%;
-  }
+.card--pickers .card__content {
+  flex: 1;
+}
+
+.pickers {
+  flex: 1;
+  overflow: hidden;
+  border-radius: 27px 27px 0 0;
 }
 
 .card--slot {

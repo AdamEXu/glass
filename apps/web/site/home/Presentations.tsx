@@ -20,12 +20,20 @@ import {
   Text,
   ToolbarItem,
   useSheetMetrics,
+  type Frame,
 } from "@adamexu/glass";
 import { Archive, Copy, Flag, Pencil, Share, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { SectionHead } from "../ui/SectionHead";
 
 const DETENTS = ["medium", "large"] as const;
+
+// A presentation measures a ref source once, when it mounts. On a page that scrolls, the source has moved by the time it opens,
+// so it is handed the source's frame as it is at the tap.
+function frameOf(source: RefObject<HTMLElement | null>): Frame | undefined {
+  const box = source.current?.getBoundingClientRect();
+  return box ? { x: box.x, y: box.y, width: box.width, height: box.height } : undefined;
+}
 const noop = () => {};
 
 export function Presentations() {
@@ -35,6 +43,8 @@ export function Presentations() {
   const [showingSheet, setShowingSheet] = useState(false);
   const dialogSource = useRef<HTMLSpanElement>(null);
   const popoverSource = useRef<HTMLSpanElement>(null);
+  const [dialogFrame, setDialogFrame] = useState<Frame>();
+  const [popoverFrame, setPopoverFrame] = useState<Frame>();
   return (
     <section className="section" aria-labelledby="present-title">
       <div className="wrap">
@@ -51,7 +61,7 @@ export function Presentations() {
             <span className="stage__bars" />
           </div>
           <div data-snap className="stage__buttons">
-            <Button buttonStyle="glass" controlSize="large" onClick={() => setShowingAlert(true)}>
+            <Button buttonStyle="glass" onClick={() => setShowingAlert(true)}>
               Alert
             </Button>
             <Menu label="Menu">
@@ -69,13 +79,25 @@ export function Presentations() {
               <MenuDivider />
               <MenuButton title="Delete" role="destructive" icon={<Trash2 size={20} />} action={noop} />
             </Menu>
-            <Button buttonStyle="glass" controlSize="large" onClick={() => setShowingPopover(true)}>
+            <Button
+              buttonStyle="glass"
+              onClick={() => {
+                setPopoverFrame(frameOf(popoverSource));
+                setShowingPopover(true);
+              }}
+            >
               <span ref={popoverSource}>Popover</span>
             </Button>
-            <Button buttonStyle="glass" controlSize="large" onClick={() => setShowingDialog(true)}>
+            <Button
+              buttonStyle="glass"
+              onClick={() => {
+                setDialogFrame(frameOf(dialogSource));
+                setShowingDialog(true);
+              }}
+            >
               <span ref={dialogSource}>Dialog</span>
             </Button>
-            <Button buttonStyle="glassProminent" controlSize="large" tint="#2b55ff" onClick={() => setShowingSheet(true)}>
+            <Button buttonStyle="glassProminent" tint="#2b55ff" onClick={() => setShowingSheet(true)}>
               Sheet
             </Button>
           </div>
@@ -94,11 +116,11 @@ export function Presentations() {
           title="Share this album?"
           titleVisibility="visible"
           actions={[{ title: "Share link" }, { title: "Invite people" }, { title: "Stop sharing", role: "destructive" }, { title: "Cancel", role: "cancel" }]}
-          source={dialogSource}
+          source={dialogFrame}
           isPresented={showingDialog}
           onDismiss={() => setShowingDialog(false)}
         />
-        <Popover source={popoverSource} isPresented={showingPopover} onDismiss={() => setShowingPopover(false)}>
+        <Popover source={popoverFrame} isPresented={showingPopover} onDismiss={() => setShowingPopover(false)}>
           <div className="popover-body">
             <strong>Sized to its content</strong>
             <p>A glass bubble with a tail, placed above, below or beside what opened it.</p>
