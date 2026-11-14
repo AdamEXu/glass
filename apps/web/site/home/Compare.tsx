@@ -15,7 +15,7 @@ function Backdrop() {
 }
 
 export function Compare() {
-  const [variant, setVariant] = useState<"regular" | "clear">("regular");
+  const [variant, setVariant] = useState<"regular" | "clear">("clear");
   return (
     <section className="section" aria-labelledby="compare-title">
       <div className="wrap">
@@ -53,8 +53,8 @@ export function Compare() {
             aria-label="Glass variant"
             hug
             items={[
-              { value: "regular", label: "Regular" },
               { value: "clear", label: "Clear" },
+              { value: "regular", label: "Regular" },
             ]}
             value={variant}
             onValueChange={setVariant}

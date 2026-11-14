@@ -63,7 +63,7 @@ function useLensDrag() {
 
 export function Hero() {
   const { scheme, setMode, tintAmount, setTintAmount } = useTheme();
-  const [clear, setClear] = useState(false);
+  const [clear, setClear] = useState(true);
   const [tintReadout, setTintReadout] = useState<number | null>(null);
   const { stage, lens, handlers } = useLensDrag();
   const [copied, copy] = useCopy();
