@@ -289,17 +289,17 @@ function usePresentation(panel: RefObject<HTMLDivElement | null>, isPresented: b
   const [seen, setSeen] = useState(false);
   if (seen !== isPresented) {
     setSeen(isPresented);
-    if (isPresented) setPhase("opening");
-    else if (phase === "open" || phase === "opening") setPhase("closing");
+    // A rehearsal's layer is squeezed to a pixel: it stays rehearsing until the effect below has mounted a new one.
+    if (isPresented && phase !== "rehearsing") setPhase("opening");
+    else if (!isPresented && (phase === "open" || phase === "opening")) setPhase("closing");
   }
-  // Presented while a rehearsal runs: its layer's been squeezed to a pixel, so a new one, after one frame closed.
+  // Presented while a rehearsal runs: closed for one commit, so the layer is a new one.
   const presentedNow = useRef(isPresented);
   useLayoutEffect(() => {
     presentedNow.current = isPresented;
-    if (!isPresented || phase !== "rehearsing") return;
-    setPhase("closed");
-    const raf = requestAnimationFrame(() => setPhase("opening"));
-    return () => cancelAnimationFrame(raf);
+    if (!isPresented) return;
+    if (phase === "rehearsing") setPhase("closed");
+    else if (phase === "closed") setPhase("opening");
   }, [isPresented, phase]);
   useLayoutEffect(() => {
     if (phase === "opening") openedAt.current = now();
