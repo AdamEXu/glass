@@ -107,6 +107,7 @@ for (const [scheme, white] of Object.entries(SCHEMES)) {
   add("buttons", `buttons-glass-press-${s}`, btn("glass", "stripes"), hold(215, 304, 500), [80, 200, 450, 620, 900]);
   add("buttons", `buttons-prominent-press-${s}`, btn("glassProminent", "dots"), hold(190, 296, 300), [120, 260, 420, 700]);
   add("buttons", `buttons-bordered-press-${s}`, btn("bordered", white), hold(201, 300, 200), [100, 260, 330, 600]);
+  for (const style of ["bordered", "borderedProminent", "borderless", "plain"]) jobs.push({ name: `buttons-${style}-held-${s}`, page: "buttons", scene: btn(style, white), mouse: [201, 300], at: 400 });
 }
 
 writeFileSync(out, JSON.stringify(jobs));

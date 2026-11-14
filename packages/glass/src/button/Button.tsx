@@ -261,7 +261,11 @@ function usePressed(flat: boolean, idiom: "phone" | "pad") {
       onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
         if (event.button !== 0) return;
         cancelled.current = false;
-        event.currentTarget.setPointerCapture?.(event.pointerId);
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch {
+          // Synthetic events have no pointer to capture.
+        }
         setDown(true);
       },
       onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {

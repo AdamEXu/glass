@@ -6,6 +6,7 @@
 //   node scripts/controls-shots.mjs JOBS.json OUT_DIR [--base http://127.0.0.1:3241] [--prefix /lab] [--query ?nowarm=1] [--dsf 3] [--only a,b]
 //
 // JOBS: [{ "name", "page": "switch"|"slider"|"segmented"|"buttons", "scene": {...}, "touches": [[ms, x, y, phase], ...], "at": ms }]
+// or { ..., "mouse": [x, y], "at": ms } to hold a real mouse down and shoot after `at` ms of real time.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
@@ -96,7 +97,13 @@ for (const job of jobs) {
         check();
       }),
   );
-  if (job.touches) {
+  if (job.mouse) {
+    // Real input in real time, for what runs on CSS transitions: hold the mouse down at [x, y], shoot after `at` ms.
+    const [x, y] = job.mouse;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.waitForTimeout(job.at);
+  } else if (job.touches) {
     await page.evaluate(
       async ({ touches, at }) => {
         const vt = window.__vt;
@@ -127,6 +134,10 @@ for (const job of jobs) {
       innerWidth,
     ];
   }, ROOTS);
+  if (job.mouse) {
+    await page.mouse.up();
+    await page.waitForTimeout(600);
+  }
   if (job.touches) await page.evaluate(() => window.__vt.disable());
   if (job.log) console.log(job.name, JSON.stringify(await page.evaluate((name) => window[name]?.splice(0), job.log)));
 }
