@@ -1,15 +1,41 @@
 "use client";
 
-import { GlassProvider } from "@adamexu/glass";
-import type { ReactNode } from "react";
+import { type Frame, GlassProvider, PresentationRoot } from "@adamexu/glass";
+import { type ReactNode, useLayoutEffect, useState } from "react";
 import { useTheme } from "../../theme";
+
+function useViewportFrame(element: HTMLElement | null) {
+  const [frame, setFrame] = useState<Frame | null>(null);
+  useLayoutEffect(() => {
+    if (!element) return;
+    const measure = () => {
+      const r = element.getBoundingClientRect();
+      setFrame((f) => (f && f.x === r.x && f.y === r.y && f.width === r.width && f.height === r.height ? f : { x: r.x, y: r.y, width: r.width, height: r.height }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, { capture: true, passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, { capture: true });
+    };
+  }, [element]);
+  return frame;
+}
 
 export function Phone({ wide = false, idiom = "phone", children }: { title?: string; wide?: boolean; idiom?: "phone" | "pad"; children: ReactNode }) {
   const { scheme, tintAmount } = useTheme();
+  const [screen, setScreen] = useState<HTMLDivElement | null>(null);
+  const frame = useViewportFrame(screen);
   return (
-    <div className={`doc-phone${wide ? " doc-phone--wide" : ""}`} style={{ colorScheme: scheme }}>
+    <div ref={setScreen} className={`doc-phone${wide ? " doc-phone--wide" : ""}`} data-scheme={scheme} style={{ colorScheme: scheme }}>
       <GlassProvider scheme={scheme} tintAmount={tintAmount} idiom={idiom}>
-        {children}
+        <PresentationRoot idiom={idiom} window={frame} root={screen}>
+          {children}
+        </PresentationRoot>
       </GlassProvider>
     </div>
   );

@@ -1,18 +1,130 @@
 "use client";
 
 import { Tab, TabSection, TabView } from "@adamexu/glass";
-import { CloudUpload, FolderOpen, House, Inbox, Search, Settings, Star, Users } from "lucide-react";
+import { FolderOpen, House, Inbox, Music, Play, Search, Settings, Star, Users } from "lucide-react";
+import { useState } from "react";
 import { DocHeader, Example, MappingTable, PropsTable } from "../ui";
 import { DemoPage, Phone } from "./Phone";
 
 const icon = (Icon: typeof House) => <Icon size={24} strokeWidth={2} />;
 
-function Accessory() {
+function NowPlaying() {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, height: "100%", padding: "0 18px", fontSize: 15, fontWeight: 600 }}>
-      <CloudUpload size={20} strokeWidth={2} />
-      Uploading 3 items
+    <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "0 16px", width: "100%" }}>
+      <Music size={20} strokeWidth={2} style={{ flex: "none" }} />
+      <span style={{ fontWeight: 600, fontSize: 15, whiteSpace: "nowrap" }}>Now Playing</span>
+      <span style={{ flex: 1 }} />
+      <Play size={20} strokeWidth={2} style={{ flex: "none" }} />
     </div>
+  );
+}
+
+const PHONE_PAGES = {
+  home: <DemoPage title="Home" />,
+  inbox: <DemoPage title="Inbox" offset={3} />,
+  shared: <DemoPage title="Shared" offset={6} />,
+  files: <DemoPage title="Files" offset={2} />,
+  search: <DemoPage title="Search" offset={8} />,
+};
+
+const PAD_PAGES = {
+  home: <DemoPage title="Home" />,
+  starred: <DemoPage title="Starred" offset={5} />,
+  files: <DemoPage title="Files" offset={2} />,
+  shared: <DemoPage title="Shared" offset={7} />,
+  settings: <DemoPage title="Settings" offset={4} />,
+  search: <DemoPage title="Search" offset={9} />,
+};
+
+const ACCESSORY = <NowPlaying />;
+
+function PhoneExample() {
+  const [selection, setSelection] = useState("home");
+  return (
+    <Example
+      backdrop="plain"
+      code={`const [selection, setSelection] = useState("home");
+
+<div style={{ position: "relative", width: 402, height: 640, overflow: "hidden" }}>
+  <TabView
+    selection={selection}
+    onSelectionChange={setSelection}
+    idiom="phone"
+    minimizeBehavior="onScrollDown"
+    bottomAccessory={<NowPlaying />}
+  >
+    <Tab value="home" title="Home" icon={<House size={24} />}><Page title="Home" /></Tab>
+    <Tab value="inbox" title="Inbox" icon={<Inbox size={24} />} badge={3}><Page title="Inbox" /></Tab>
+    <Tab value="shared" title="Shared" icon={<Users size={24} />}><Page title="Shared" /></Tab>
+    <Tab value="files" title="Files" icon={<FolderOpen size={24} />}><Page title="Files" /></Tab>
+    <Tab value="search" role="search" title="Search" icon={<Search size={24} />}><Page title="Search" /></Tab>
+  </TabView>
+</div>`}
+    >
+      <Phone title="Home">
+        <TabView selection={selection} onSelectionChange={setSelection} idiom="phone" minimizeBehavior="onScrollDown" bottomAccessory={ACCESSORY}>
+          <Tab value="home" title="Home" icon={icon(House)}>
+            {PHONE_PAGES.home}
+          </Tab>
+          <Tab value="inbox" title="Inbox" icon={icon(Inbox)} badge={3}>
+            {PHONE_PAGES.inbox}
+          </Tab>
+          <Tab value="shared" title="Shared" icon={icon(Users)}>
+            {PHONE_PAGES.shared}
+          </Tab>
+          <Tab value="files" title="Files" icon={icon(FolderOpen)}>
+            {PHONE_PAGES.files}
+          </Tab>
+          <Tab value="search" role="search" title="Search" icon={icon(Search)}>
+            {PHONE_PAGES.search}
+          </Tab>
+        </TabView>
+      </Phone>
+    </Example>
+  );
+}
+
+function PadExample() {
+  const [selection, setSelection] = useState("home");
+  return (
+    <Example
+      backdrop="plain"
+      code={`<TabView selection={selection} onSelectionChange={setSelection} idiom="pad" tabViewStyle="sidebarAdaptable">
+  <Tab value="home" title="Home" icon={<House size={24} />}><Page title="Home" /></Tab>
+  <Tab value="starred" title="Starred" icon={<Star size={24} />}><Page title="Starred" /></Tab>
+  <TabSection title="Folders">
+    <Tab value="files" title="Files" icon={<FolderOpen size={24} />}><Page title="Files" /></Tab>
+    <Tab value="shared" title="Shared" icon={<Users size={24} />}><Page title="Shared" /></Tab>
+  </TabSection>
+  <Tab value="settings" title="Settings" icon={<Settings size={24} />}><Page title="Settings" /></Tab>
+  <Tab value="search" role="search" title="Search" icon={<Search size={24} />}><Page title="Search" /></Tab>
+</TabView>`}
+    >
+      <Phone title="Home" wide idiom="pad">
+        <TabView selection={selection} onSelectionChange={setSelection} idiom="pad" tabViewStyle="sidebarAdaptable">
+          <Tab value="home" title="Home" icon={icon(House)}>
+            {PAD_PAGES.home}
+          </Tab>
+          <Tab value="starred" title="Starred" icon={icon(Star)}>
+            {PAD_PAGES.starred}
+          </Tab>
+          <TabSection title="Folders">
+            <Tab value="files" title="Files" icon={icon(FolderOpen)}>
+              {PAD_PAGES.files}
+            </Tab>
+            <Tab value="shared" title="Shared" icon={icon(Users)}>
+              {PAD_PAGES.shared}
+            </Tab>
+          </TabSection>
+          <Tab value="settings" title="Settings" icon={icon(Settings)}>
+            {PAD_PAGES.settings}
+          </Tab>
+          <Tab value="search" role="search" title="Search" icon={icon(Search)}>
+            {PAD_PAGES.search}
+          </Tab>
+        </TabView>
+      </Phone>
+    </Example>
   );
 }
 
@@ -28,104 +140,31 @@ export default function TabViewDoc() {
       <h2>Phone</h2>
       <p>
         The TabView fills its box, and the selected tab&apos;s content fills it under the bar. Scroll a page down and the bar shrinks into the selected tab&apos;s
-        circle, with the accessory beside it and the search tab in a circle of its own.
+        circle, with the accessory beside it and the search tab in a circle of its own; scroll back to the top and it grows again.
       </p>
-      <Example
-        backdrop="plain"
-        code={`<div style={{ position: "relative", width: 390, height: 640, overflow: "hidden" }}>
-  <TabView
-    aria-label="Sections"
-    minimizeBehavior="onScrollDown"
-    accessory={<Accessory />}
-    safeAreaInsets={{ bottom: 16 }}
-  >
-    <Tab value="home" label="Home" icon={<House />}><Page title="Home" /></Tab>
-    <Tab value="inbox" label="Inbox" icon={<Inbox />} badge={3}><Page title="Inbox" /></Tab>
-    <Tab value="shared" label="Shared" icon={<Users />}><Page title="Shared" /></Tab>
-    <Tab value="files" label="Files" icon={<FolderOpen />}><Page title="Files" /></Tab>
-    <Tab value="search" role="search" label="Search" icon={<Search />}><Page title="Search" /></Tab>
-  </TabView>
-</div>`}
-      >
-        <Phone title="Home">
-          <TabView aria-label="Sections" minimizeBehavior="onScrollDown" accessory={<Accessory />} safeAreaInsets={{ bottom: 16 }}>
-            <Tab value="home" label="Home" icon={icon(House)}>
-              <DemoPage title="Home" />
-            </Tab>
-            <Tab value="inbox" label="Inbox" icon={icon(Inbox)} badge={3}>
-              <DemoPage title="Inbox" offset={3} />
-            </Tab>
-            <Tab value="shared" label="Shared" icon={icon(Users)}>
-              <DemoPage title="Shared" offset={6} />
-            </Tab>
-            <Tab value="files" label="Files" icon={icon(FolderOpen)}>
-              <DemoPage title="Files" offset={2} />
-            </Tab>
-            <Tab value="search" role="search" label="Search" icon={icon(Search)}>
-              <DemoPage title="Search" offset={8} />
-            </Tab>
-          </TabView>
-        </Phone>
-      </Example>
+      <PhoneExample />
       <p>
         A page that scrolls should be its own scroller filling the tab (for example <code>position: absolute; inset: 0; overflow-y: auto</code>) with an opaque
-        background. More than five tabs put the fifth and later under More, a list with its own back button. A box wider than tall lays the items inline.
+        background. Keep each tab&apos;s content element stable (a constant or a memo) so hidden tabs don&apos;t re-render when the selection changes. More than five
+        tabs put the fifth and later under More, a list with its own back button. A box wider than tall lays the items inline.
       </p>
 
       <h2>Tablet</h2>
       <p>
-        With the pad idiom the bar floats at the top from 668 px wide. With <code>variant=&quot;sidebarAdaptable&quot;</code>, a landscape box over 1024 px wide
-        shows a sidebar too, toggled from the bar; this box is narrower, so it shows the top bar alone. Content under the pad bars is inset by{" "}
+        With the pad idiom the bar floats at the top from 668 px wide. With <code>tabViewStyle=&quot;sidebarAdaptable&quot;</code>, a landscape box over 1024 px
+        wide shows a sidebar too, toggled from the bar; this box is narrower, so it shows the top bar alone. Content under the pad bars is inset by{" "}
         <code>--tab-view-inset-top|left|bottom|right</code>, set on the content.
       </p>
-      <Example
-        backdrop="plain"
-        code={`<TabView idiom="pad" variant="sidebarAdaptable" aria-label="Library">
-  <Tab value="home" label="Home" icon={<House />}><Page title="Home" /></Tab>
-  <Tab value="starred" label="Starred" icon={<Star />}><Page title="Starred" /></Tab>
-  <TabSection label="Folders">
-    <Tab value="files" label="Files" icon={<FolderOpen />}><Page title="Files" /></Tab>
-    <Tab value="shared" label="Shared" icon={<Users />}><Page title="Shared" /></Tab>
-  </TabSection>
-  <Tab value="settings" label="Settings" icon={<Settings />}><Page title="Settings" /></Tab>
-  <Tab value="search" role="search" label="Search" icon={<Search />}><Page title="Search" /></Tab>
-</TabView>`}
-      >
-        <Phone title="Home" wide idiom="pad">
-          <TabView idiom="pad" variant="sidebarAdaptable" aria-label="Library">
-            <Tab value="home" label="Home" icon={icon(House)}>
-              <DemoPage title="Home" />
-            </Tab>
-            <Tab value="starred" label="Starred" icon={icon(Star)}>
-              <DemoPage title="Starred" offset={5} />
-            </Tab>
-            <TabSection label="Folders">
-              <Tab value="files" label="Files" icon={icon(FolderOpen)}>
-                <DemoPage title="Files" offset={2} />
-              </Tab>
-              <Tab value="shared" label="Shared" icon={icon(Users)}>
-                <DemoPage title="Shared" offset={7} />
-              </Tab>
-            </TabSection>
-            <Tab value="settings" label="Settings" icon={icon(Settings)}>
-              <DemoPage title="Settings" offset={4} />
-            </Tab>
-            <Tab value="search" role="search" label="Search" icon={icon(Search)}>
-              <DemoPage title="Search" offset={9} />
-            </Tab>
-          </TabView>
-        </Phone>
-      </Example>
+      <PadExample />
 
       <h2>Props</h2>
       <PropsTable
         title="TabView"
         rows={[
-          { name: "value", type: "T extends string | number", description: "Controlled selection." },
-          { name: "defaultValue", type: "T", default: "the first tab", description: "Initial selection when uncontrolled." },
-          { name: "onValueChange", type: "(value: T) => void", description: "A tap, a drag's lift-off, the keyboard, a More row." },
+          { name: "selection", type: "V extends string | number", description: "Required. The selected tab's value; the TabView is always controlled." },
+          { name: "onSelectionChange", type: "(value: V) => void", description: "A tap, a drag's lift-off, a sidebar or More row." },
           {
-            name: "variant",
+            name: "tabViewStyle",
             type: '"automatic" | "sidebarAdaptable" | "tabBarOnly"',
             default: '"automatic"',
             description: "sidebarAdaptable: wide pad windows show a sidebar, and the top bar a sidebar toggle.",
@@ -134,29 +173,39 @@ export default function TabViewDoc() {
             name: "minimizeBehavior",
             type: '"automatic" | "onScrollDown" | "onScrollUp" | "never"',
             default: '"automatic"',
-            description: "Phone: the bar shrinks into the selected tab's circle while the content scrolls.",
+            description: "Phone: the bar shrinks into the selected tab's circle while the content scrolls (automatic does not minimize).",
           },
-          { name: "accessory", type: "ReactNode", description: "Phone: glass above the bar (a now-playing row), beside the minimized bar." },
-          { name: "idiom", type: '"auto" | "phone" | "pad" | "duo"', default: '"auto"', description: "auto: the provider's idiom. duo: the foldable layouts." },
-          { name: "placement", type: '"automatic" | "sidebar" | "tabBar"', default: '"automatic"', description: 'Duo with variant="sidebarAdaptable": "sidebar" floats a sidebar.' },
-          { name: "customizable", type: "boolean", default: "false", description: "Pad: the sidebar's Edit, and holding a top-bar item to customize the bar." },
-          { name: "sidebarFocused", type: "boolean", default: "true", description: "Pad: the selected sidebar row as with keyboard focus (blue) or without (gray)." },
-          { name: "safeAreaInsets", type: "Partial<{ top; left; bottom; right }>", description: "Overrides env(safe-area-inset-*) per side." },
+          { name: "bottomAccessory", type: "ReactNode", description: "Phone: glass above the bar (a now-playing row), beside the minimized bar." },
           {
-            name: "icons",
-            type: "Partial<TabViewIcons>",
-            description: "The pad bars' glyphs (sidebar, hideSidebar, chevronLeft/Right/Down, done, lock) as 24-unit SVG content.",
+            name: "idiom",
+            type: '"auto" | "phone" | "pad" | "duo"',
+            default: '"auto"',
+            description: "auto lays out as an iPad window of the box's size (a bottom bar under 668 px). Pass phone for an iPhone; duo for the foldable's layouts.",
           },
-          { name: "aria-label", type: "string", description: "Names the tablist." },
-          { name: "className, style", type: "string, CSSProperties", description: "On the TabView's box." },
+          {
+            name: "defaultTabBarPlacement",
+            type: '"automatic" | "sidebar" | "tabBar"',
+            default: '"automatic"',
+            description: 'Duo with tabViewStyle="sidebarAdaptable": "sidebar" floats a sidebar on the inner screen.',
+          },
+          { name: "customization", type: "boolean", default: "false", description: "Pad: the sidebar's Edit, and holding a top-bar item to customize the bar." },
+          { name: "sidebarFocus", type: "boolean", default: "true", description: "Pad: the selected sidebar row as with keyboard focus (blue) or without (gray)." },
+          {
+            name: "safeAreaInsets",
+            type: "Partial<{ top; left; bottom; right }>",
+            default: "an iPad's full screen",
+            description: "Pad: the window's safe-area insets in px (full screen 32 top and 20 bottom; a window that does not fill the screen 10 and 10).",
+          },
+          { name: "debugCellWidths, debugEditing", type: "number[], boolean", description: "For comparisons with iOS only: UIKit's top-bar cell widths; start the sidebar in Edit mode." },
+          { name: "className, style", type: "string, CSSProperties", description: "On the TabView's box. It fills its parent (100% by 100%)." },
           { name: "children", type: "ReactNode", description: "Tab and TabSection elements." },
         ]}
       />
       <PropsTable
         title="Tab"
         rows={[
-          { name: "value", type: "T", description: "Required. The tab's value." },
-          { name: "label", type: "string", description: "Required. Its title." },
+          { name: "value", type: "V", description: "Required. The tab's value." },
+          { name: "title", type: "string", description: "Required. Its title." },
           { name: "icon", type: "ReactNode", description: "Required. 24 px, currentColor (Lucide icons fit)." },
           { name: "badge", type: "number | string", description: 'A count or short text; 0 and "" hide it.' },
           { name: "role", type: '"search"', description: "The search tab: its own circle beside the minimized bar on phones, the bar's trailing button on pads." },
@@ -167,7 +216,7 @@ export default function TabViewDoc() {
             description: "disabled: a bare sidebar row and a dimmed bar item. reorderable: no checkmark, it cannot be hidden.",
           },
           {
-            name: "placement",
+            name: "tabPlacement",
             type: '"automatic" | "pinned" | "sidebarOnly" | "optional"',
             description: "sidebarOnly never goes to the bar; optional starts off the bar and keeps its capsule in a sidebar-only section.",
           },
@@ -181,7 +230,7 @@ export default function TabViewDoc() {
         rows={[
           { name: "onDelete", type: "() => void", description: "Shows a delete control in Edit mode; called once the row has gone." },
           { name: "thumbnail", type: "string", description: "An image URL drawn as is, in place of icon." },
-          { name: "wraps", type: "boolean", description: "Long labels wrap to two lines and the row grows." },
+          { name: "wraps", type: "boolean", description: "Long titles wrap to two lines and the row grows." },
           { name: "locked", type: "boolean", description: "Draws a lock." },
           { name: "fixedInSection", type: "boolean", description: "No reorder control." },
         ]}
@@ -189,9 +238,9 @@ export default function TabViewDoc() {
       <PropsTable
         title="TabSection"
         rows={[
-          { name: "label", type: "string", description: "Required. The section's title." },
+          { name: "title", type: "string", description: "Required. The section's title." },
           { name: "customizationId", type: "string", description: "Identifies it for customization." },
-          { name: "placement", type: '"automatic" | "sidebarOnly"', description: "sidebarOnly: the section is not one item in the bar; its tabs can go there alone." },
+          { name: "tabPlacement", type: '"automatic" | "sidebarOnly"', description: "sidebarOnly: the section is not one item in the bar; its tabs can go there alone." },
           { name: "children", type: "ReactNode", description: "Tab elements." },
         ]}
       />
@@ -203,26 +252,26 @@ export default function TabViewDoc() {
         <li>Duo: a vertical strip at the trailing edge, or a floating sidebar.</li>
       </ul>
       <p>
-        A tab once shown keeps its state and scroll. The bars are one <code>role=&quot;tablist&quot;</code> with arrow keys, Home and End; each panel is a{" "}
-        <code>role=&quot;tabpanel&quot;</code> labelled by its tab. Under reduced motion a new selection and the minimized bar settle at once. Where glass does not
-        render, the bars draw a flat selection and no lens.
+        A tab once shown keeps its state and scroll; one not shown yet is built while the page is idle, so its first show is as quick as the rest. Hidden tabs are{" "}
+        <code>inert</code> under <code>content-visibility: hidden</code>. Bar items are buttons named by their titles.
       </p>
 
       <h2>SwiftUI</h2>
       <MappingTable
         rows={[
-          ["TabView(selection:)", "<TabView value onValueChange>"],
-          ['Tab("Home", systemImage: "house", value: 0)', '<Tab value={0} label="Home" icon={<House />}>'],
+          ["TabView(selection:)", "<TabView selection onSelectionChange>"],
+          ['Tab("Home", systemImage: "house", value: 0)', '<Tab value={0} title="Home" icon={<House />}>'],
           ["Tab(role: .search)", '<Tab role="search">'],
           [".badge(3)", "badge={3}"],
-          ['TabSection("Albums")', '<TabSection label="Albums">'],
-          [".tabViewStyle(.sidebarAdaptable)", 'variant="sidebarAdaptable"'],
+          ['TabSection("Albums")', '<TabSection title="Albums">'],
+          [".tabViewStyle(.sidebarAdaptable)", 'tabViewStyle="sidebarAdaptable"'],
           [".tabBarMinimizeBehavior(.onScrollDown)", 'minimizeBehavior="onScrollDown"'],
-          [".tabViewBottomAccessory { }", "accessory={...}"],
-          [".tabViewCustomization($c)", "customizable"],
-          [".tabPlacement(.sidebarOnly)", 'placement="sidebarOnly"'],
+          [".tabViewBottomAccessory { }", "bottomAccessory={...}"],
+          [".tabViewCustomization($c)", "customization"],
+          [".customizationID(_:) / .customizationBehavior(_:for:)", "customizationId / customizationBehavior"],
+          [".tabPlacement(.sidebarOnly)", 'tabPlacement="sidebarOnly"'],
           [".defaultVisibility(.hidden, for: .tabBar)", 'defaultVisibility="hidden"'],
-          [".defaultTabBarPlacement(.sidebar)", 'placement="sidebar" (TabView, duo)'],
+          [".defaultTabBarPlacement(.sidebar)", 'defaultTabBarPlacement="sidebar"'],
         ]}
       />
     </article>
