@@ -3,6 +3,9 @@ import { type RefObject, useEffect } from "react";
 const dev = typeof process !== "undefined" && process.env.NODE_ENV !== "production";
 const warned = new WeakSet<Element>();
 
+// Rehearsals draw controls through one device pixel to compile their pipelines ahead of use: unseen on purpose.
+const REHEARSAL = '[data-phase="rehearsing"], .tab-bar__rehearsal, .glass-segmented__rehearsal, .glass-switch__rehearsal, .glass-slider__rehearsal';
+
 function backdropRootReason(style: CSSStyleDeclaration): string | null {
   if (style.opacity !== "" && Number(style.opacity) < 1) return `opacity: ${style.opacity}`;
   if (style.filter && style.filter !== "none") return `filter: ${style.filter}`;
@@ -23,6 +26,7 @@ export function useBackdropRootWarning(ref: RefObject<HTMLElement | null>) {
     const element = ref.current;
     if (!element || warned.has(element)) return;
     for (let el = element.parentElement; el && el !== document.documentElement; el = el.parentElement) {
+      if (el.matches(REHEARSAL)) return;
       const reason = backdropRootReason(getComputedStyle(el));
       if (!reason) continue;
       warned.add(element);

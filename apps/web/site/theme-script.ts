@@ -1,0 +1,3 @@
+export const THEME_KEY = "glass-theme";
+
+export const THEME_SCRIPT = `(function(){var d=document.documentElement;try{var t=localStorage.getItem("${THEME_KEY}");if(t==="light"||t==="dark")d.setAttribute("data-theme",t)}catch(e){}try{var n=navigator,b=n.userAgentData&&n.userAgentData.brands,ok;if(b&&b.length)ok=b.some(function(x){return x.brand==="Chromium"||x.brand==="Google Chrome"||x.brand==="Microsoft Edge"});else{var u=n.userAgent||"";ok=!/Firefox\\/|FxiOS|CriOS|EdgiOS|OPiOS|iPhone|iPad|iPod/.test(u)&&/\\b(?:Chrome|Chromium|HeadlessChrome)\\/\\d/.test(u)}if(!ok)d.setAttribute("data-glass","fallback")}catch(e){}})()`;
