@@ -1,6 +1,25 @@
 # Working on @adamexu/glass
 
-`packages/glass` is the library, `apps/web` the site, docs, playground and the dev-only parity lab (`/lab`), `examples/` the consumer smoke tests. The public API is frozen in `docs/api.md`: change it only on purpose, and update that file in the same commit.
+`packages/glass` is the library, `apps/web` the site, docs and research's harness pages, `examples/` the consumer smoke tests, `apps/web/registry` the shadcn wrappers. The public API is what `packages/glass/src/index.ts` exports, documented in `docs/api.md`: update that file in the same commit as any change to the exports.
+
+## The library is research's
+
+`packages/glass/src` is research's `web/ui` (glass repo), byte for byte. Never edit it here. A change to the library is made in research and copied over whole. `packages/glass/RESEARCH_DIFF.md` lists every difference (only `index.ts` is added) and every build-time and manifest change, and `pnpm check-research-parity` fails on any difference it does not list. Run it after copying research's ui in, and update RESEARCH_DIFF.md whenever `build.ts` or `package.json` changes what ships.
+
+Research's own flags and debug hooks (`?nobake`, `?nowarm`, `window.__glassTime`, ...) ship with it; do not strip them here.
+
+## Research's harness
+
+Research's demos, fixtures and glass pages live in `apps/web/research` and are served from `apps/web/app/(research)` by `next dev` in `apps/web`, at research's own paths (`/tabbar`, `/app`, `/switch`, ...; research's home is `/research`). They are `page.dev.tsx` files, so the static site build leaves them out. They import from `@adamexu/glass`, which reads `packages/glass/dist`: rebuild it with `pnpm --filter @adamexu/glass build` (or `dev` to watch) after copying research's ui in.
+
+## Scripts
+
+- `pnpm --filter @adamexu/glass build` / `typecheck`: the package, one ESM file per module, workers bundled, Inter in `dist/fonts`.
+- `pnpm check-research-parity`: `packages/glass/src` against research's `web/ui` (`--research <path>` elsewhere).
+- `pnpm lint:package`: publint (strict) and attw (ESM only) on the package.
+- `pnpm tarball` then `pnpm examples` (`--only vite-react,electron`): packs the package to `.pack/glass.tgz` and builds every example against it.
+- `pnpm build-registry` (`--check` to compare): regenerates `apps/web/public/r` from `apps/web/registry.json`. Commit the output.
+- `pnpm check`: build, typecheck, test and the parity check.
 
 ## Rendering rules
 
@@ -10,10 +29,8 @@ These come from measuring the glass in Chrome. Breaking one costs either the loo
 - Nothing between a glass element and the page may be a backdrop root: no group `opacity`, `filter`, `mask` or `clip-path` on an ancestor of glass. Under one, the filter reads nothing and draws its box opaque. Fade glass with `--glass-alpha` on its layers, fade the pieces around it individually.
 - Keep filters static and move glass with transforms. Any attribute change on a filter redraws every filter on the page, and a filter holding `feImage`s that changes per frame is rebuilt per frame.
 - Map images are gray only. Chrome colour-manages `feImage` inputs into the display profile, and only grays survive that unchanged. Never put data in coloured `feImage` or `feFlood` inputs.
-- Every fitted colour step runs in sRGB: filters convert from the display space first and back at the end (`internal/srgb.tsx`, `engine/colorSpace.ts`). CSS blends happen in the display space, so translucent colours over glass that must match iOS go through `SrgbBlend`.
-- The measured look (maps, materials, physics, springs, lens code) is not re-tuned by eye. A change to it needs a measurement against iOS.
-- No query-parameter reads and no `window.__*` hooks in `packages/glass/src` (`scripts/check-no-debug.mjs` enforces it). Tests inject through `internal/testing.ts`.
-- Global DOM ids carry the library's version suffix (`internal/ids.ts`), so two copies on one page never share a filter.
+- Every fitted colour step runs in sRGB: filters convert from the display space first and back at the end (`SrgbFilter.tsx`, `engine/colorSpace.ts`). CSS blends happen in the display space, so translucent colours over glass that must match iOS go through `SrgbBlend`.
+- The measured look (maps, materials, physics, springs, lens code) is not re-tuned by eye. A change to it needs a measurement against iOS, in research.
 
 ## Validating
 
