@@ -66,7 +66,9 @@ export function Hero() {
     <section className="hero" aria-labelledby="hero-title">
       <div className="wrap hero__eyebrow">
         <span className="tag">@adamexu/glass</span>
-        <span className="hero__meta mono">v{VERSION} · MIT · React 19</span>
+        <span className="hero__meta mono">
+          v{VERSION} · MIT<span className="hero__react"> · React 19</span>
+        </span>
       </div>
 
       <GlassSurface rigid className="hero__stage" ref={stage}>

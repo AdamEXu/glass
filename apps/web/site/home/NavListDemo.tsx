@@ -1,7 +1,7 @@
 "use client";
 
-import { Form, GlassSurface, Label, LabeledContent, List, NavigationLink, NavigationPage, NavigationStack, Section, SegmentedControl, Slider, Stepper, Switch, ToolbarItem } from "@adamexu/glass";
-import { Bell, Moon, Palette, Plus, Shield, SlidersHorizontal, Sun, Type } from "lucide-react";
+import { Form, GlassSurface, Label, LabeledContent, List, NavigationLink, NavigationPage, NavigationPicker, NavigationStack, Section, SegmentedControl, Slider, Stepper, Switch, ToolbarItem } from "@adamexu/glass";
+import { Bell, Moon, Palette, Shield, SlidersHorizontal, Sun, Type } from "lucide-react";
 import { useRef, useState } from "react";
 import { SectionHead } from "../ui/SectionHead";
 import { useNear } from "../ui/useNear";
@@ -52,14 +52,14 @@ export function NavListDemo() {
           </SectionHead>
           <ul className="ticks">
             <li>List and Form in every iOS style, swipe actions, edit mode</li>
-            <li>Toolbar items, menus in the bar, search placement</li>
+            <li>Toolbar items, menus in the bar, navigation pickers</li>
             <li>Rows press after 190 ms held still, just like the real thing</li>
           </ul>
         </div>
         <GlassSurface rigid ref={frame} className="device device--phone device--nav">
           {near ? (
             <NavigationStack<Route> destination={(route) => <Detail route={route} />} aria-label="Settings demo">
-              <NavigationPage title="Settings" toolbar={<ToolbarItem label="Add" icon={<Plus size={24} strokeWidth={2} />} />}>
+              <NavigationPage title="Settings">
                 <List>
                   <Section>
                     <NavigationLink value="appearance">
@@ -73,9 +73,20 @@ export function NavListDemo() {
                     </NavigationLink>
                   </Section>
                   <Section header="Device">
-                    <Switch defaultChecked>Reduce motion</Switch>
-                    <Switch>Low power</Switch>
-                    <NavigationLink value="privacy">
+                    <NavigationPicker
+                      key="accent"
+                      label="Accent"
+                      options={[
+                        { value: "orange", label: "Orange" },
+                        { value: "blue", label: "Blue" },
+                        { value: "green", label: "Green" },
+                        { value: "graphite", label: "Graphite" },
+                      ]}
+                      defaultValue="orange"
+                    />
+                    <Switch key="motion" defaultChecked>Reduce motion</Switch>
+                    <Switch key="power">Low power</Switch>
+                    <NavigationLink key="privacy" value="privacy">
                       <Label icon={<Shield />}>Privacy</Label>
                     </NavigationLink>
                   </Section>

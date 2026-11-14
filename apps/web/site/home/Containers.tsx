@@ -2,7 +2,7 @@
 
 import { Button, Glass, GlassContainer, GlassSurface } from "@adamexu/glass";
 import { Bookmark, Heart, MessageCircle, Plus, Share, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SectionHead } from "../ui/SectionHead";
 import { useNear } from "../ui/useNear";
 
@@ -21,6 +21,26 @@ export function Containers() {
   const near = useNear(stage, "200px 0px");
   const [open, setOpen] = useState(false);
   const [merged, setMerged] = useState(true);
+  const [active, setActive] = useState(false);
+
+  useEffect(() => {
+    if (!near) {
+      setOpen(false);
+      setActive(false);
+    }
+  }, [near]);
+
+  useEffect(() => {
+    if (open || !active) return;
+    const timer = window.setTimeout(() => setActive(false), 1200);
+    return () => clearTimeout(timer);
+  }, [open, active]);
+
+  const toggle = () => {
+    if (open) return setOpen(false);
+    setActive(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => setOpen(true)));
+  };
   const gap = merged ? 4 : GAP + 24;
   const width = (ACTIONS.length + 1) * SIZE + ACTIONS.length * gap;
   const rest = (width - SIZE) / 2;
@@ -40,7 +60,30 @@ export function Containers() {
             <span className="stage__disc stage__disc--small" />
           </div>
           <div className="morph" style={{ width, height: SIZE }}>
-            {near ? (
+            {near && !active ? (
+              <Glass
+                shape="circle"
+                width={SIZE}
+                height={SIZE}
+                interactive
+                role="button"
+                tabIndex={0}
+                aria-label="Expand"
+                aria-expanded={false}
+                className="morph__item morph__toggle"
+                style={{ position: "absolute", top: 0, left: rest }}
+                onClick={toggle}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    toggle();
+                  }
+                }}
+              >
+                <Plus size={28} strokeWidth={2} />
+              </Glass>
+            ) : null}
+            {near && active ? (
               <GlassContainer spacing={20} animation="bouncy" style={{ position: "relative", width, height: SIZE }}>
                 {ACTIONS.map(({ id, Icon, label }, i) => (
                   <Glass
@@ -73,11 +116,11 @@ export function Containers() {
                   aria-expanded={open}
                   className="morph__item morph__toggle"
                   style={{ position: "absolute", top: 0, left: open ? ACTIONS.length * (SIZE + gap) : rest }}
-                  onClick={() => setOpen((o) => !o)}
+                  onClick={toggle}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" || event.key === " ") {
                       event.preventDefault();
-                      setOpen((o) => !o);
+                      toggle();
                     }
                   }}
                 >
@@ -87,10 +130,16 @@ export function Containers() {
             ) : null}
           </div>
           <div className="stage__controls">
-            <Button variant="glass" onClick={() => setOpen((o) => !o)}>
+            <Button variant="glass" onClick={toggle}>
               {open ? "Collapse" : "Expand"}
             </Button>
-            <Button variant="glass" onClick={() => setMerged((m) => !m)}>
+            <Button
+              variant="glass"
+              onClick={() => {
+                setMerged((m) => !m);
+                if (!open) toggle();
+              }}
+            >
               {merged ? "Spread apart" : "Bring together"}
             </Button>
           </div>

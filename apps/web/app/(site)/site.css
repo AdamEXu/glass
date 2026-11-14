@@ -509,12 +509,35 @@ html body {
     height: 400px;
   }
   .hero__lens {
-    left: 22%;
-    top: 26%;
+    left: 36%;
+    top: 19%;
+  }
+  .hero__glass {
+    width: 168px;
+    height: 68px;
+  }
+  .hero__react {
+    display: none;
+  }
+  .shape--disc {
+    width: 190px;
+    right: -36px;
+    bottom: 0;
   }
   .shape--block {
+    width: 64px;
+    height: 46%;
+    top: auto;
+    bottom: 0;
     right: auto;
-    left: 58%;
+    left: 34%;
+  }
+  .shape--stripes {
+    width: 130px;
+    height: 84px;
+    top: auto;
+    bottom: 150px;
+    right: 0;
   }
   .dock {
     padding: 4px 16px 6px;
@@ -773,7 +796,7 @@ html body {
 
 @media (max-width: 900px) {
   .tabbar {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .device--phone {
     justify-self: center;
@@ -978,6 +1001,23 @@ html body {
   font-weight: 400;
   color: var(--fg-3);
   text-align: right;
+}
+
+.pickers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 28px;
+  align-items: center;
+}
+
+@media (max-width: 680px) {
+  .pickers {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .pickers .stack {
+    width: 100%;
+  }
 }
 
 .card--slot {

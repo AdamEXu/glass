@@ -1,7 +1,7 @@
 "use client";
 
-import { Button, Gauge, GlassSurface, Link, ProgressView, SegmentedControl, Slider, Stepper, Switch } from "@adamexu/glass";
-import { Bell, CalendarDays, Heart, LayoutGrid, List as ListIcon, Plus, Share, Sun, SunDim, TextCursorInput, Wifi } from "lucide-react";
+import { Button, ColorPicker, DatePicker, Gauge, GlassSurface, Link, ProgressView, SecureField, SegmentedControl, Slider, Stepper, Switch, TextField, WheelPicker } from "@adamexu/glass";
+import { Bell, Heart, LayoutGrid, List as ListIcon, Plus, Share, Sun, SunDim, Wifi } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { SectionHead } from "../ui/SectionHead";
 
@@ -17,20 +17,9 @@ function Card({ title, note, className, children }: { title: string; note?: stri
   );
 }
 
-function Slot({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
-  return (
-    <div className="card card--slot">
-      <div className="card__body">
-        <span className="slot__icon">{icon}</span>
-        <p>{children}</p>
-      </div>
-      <div className="card__foot">
-        <span>{title}</span>
-        <span className="mono">next</span>
-      </div>
-    </div>
-  );
-}
+const DEMO_DATE = new Date(2026, 10, 14, 10, 30);
+
+const SIZES = ["Extra small", "Small", "Medium", "Large", "Extra large"].map((label) => ({ value: label.toLowerCase().replace(" ", "-"), label }));
 
 export function Gallery() {
   const [steps, setSteps] = useState(3);
@@ -127,12 +116,23 @@ export function Gallery() {
               </div>
             </div>
           </Card>
-          <Slot title="Text fields" icon={<TextCursorInput size={22} strokeWidth={2} />}>
-            TextField, SecureField and TextEditor, with the caret, selection and edit menu. Landing in the next release.
-          </Slot>
-          <Slot title="Pickers" icon={<CalendarDays size={22} strokeWidth={2} />}>
-            DatePicker, ColorPicker and the navigation picker, with the wheel and calendar. Landing in the next release.
-          </Slot>
+          <Card title="Text fields" note="real inputs, glass edit menu">
+            <div className="stack">
+              <TextField variant="roundedBorder" placeholder="Name" autoComplete="off" />
+              <SecureField variant="roundedBorder" placeholder="Password" autoComplete="off" />
+              <TextField variant="roundedBorder" axis="vertical" lineLimit={[2, 4]} placeholder="A note that grows" />
+            </div>
+          </Card>
+          <Card title="Pickers" note="date, colour, wheel" className="card--wide">
+            <div className="pickers">
+              <div className="stack">
+                <DatePicker label="Starts" defaultValue={DEMO_DATE} locale="en-US" />
+                <DatePicker label="Day" components="date" variant="compact" defaultValue={DEMO_DATE} locale="en-US" />
+                <ColorPicker label="Colour" defaultValue="#ff5a1f" />
+              </div>
+              <WheelPicker aria-label="Size" width={220} defaultValue="medium" options={SIZES} />
+            </div>
+          </Card>
         </GlassSurface>
       </div>
     </section>
