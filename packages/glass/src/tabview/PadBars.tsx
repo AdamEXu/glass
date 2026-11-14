@@ -36,17 +36,9 @@ import { CheckGlyph, ChevronGlyph, DoneGlyph, HideSidebarGlyph, LockGlyph, Sideb
 
 type Scheme = "light" | "dark";
 
-/**
- * A label's baseline: one ascender below its top. (UIKit lands it ~¼ pt
- * lower in the bar; Chrome rounds SVG baselines to device pixels and ignores
- * sub-pixel transforms of text, so that half pixel stays.)
- */
+// UIKit lands the baseline ~1/4 pt lower; Chrome rounds SVG baselines to device pixels and ignores sub-pixel text transforms, so that half pixel stays.
 const baselineOf = (top: number, size: number) => top + size * INTER_ASCENT;
 
-/**
- * The regular-width iPad tab bar: the floating bar at the top or, with
- * `.sidebarAdaptable`, the sidebar, and the glass morph between them.
- */
 export function PadTabBar({
   tabs,
   selection,
@@ -70,15 +62,10 @@ export function PadTabBar({
   height: number;
   safeArea: Insets;
   cellWidths?: number[];
-  /** The sidebar shown whatever the window's size (the iPhone Duo's opt-in sidebar). */
   forceSidebar?: boolean;
-  /** `.tabViewCustomization`: Edit mode from the sidebar's Edit button, or by holding a top-bar cell. */
   customizable?: boolean;
-  /** For comparisons with iOS only: start in Edit mode (with the sidebar up). */
   debugEditing?: boolean;
-  /** The selected row as a sidebar with focus draws it (blue, a fresh launch), or as one without (a vibrant gray). */
   sidebarFocus?: boolean;
-  /** The TabView's content: given its safe-area insets as `--tab-view-inset-*` (useContentInsets). */
   content?: RefObject<HTMLElement | null>;
 }) {
   const measure = useTextMeasure();
@@ -86,7 +73,7 @@ export function PadTabBar({
   const mode = forceSidebar ? "sidebar" : (padMode({ width, height }, style) as Exclude<PadMode, "compact">);
   const adaptable = style === "sidebarAdaptable";
 
-  // Whether the sidebar is up. A window crossing the sidebar width resets it, at once (as iPadOS does, live while resizing).
+  // A window crossing the sidebar width resets it at once, as iPadOS does live while resizing.
   const [shown, setShown] = useState(mode === "sidebar" || (debugEditing && style === "sidebarAdaptable"));
   const [lastMode, setLastMode] = useState(mode);
   if (lastMode !== mode) {
@@ -95,48 +82,38 @@ export function PadTabBar({
   }
   const docked = mode === "sidebar";
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-  // The top bar's page: the index of its first cell (a new window width starts over).
   const [page, setPage] = useState({ first: 0, width });
   const firstVisible = page.width === width ? page.first : 0;
   const [morph, setMorph] = useState<{ kind: "open" | "close"; start: number } | null>(null);
   const [now, setNow] = useState(0);
   const [swell, setSwell] = useState({ dw: 0, dh: 0, dx: 0, dy: 0 });
 
-  // Edit mode (`.tabViewCustomization`): tabs unchecked there leave the bar and the sidebar; the bar's items can be reordered.
   const [editing, setEditing] = useState(debugEditing && style === "sidebarAdaptable");
   const [editAnim, setEditAnim] = useState<EditTransition | null>(null);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   const [order, setOrder] = useState<string[] | null>(null);
-  // Tabs dragged off the bar: they stay in the sidebar, checked.
   const offBarAtFirst = useMemo<ReadonlySet<string>>(() => new Set(tabs.filter((tab) => tab.defaultVisibility === "hidden" || tab.tabPlacement === "optional").map(tabKey)), [tabs]);
   const [offBarChanges, setOffBar] = useState<ReadonlySet<string> | null>(null);
   const offBar = offBarChanges ?? offBarAtFirst;
   const editBar = useRef<EditBarHandle>(null);
   const [liftedRow, setLiftedRow] = useState<number | null>(null);
-  // A row dragged over the list leaves a gap; out of it, it stays dimmed at home.
   const [rowDragOut, setRowDragOut] = useState(false);
-  // Each section's rows in the order the user left them, and while one is dragged, as it would drop.
   const [sectionOrder, setSectionOrder] = useState<ReadonlyMap<string, string[]>>(() => new Map());
   const [liveOrder, setLiveOrder] = useState<{ section: string; keys: string[]; inside: boolean } | null>(null);
-  // Rows deleted in Edit mode: gone from the list at once, the app told once they've faded.
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(() => new Set());
   const [flashRow, setFlashRow] = useState<number | null>(null);
-  // The row under a finger dims, till it lifts or the finger's gone.
   const [pressedRow, setPressedRow] = useState<number | null>(null);
   const frameNow = useFrame([editAnim], (now) => editAnim !== null && !editSettled(editAnim, now));
   const edit = editState(editAnim, editing, frameNow);
-  // Edit mode from the sidebar's Edit button, or the top bar's alone (a cell held still): the sidebar keeps out of it.
   const [barOnly, setBarOnly] = useState(false);
   const sidebarEdit: EditState = barOnly ? { rows: 0, bar: edit.bar, indent: 0, chrome: false } : edit;
-  // The bar outside Edit mode takes the customization once Edit mode is over (it is hidden till then, and its
-  // glass would rasterize on every change).
+  // The bar outside Edit mode is hidden during it and takes the customization only after: its glass would rasterize on every change.
   const [applied, setApplied] = useState<{ hidden: ReadonlySet<string>; order: string[] | null; offBar: ReadonlySet<string> }>({ hidden, order, offBar });
   const settledOut = !editing && (editAnim === null || editSettled(editAnim, frameNow));
   if (settledOut && (applied.hidden !== hidden || applied.order !== order || applied.offBar !== offBar)) setApplied({ hidden, order, offBar });
 
   const regular = tabs.filter((tab) => tab.role !== "search");
   const search = tabs.find((tab) => tab.role === "search");
-  // Top bar: a section is one item (its title), ahead of the loose tabs (iPadOS 27.2 puts it first).
   const allTopItems = useMemo(() => topBarItems(regular), [regular]);
   const topItems = useMemo(() => customizedTopItems(regular, applied), [regular, applied]);
   const editItems = useMemo(() => customizedTopItems(regular, { hidden, order, offBar }), [regular, hidden, order, offBar]);
@@ -280,7 +257,6 @@ export function PadTabBar({
   };
 
   const toggle = (open: boolean, touchTime: number) => {
-    // From the touch-down (an event's timeStamp; never later than now).
     const start = Math.min(touchTime, clock());
     setShown(open);
     setMorph({ kind: open ? "open" : "close", start });
@@ -299,8 +275,7 @@ export function PadTabBar({
     return () => cancelAnimationFrame(frame);
   }, [morph]);
 
-  // The content's safe area: a docked sidebar takes its width from the leading side (an overlaid one covers the
-  // content instead), and the top is below the top bar while it shows, else the window's own (iPadOS 27.2).
+  // A docked sidebar takes its width from the content's leading side; an overlaid one covers the content instead.
   const insets = bar
     ? { top: shown ? safeArea.top : bar.platter.y + bar.platter.height + CONTENT_BELOW_BAR, left: docked && shown ? side.panel.x + side.panel.width : 0, right: 0, bottom: safeArea.bottom }
     : null;
@@ -313,10 +288,8 @@ export function PadTabBar({
   const geometry = morph ? morphGeometry(morph.kind, now - morph.start, bar.platter, side.panel) : null;
   const state = geometry ?? (shown ? SIDEBAR_STATE : BAR_STATE);
   const sidebarVisible = shown || morph !== null;
-  // Over the content: the sidebar's scrim (portrait) and Edit mode's dim, which takes its place.
   const scrim = overlay && sidebarVisible ? SIDEBAR_MORPH.scrim[scheme] * state.scrim : 0;
   const dim = scrim + (PAD_EDIT.dim[scheme] - scrim) * edit.bar;
-  // The bar alone in Edit mode: its glass is the Edit bar's from the start (the same platter), its ink cross-fades.
   const barEditing = barOnly && (editing || edit.bar > 0);
   const holdToEdit = (time: number) => {
     setBarOnly(true);
@@ -335,7 +308,7 @@ export function PadTabBar({
         <div
           className="pad-sidebar__scrim"
           style={{ opacity: dim }}
-          // On release over it, as iOS: a press dragged away from it doesn't dismiss.
+          // On release, as on iOS: a press dragged away from it doesn't dismiss.
           onClick={
             barEditing && editing
               ? (event) => endBarEdit(Math.min(event.timeStamp, clock()))
@@ -365,8 +338,7 @@ export function PadTabBar({
         />
       ))}
       {adaptable || docked ? (
-        // One instance throughout (its glass buttons would otherwise rebuild their maps mid-morph),
-        // clipped to the morph's rect while it runs, hidden while the bar shows.
+        // One instance throughout: its glass buttons would otherwise rebuild their maps mid-morph.
         <div
           className="pad-sidebar__morph-clip"
           style={
@@ -391,7 +363,6 @@ export function PadTabBar({
       ) : null}
       {geometry ? (
         <div className="pad-sidebar__morph-clip" style={{ left: geometry.rect.x, top: geometry.rect.y, width: geometry.rect.width, height: geometry.rect.height, borderRadius: geometry.radius }}>
-          {/* The bar's ink rides with the capsule sideways, at the bar's height. */}
           <TopBarInk
             bar={bar}
             items={topItems}
@@ -409,7 +380,6 @@ export function PadTabBar({
           selected={sidebarSelected}
           onSelect={(index, time) => {
             onSelect(sidebarItems[index].value);
-            // Over the content (opened from the top bar), choosing a tab also closes the sidebar.
             if (overlay) toggle(false, time);
           }}
           onToggleSection={(title) =>
@@ -496,7 +466,7 @@ export function PadTabBar({
               setLiveOrder(null);
               return;
             }
-            // Among its own section's rows only: past them it waits at the end, and a drop there goes home (iOS refuses other sections).
+            // Within its own section only (iOS refuses other sections): past its rows it waits at the end, and a drop there goes home.
             const ly = y + scroller.y;
             const rows = list.rows.filter((r): r is Extract<SidebarRow, { kind: "tab" }> => r.kind === "tab" && sidebarItems[r.index].section === section);
             const others = rows.filter((r) => r.index !== index);
@@ -514,7 +484,6 @@ export function PadTabBar({
             const landsInList = committed && live?.inside;
             if (landsInList) setSectionOrder((last) => new Map(last).set(live.section, live.keys));
             setLiveOrder(null);
-            // Refused: it goes home and flashes. A drop that takes just lands (iOS 27.2).
             if (landsInList) return;
             setFlashRow(index);
             window.setTimeout(() => setFlashRow(null), PAD_EDIT.flashMs);
@@ -529,12 +498,10 @@ export function PadTabBar({
   );
 }
 
-/** Comparison widths (`cellWidths`): as iOS laid out the cells shown (a dump), else per item of the full list. */
 function comparisonWidth(widths: number[], shown: TopItem[], all: TopItem[], item: TopItem, position: number) {
   return widths.length === shown.length ? widths[position] : widths[all.findIndex((full) => full.key === item.key)];
 }
 
-/** The top bar's items with a customization applied: unchecked tabs left out, the rest in the order given. */
 const NONE: ReadonlySet<string> = new Set();
 
 function customizedTopItems(regular: TabItem[], custom: { hidden: ReadonlySet<string>; order: string[] | null; offBar: ReadonlySet<string> }) {
@@ -545,25 +512,16 @@ function customizedTopItems(regular: TabItem[], custom: { hidden: ReadonlySet<st
   return [...shown].sort((a, b) => rank(a) - rank(b));
 }
 
-/** A glass button's label top: centered (UIKit's 20.5 pt label in a 44 pt button sits 11.5 down). */
+/** UIKit's 20.5 pt label sits 11.5 down in a 44 pt button. */
 const labelTop = (button: Rect) => 11.5 + (button.height - 44) / 2;
 
-/** Hidden (and so free to draw) unless `shown`. */
 const shownIf = (shown: boolean): CSSProperties => (shown ? {} : { visibility: "hidden" });
 
-/** A tab's identity across customizations: `.customizationID`, or its title. */
 const tabKey = (tab: TabItem) => tab.customizationId ?? tab.title;
 
-/** Content below the top bar starts this far under its platter (pt; iPadOS 27.2: the safe area's top is 96 for a bar ending at 76). */
 const CONTENT_BELOW_BAR = 20;
 
-/**
- * The content's insets follow the bars: when the sidebar opens or closes they
- * spring there with it (critically damped, ω = 20/s, i.e. response ~0.31 s:
- * fit to a docked sidebar's content sliding, iPadOS 27.2), from `start` (the
- * toggle's touch-down); a new layout (a resize) moves them at once. Written as
- * CSS custom properties on `content`, every frame, without re-rendering it.
- */
+/** The content's insets spring with the sidebar from `start`, its toggle's touch-down; a resize moves them at once. Written as CSS custom properties every frame, without re-rendering the content. */
 function useContentInsets(content: RefObject<HTMLElement | null> | undefined, target: Insets | null, start: number | null) {
   const state = useRef<{ from: Insets; to: Insets; start: number } | null>(null);
   const key = target ? `${target.top},${target.left},${target.right},${target.bottom}` : "";
@@ -579,7 +537,7 @@ function useContentInsets(content: RefObject<HTMLElement | null> | undefined, ta
       write(target);
       return;
     }
-    // From where the insets are now (an interrupted spring continues from its current value).
+    // An interrupted spring continues from its current value.
     const at = (time: number, s: { from: Insets; to: Insets; start: number }): Insets => {
       const t = Math.max(0, time - s.start) / 1000;
       const k = (1 + CONTENT_SPRING * t) * Math.exp(-CONTENT_SPRING * t);
@@ -601,17 +559,14 @@ function useContentInsets(content: RefObject<HTMLElement | null> | undefined, ta
   }, [key, content]);
 }
 
-/** The content insets' spring (rad/s; critically damped) and when it is taken as settled (ms). */
+// Critically damped, in rad/s, and when it counts as settled (ms).
 const CONTENT_SPRING = 20;
 const CONTENT_SETTLE = 600;
 
-/** Edit mode's state and actions, for the sidebar's contents and its hit targets. */
 type EditControls = {
-  /** The row a drag has lifted (dimmed where it is), and a press on a shown row, for the bar to run the drag. */
   liftedRow: number | null;
   selectionFocus: boolean;
   pressRow: (index: number, frame: Rect, contents: ReactNode, onHandle: boolean, event: ReactPointerEvent<HTMLElement>) => void;
-  /** The row just dropped: it flashes dark as it lands. */
   flashRow: number | null;
   pressedRow: number | null;
   press: (index: number) => void;
@@ -619,10 +574,8 @@ type EditControls = {
   scroller: ReturnType<typeof useSidebarScroll>;
   rowDragOut: boolean;
   takeRowClick: () => boolean;
-  /** `.tabViewCustomization`: without it there is no Edit button and no hold-to-customize. */
   available: boolean;
   state: EditState;
-  /** Whether the tab at a sidebar index is shown (checked). */
   checked: (index: number) => boolean;
   enter: (time: number) => void;
   exit: (time: number) => void;
@@ -632,10 +585,6 @@ type EditControls = {
 
 const rowKey = (row: SidebarRow, keyOf: (index: number) => string) => (row.kind === "tab" ? `tab:${keyOf(row.index)}` : `header:${row.title}`);
 
-/**
- * The list's changes animated from what was last drawn: rows making room for a drag, a deleted row fading as the rest close up, a section's rows
- * sliding up under its header as it collapses (and its chevron turning first, iOS's ~100 ms against the rows' ~300).
- */
 function useRowMotion(side: SidebarLayout, keyOf: (index: number) => string, sectionOf: (index: number) => string | undefined, active: boolean): SidebarLayout {
   const p = PAD_EDIT.listSpring;
   const signature = side.rows.map((row) => `${rowKey(row, keyOf)}:${row.frame.y}:${row.kind === "header" ? row.collapsed : ""}`).join("|");
@@ -673,7 +622,7 @@ function useRowMotion(side: SidebarLayout, keyOf: (index: number) => string, sec
   if (live) {
     // Leaving: fading where they are (a delete), or sliding up too with several at once (a collapse).
     const keys = new Set(side.rows.map((row) => rowKey(row, keyOf)));
-    // (A row whose index no longer names its tab left with its list: the app swapped its tabs.)
+    // A row whose index no longer names its tab left with its list: the app swapped its tabs.
     const gone = [...live.from].filter(([key, row]) => !keys.has(key) && rowKey(row, keyOf) === key).map(([, row]) => row);
     const block = gone.length > 1 ? gone.reduce((sum, r) => sum + r.frame.height, 0) : 0;
     for (const row of gone) {
@@ -703,7 +652,6 @@ function useRowMotion(side: SidebarLayout, keyOf: (index: number) => string, sec
   return { ...side, rows: clipped };
 }
 
-/** `side` with its rows and hint scrolled up by `y`. */
 function scrolled(side: SidebarLayout, y: number): SidebarLayout {
   if (y === 0) return side;
   return {
@@ -713,7 +661,6 @@ function scrolled(side: SidebarLayout, y: number): SidebarLayout {
   };
 }
 
-/** The sidebar's list when it's taller than the window: the wheel, or a finger on it (a row's body, unless it's a drag), with some momentum. */
 function useSidebarScroll(side: SidebarLayout, height: number) {
   const bottom = Math.max(0, ...side.rows.map((row) => row.frame.y + row.frame.height));
   const max = Math.max(0, bottom + PAD_EDIT.listBottom - height);
@@ -763,7 +710,6 @@ function useSidebarScroll(side: SidebarLayout, height: number) {
     y,
     max,
     onWheel: (event: { deltaY: number }) => set(state.current.y + event.deltaY),
-    /** A finger on the list (not on a draggable row): a pan once it goes up or down. */
     press: (event: ReactPointerEvent<HTMLElement>) => {
       cancelAnimationFrame(momentum.current);
       if (event.pointerType !== "touch" || state.current.max === 0) return;
@@ -788,7 +734,7 @@ function useSidebarScroll(side: SidebarLayout, height: number) {
       cancelAnimationFrame(momentum.current);
       follow(event.pointerId, event.clientY);
     },
-    /** The click a pan's lift would make isn't one. */
+    /** Swallows the click a pan's lift would make. */
     takeClick: () => {
       const taken = suppress.current;
       suppress.current = false;
@@ -797,7 +743,6 @@ function useSidebarScroll(side: SidebarLayout, height: number) {
   };
 }
 
-/** The sidebar part way between its normal layout and Edit mode's: rows move, unchecked ones fade. */
 function mixSidebar(normal: SidebarLayout, edit: SidebarLayout, t: number): SidebarLayout {
   const lerp = (a: number, b: number) => a + (b - a) * t;
   const rows = edit.rows.map((row) => {
@@ -810,12 +755,7 @@ function mixSidebar(normal: SidebarLayout, edit: SidebarLayout, t: number): Side
 
 type TopItem = { key: string; title: string; badge?: number | string; values: (string | number)[]; fixed?: boolean };
 
-/**
- * What a tab's row has in Edit mode, as iOS 27.2 draws it (`-demo probe`, `-demo photosprobe`):
- * disabled: bare; default: checkmark and capsule; reorderable: capsule alone; reorderable and pinned, sidebarOnly or in a sidebarOnly section: bare;
- * UIKit's `.optional` keeps the capsule there.
- * Only rows in a section have a handle.
- */
+/** What a tab's row has in Edit mode, as iOS draws it. Only rows in a section have a handle. */
 function rowKind(tab: TabItem) {
   const behavior = tab.customizationBehavior ?? "automatic";
   const handle = Boolean(tab.section) && !tab.sidebarItem?.fixedInSection;
@@ -827,7 +767,6 @@ function rowKind(tab: TabItem) {
   return { check: true, capsule: true, handle, draggable: true };
 }
 
-/** A two-line tab's title, wrapped as its row is outside and in Edit mode. */
 function titleLines(tab: TabItem, measure: MeasureText) {
   if (!tab.sidebarItem?.wraps) return undefined;
   const m = PAD_SIDEBAR;
@@ -859,27 +798,19 @@ function badgeText(badge: number | string | undefined) {
   return badge === undefined || badge === 0 || badge === "" ? undefined : String(badge);
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Top bar
- * --------------------------------------------------------------------------------------------- */
-
-/** The bar toggle's glyph under a finger (iOS dims it; the bar swells as under a page button). */
 const PAD_TOGGLE_PRESSED = 0.55;
 
-/** How far off a glass button a press still counts on release (pt): the sidebar's Hide Sidebar acts 50 from its center and not 60 (iOS 27.2, tools/stretch/padtoggle.py). */
+/** How far off a glass button a press still counts on release (pt). */
 const BUTTON_SLOP = 30;
 
-/** How far from its center a press of the top bar's sidebar toggle still acts on release (pt). */
 const TOGGLE_REACH = { x: 100, y: 84 };
 
-/** A touch on the iPad top bar that strays less than this (pt) counts as still (a hold customizes the bar). */
+/** A touch on the top bar that strays less than this (pt) still counts as a hold. */
 const TOUCH_SLOP = 10;
-/** The iPad lens's shadow (pt), fit like the phone's (tools/scratch/pad_ratio.py, over white around and below it, 1.5 levels rms). */
 const ZERO_RECT: Rect = { x: 0, y: 0, width: 1, height: 1 };
 const PAD_LENS_SHADOW = { below: 8.5, grow: 3, sigma: 2, alpha: 0.043 };
-/** A title takes the selected ink once the lens is this far (pt) past the midpoint to it (iOS keeps the old one's at +6). */
+/** A title takes the selected ink once the lens is this far (pt) past the midpoint to it. */
 const INK_HYSTERESIS = 6;
-/** The titles a lens's copy shows: the selected one, or all the others (`CopyLayer` keeps those it reaches). */
 function lensTitles(bar: TopBarLayout, items: TopItem[], selected: number, inked: boolean) {
   const m = PAD_TOP_BAR;
   return bar.cells
@@ -928,17 +859,12 @@ function TopBar({
   onSelect: (index: number) => void;
   onSearch?: () => void;
   onToggle?: (time: number) => void;
-  /** The toggle held (PAD_EDIT.toggleHold): the sidebar opens straight into Edit mode. */
   onToggleHold?: (time: number) => void;
-  /** Draw the platter's glass (PadTabBar draws it itself, to morph it). */
+  /** False where PadTabBar draws the platter's glass itself, to morph it. */
   glass?: boolean;
-  /** The platter's growth while a tap's selection moves (for glass drawn elsewhere). */
   onSwell?: (growth: { dw: number; dh: number; dx: number; dy: number }) => void;
-  /** The page buttons: show the cells from this index. */
   onPage?: (first: number) => void;
-  /** A cell held still (PAD_EDIT.hold): customize the bar; `time` is when the hold was up. */
   onHold?: (time: number) => void;
-  /** The bar's ink and selection, faded (into the Edit-mode bar). */
   fade?: number;
 }) {
   const filters = useTabFilters();
@@ -949,23 +875,17 @@ function TopBar({
   const [now, setNow] = useState(0);
   const shown = useRef<{ index: number; rect: Rect } | null>(null);
   const state = animation ? samplePadTap(animation.from, animation.to, now - animation.start) : null;
-  /** When the morph of a tap should start: its touch-down plus iOS's latency. */
   const tapStart = useRef<number | null>(null);
 
-  // Dragging along the bar: the lens follows the finger and lands on the nearest cell.
   const physics = useRef<DragPhysics | null>(null);
   const touch = useRef<{ id: number; x: number; y: number; time: number; moved: number; downX: number } | null>(null);
   const [drag, setDrag] = useState<DragFrame | null>(null);
-  // A press shows (lifts the lens, moves) once it has lasted PRESS_SHOWS ms or moved past the slop.
   const [pressShown, setPressShown] = useState(false);
   const [touchedCell, setTouchedCell] = useState<number | null>(null);
-  // While dragging: the cell with the selected ink.
   const [dragInk, setDragInk] = useState<number | null>(null);
-  // The press glow's clock (touch to lift-off, container/motion.ts's curve) and its level now.
   const glowClock = useRef<{ down: number; up?: number } | null>(null);
   const [glow, setGlow] = useState(0);
   const dragInkNow = useRef<number | null>(null);
-  // The touch now: when it came down, how far from the selection, and whether it was let go as a quick tap.
   const tap = useRef<{ down: number; travel: number; quick: boolean } | null>(null);
   const [togglePressed, setTogglePressed] = useState(false);
   const toggleTimer = useRef(0);
@@ -974,18 +894,16 @@ function TopBar({
   const pressTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(pressTimer.current), []);
   const [dragging, setDragging] = useState(false);
-  /** A selection made by a drag's lift-off (the physics animates it, not the tap morph). */
+  /** A selection made by a drag's lift-off: the physics animates it, not the tap morph. */
   const dragSelected = useRef<number | null>(null);
   /** A quick touch has chosen at its lift: the physics' lift-off, later, chooses nothing. */
   const choseAtLift = useRef(false);
-  /** A click that ends a drag selects nothing more. */
   const swallowClick = useRef(false);
   const latest = useRef({ selected, onSelect, cells: bar.cells });
   useEffect(() => {
     latest.current = { selected, onSelect, cells: bar.cells };
   });
 
-  // Paging: the cells scroll over and the platter resizes (PAD_PAGING); a pressed page button swells the whole bar.
   const clock = useClock();
   const [paging, setPaging] = useState<{ from: TopBarLayout; start: number } | null>(null);
   const [pagePress, setPagePress] = useState<{ down: number; up: number | null; atUp: number } | null>(null);
@@ -1101,9 +1019,7 @@ function TopBar({
     return () => cancelAnimationFrame(frame);
   }, [dragging]);
 
-  // Under a finger the selection lifts into a clear lens at once and follows it (the iPad's fit of the
-  // iPhone bar's drag physics, PAD_DRAG); a quick touch on another cell is a tap (the measured tap morph);
-  // held still, the bar goes into Edit mode (with a customizable tab view).
+  // Under a finger the selection lifts into a lens and follows it; a quick touch on another cell is a tap; held still, the bar goes into Edit mode.
   const holdTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(holdTimer.current), []);
   const pointer = {
@@ -1119,13 +1035,12 @@ function TopBar({
       const y = event.clientY - box.top + bar.platter.y;
       touch.current = { id: event.pointerId, x: event.clientX, y: event.clientY, time: event.timeStamp, moved: 0, downX: x };
       glowClock.current = { down: event.timeStamp };
-      // The cell under the finger takes the selected ink at once; the lens only follows from PRESS_SHOWS (film).
+      // The cell under the finger takes the selected ink at once; the lens only follows from PRESS_SHOWS.
       setTouchedCell(bar.cells.find((c) => x >= c.frame.x && x < c.frame.x + c.frame.width)?.index ?? null);
       setPressShown(false);
       window.clearTimeout(pressTimer.current);
       pressTimer.current = window.setTimeout(() => setPressShown(true), PRESS_SHOWS);
       if (!physics.current) {
-        // Pick the lens up from wherever it is (mid-morph or at rest).
         const from = state ? state.lens : target;
         physics.current = new DragPhysics(
           {
@@ -1180,16 +1095,14 @@ function TopBar({
       window.clearTimeout(holdTimer.current);
       swallowClick.current = true;
       const box = event.currentTarget.getBoundingClientRect();
-      // A quick touch is a press too: the lens goes to the touched cell and lifts, held up as if the finger had stayed
-      // (iOS, web/scripts/pad-tap-fit.mjs: the shipped fill slide was 18.7 pt rms off, this 4.1 on true targets).
+      // A quick touch is a press too: the lens goes to the touched cell and lifts, held up as if the finger had stayed.
       if (event.timeStamp < active.time + PAD_TAP_HOLD) {
         physics.current?.use(PAD_TAP);
         if (tap.current) tap.current.quick = true;
       }
       if (glowClock.current) glowClock.current.up = event.timeStamp;
       physics.current?.input(Math.max(event.timeStamp, active.time + PAD_TAP_HOLD), event.clientX - box.left + bar.platter.x, event.clientY - box.top + bar.platter.y, "ended");
-      // The page changes now (iOS: ~30 ms after the lift, tools/tabswitch), whatever the lens still has to do: a touch's lens is held up until PAD_TAP_HOLD.
-      // A quick touch chooses the cell under it, also on a lens still lifted from the last one (a double switch, whose lens offset would keep the old cell).
+      // The page changes now, whatever the lens still has to do. A quick touch chooses the cell under it, even on a lens still lifted from the last one, whose offset would keep the old cell.
       const liftX = event.clientX - box.left + bar.platter.x;
       const { selected: current, onSelect: select, cells } = latest.current;
       const under = active.moved < TOUCH_SLOP && event.timeStamp < active.time + PAD_TAP_HOLD ? cells.findIndex((c) => liftX >= c.frame.x && liftX < c.frame.x + c.frame.width) : -1;
@@ -1210,8 +1123,6 @@ function TopBar({
       physics.current?.input(event.timeStamp, 0, 0, "cancelled");
     },
   };
-  // The platter swells while the selection moves (its glass is PadTabBar's), resizes while paging, and swells
-  // (contents and all) under a pressed page button.
   const drawn = shownBar ?? bar;
   const shownDrag = drag && pressShown ? drag : null;
   const dw = (shownDrag ? shownDrag.platter.dw : state ? state.platter.dw : 0) + drawn.platter.width * swellScale - bar.platter.width;
@@ -1225,17 +1136,15 @@ function TopBar({
 
   const drawnCell = shownBar ? clipRect(shownBar.cells.find((c) => c.index === selected)?.frame ?? null, shownBar.clip) : null;
   const pill = shownDrag ? shownDrag.lens : state ? state.lens : shownBar ? drawnCell : target;
-  // A finger on the bar, a quick tap included, lifts the clear lens.
   const lens = shownDrag ? shownDrag.lens : null;
-  // While dragging, the cell nearest the lens takes the selected ink.
-  // A quick tap's cell keeps it through the release (the selection arrives then).
+  // A quick tap's cell keeps the selected ink through the release, when the selection arrives.
   const inked = touchedCell !== null ? touchedCell : shownDrag ? (dragInk ?? selected) : selected;
   const inkedCell = drawn.cells.find((c) => c.index === inked);
   const origin = bar.platter;
   const center = { x: origin.x + origin.width / 2, y: origin.y + origin.height / 2 };
   const warming = useWarmUp(`pad ${scheme}`, Boolean(drag || animation));
   const lensMaps = useLensMaps(padLensSize(bar, target?.height ?? 36), PAD_LENS_OPTICS);
-  // The titles' copy (a filter that changes every frame anyway) and the shadow are scaled, from a size of their own, the cell's: the lens's but for its stretch and the step between cells.
+  // The titles' copy and the shadow scale from a size of their own: the nearest cell's lifted lens, without its stretch.
   const lensShape = shownDrag?.shape;
   const copySize = padLifted((lensShape ? bar.cells.reduce((best, c) => (Math.abs(padLifted(c.frame.width, 36).width - lensShape.width) < Math.abs(padLifted(best.frame.width, 36).width - lensShape.width) ? c : best), bar.cells[0]) : (bar.cells.find((c) => c.index === selected) ?? bar.cells[0]))?.frame.width ?? 80, target?.height ?? 36);
   const copyMaps = useLensMaps(copySize, PAD_LENS_OPTICS);
@@ -1300,8 +1209,7 @@ function TopBar({
             className="tab-bar__hit"
             aria-label="Show Sidebar"
             style={{ left: bar.toggle.x - origin.x, top: bar.toggle.y - origin.y, width: bar.toggle.width, height: bar.toggle.height }}
-            // Not the bar's touch; acts on release in reach of it (iOS 27.2, judged on screen, tools/stretch/padtoggle.py: 78 pt below its center acts, 90 doesn't; 90 along the bar
-            // acts, further unread), and a press dragged further cancels. Its glyph dims under the finger until it lifts. Moved, it no longer holds.
+            // Not the bar's touch: acts on release within TOGGLE_REACH, and a press dragged further cancels. Moved, it no longer holds.
             onPointerDown={(event) => {
               event.currentTarget.setPointerCapture(event.pointerId);
               toggleDown.current = { x: event.clientX, y: event.clientY };
@@ -1369,18 +1277,12 @@ function TopBar({
   );
 }
 
-/** How far a page's scroll has gone (0 → 1), `elapsed` ms after the click. */
-/**
- * The first touch's GPU pipelines, drawn ahead (WarmRehearsal in TabBar.tsx, which see): the bar's own touch in its
- * phases, the fill sliding at its size, the lens lifted exactly in place, then stretched and swollen over the bar.
- */
-/** Levels the press glow adds to the platter (over black, gray and dark over white alike, tools/scratch/glow_read.py). */
+/** Levels the press glow adds to the platter. */
 const PAD_GLOW_LEVELS = 13;
 
-/** A lens lifted over a cell this wide. */
 const padLifted = (cellWidth: number, cellHeight: number) => ({ width: cellWidth + PAD_DRAG.liftWidth + PAD_DRAG.liftWidthScale * cellWidth, height: cellHeight + PAD_DRAG.liftHeight });
 
-/** The one capsule of a bar's lens: lifted over its widest cell (barely lifted, narrower than this at that height's scale, its glass doesn't show yet). */
+/** One lens capsule for the whole bar, sized for its widest cell: a narrower lens is barely lifted, and its glass doesn't show yet. */
 function padLensSize(bar: TopBarLayout, cellHeight: number) {
   const { width, height } = padLifted(Math.max(0, ...bar.cells.map((c) => c.frame.width)), cellHeight);
   return { width: Math.ceil(width / 10) * 10 + 10, height };
@@ -1432,7 +1334,6 @@ function pagingProgress(elapsed: number) {
 /** Within 0.2% of the end (a fraction of a point on the widest page). */
 const pagingDuration = PAD_PAGING.delay + PAD_PAGING.tau * Math.log(500);
 
-/** The swell (0-1) of the bar under a pressed page button. */
 function pageSwell(press: { down: number; up: number | null; atUp: number } | null, now: number) {
   if (!press) return 0;
   const { press: down, release } = PAD_PAGING;
@@ -1445,7 +1346,6 @@ function pageSwellSettled(press: { up: number | null }, now: number) {
   return press.up !== null && springSettled(now - press.up - release.delay, release.response, release.damping);
 }
 
-/** `rect` cut to `clip`'s x extent (null when nothing is left). */
 function clipRect(rect: Rect | null, clip: Rect): Rect | null {
   if (!rect) return null;
   const left = Math.max(rect.x, clip.x);
@@ -1453,12 +1353,6 @@ function clipRect(rect: Rect | null, clip: Rect): Rect | null {
   return right - left > 0.5 ? { ...rect, x: left, width: right - left } : null;
 }
 
-/**
- * The top bar part way (p, 0 → 1) through a page change: the cells scroll
- * over together (clipped to the cells' region, which follows the platter);
- * the platter resizes; a page button coming or going slides in or out past
- * the platter's edge (its ink is clipped to the platter).
- */
 function mixPages(from: TopBarLayout, to: TopBarLayout, p: number): TopBarLayout & { clip: Rect } {
   const lerp = (a: number, b: number) => a + (b - a) * p;
   const common = to.cells.find((c) => from.cells.some((f) => f.index === c.index));
@@ -1505,12 +1399,7 @@ function mixPages(from: TopBarLayout, to: TopBarLayout, p: number): TopBarLayout
   };
 }
 
-/**
- * The bar's ink: titles (selected one tinted, Semibold), the toggle glyph,
- * the search icon, page chevron, badges. Drawn as SVG so baselines land
- * where UIKit's do (Chrome snaps HTML text to whole CSS pixels). `origin` is
- * subtracted from every position (TabView coordinates by default).
- */
+/** Drawn as SVG so baselines land where UIKit's do: Chrome snaps HTML text to whole CSS pixels. */
 function TopBarInk({
   bar,
   items,
@@ -1524,7 +1413,6 @@ function TopBarInk({
   togglePressed,
   hole,
 }: {
-  /** The lens: its titles are the copy over it (`CopyLayer`), none under it. */
   hole?: Rect | null;
   bar: TopBarLayout;
   items: TopItem[];
@@ -1532,15 +1420,9 @@ function TopBarInk({
   search: TabItem | undefined;
   scheme: Scheme;
   origin: { x: number; y: number };
-  /**
-   * The selected title: drawn here in a flat approximation of its ink, or
-   * left to `SelectedTitle` (exact, but a backdrop filter, which sees nothing
-   * inside a translucent group like the morph's fading layers).
-   */
+  /** "filter" leaves the selected title to SelectedTitle: exact, but a backdrop filter, which sees nothing inside a translucent group like the morph's fading layers. */
   selectedInk?: "solid" | "filter";
   style?: CSSProperties;
-  /** While paging: the cells' region (titles and badges are cut to it; page chevrons to the platter). */
-  /** The toggle under a finger. */
   togglePressed?: boolean;
   clip?: Rect;
 }) {
@@ -1549,8 +1431,7 @@ function TopBarInk({
   const tint = SELECTED_TITLE[scheme];
   const m = PAD_TOP_BAR;
   const box = bar.platter;
-  // An SVG the size of the bar (with room for badges above it), in TabView coordinates. Chrome
-  // places an SVG box at whole CSS pixels: put it on one and shift the view box instead.
+  // Chrome places an SVG box at whole CSS pixels: put it on one and shift the view box instead.
   const pad = 8;
   const left = Math.floor(box.x - pad - origin.x);
   const top = Math.floor(box.y - pad - origin.y);
@@ -1649,18 +1530,10 @@ function TopBarInk({
   );
 }
 
-/**
- * A flat stand-in for the selected title's ink (over a white backdrop) where
- * the filter cannot run; `SelectedTitle` is the real thing.
- */
+/** A flat stand-in for the selected title's ink where the filter cannot run. */
 const SELECTED_TITLE = { light: "rgb(0, 130, 248)", dark: "rgb(58, 203, 255)" };
 
-/**
- * The selected title: the color under it (the pill over the glass) through
- * the same affine ink as the iPhone bar's selection (refit on iPad over six
- * solid backdrops, tools/fit_pad_ink.py: within 0.6 / 2.4 levels of `INK`),
- * as a backdrop filter masked to the glyphs.
- */
+/** The selected title: the color under it through the bars' affine ink, as a backdrop filter masked to the glyphs. */
 function SelectedTitle({
   bar,
   title,
@@ -1671,7 +1544,6 @@ function SelectedTitle({
   opacity = 1,
   hole,
 }: {
-  /** The lens: this title's copy is over it (`CopyLayer`), none under it. */
   hole?: Rect | null;
   bar: TopBarLayout;
   title: string;
@@ -1689,8 +1561,8 @@ function SelectedTitle({
   const image = titleImage(title, m.selectedTitleWeight, family);
   const k = m.titleSize / TITLE_IMAGE_SIZE;
   const area = { x: clip ? clip.x - box.x : 0, y: 0, width: clip ? clip.width : box.width, height: box.height };
-  // The ink only through the title, in one filter: no way to draw it without it (a CSS mask is a tile of its own, and without it some
-  // Chromium builds draw the whole box solid). The lens's hole is a clip of this box.
+  // The ink only through the title, in one filter: a CSS mask is a tile of its own, and without the filter some
+  // Chromium builds draw the whole box solid. The lens's hole is a clip of this box.
   const holePath = hole
     ? `M0 0H${box.width}V${box.height}H0Z M${hole.x - box.x + hole.height / 2} ${hole.y - box.y}h${hole.width - hole.height}a${hole.height / 2} ${hole.height / 2} 0 0 1 0 ${hole.height}h${hole.height - hole.width}a${hole.height / 2} ${hole.height / 2} 0 0 1 0 ${-hole.height}Z`
     : null;
@@ -1727,7 +1599,6 @@ function SelectedTitle({
   );
 }
 
-/** The selection under the selected cell: the iPhone bar's gray pill (a filter of the glass under it). */
 function SelectionPill({ rect, radius, scheme, opacity = 1 }: { rect: Rect; radius: number; scheme: Scheme; opacity?: number }) {
   const id = `pill-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   if (!useTabFilters()) return <div className="tab-bar__pill" style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height, borderRadius: radius, background: PILL_FILL[scheme], opacity }} />;
@@ -1754,10 +1625,6 @@ function SelectionPill({ rect, radius, scheme, opacity = 1 }: { rect: Rect; radi
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * Sidebar
- * --------------------------------------------------------------------------------------------- */
-
 function Sidebar({
   side,
   items,
@@ -1778,7 +1645,6 @@ function Sidebar({
   const a11y = useTabA11y();
   const { panel } = side;
   const editing = edit.state.chrome;
-  // A lifted row's copy: its checkmark, icon and title, as the row draws them in Edit mode.
   const rowContents = (row: { frame: Rect; index: number; lines?: string[] }, tab: TabItem) => {
     const m = PAD_SIDEBAR;
     const e = PAD_EDIT;
@@ -1845,13 +1711,11 @@ function Sidebar({
               aria-label={items[row.index].title}
               aria-pressed={editing ? edit.checked(row.index) : undefined}
               style={{ left: row.frame.x, top: row.frame.y, width: row.frame.width, height: row.frame.height }}
-              // In Edit mode a row checks or unchecks its tab.
               onClick={(event) => {
                 if (edit.scroller.takeClick()) return;
                 if (!editing) return onSelect(row.index, event.detail === 0 ? clock() : event.timeStamp);
                 if (!edit.takeRowClick() && rowKind(items[row.index]).check) edit.toggle(row.index);
               }}
-              // Any row but a fixed one can be dragged, unchecked ones too: at once from its handle, or by moving or holding its body.
               onPointerDown={
                 editing && rowKind(items[row.index]).draggable
                   ? (event) => {
@@ -1896,7 +1760,6 @@ function Sidebar({
   );
 }
 
-/** Everything on the sidebar's glass: the navigation bar's buttons and the rows. */
 function SidebarContents({
   side,
   items,
@@ -1914,13 +1777,11 @@ function SidebarContents({
   selected: number;
   scheme: Scheme;
   measure: MeasureText;
-  /** Edit mode (absent: never shown). */
-  /** Hide the sidebar (its toggle), at this event time. */
   onHide?: (time: number) => void;
   edit?: EditControls;
-  /** Vibrant fills and secondary text (backdrop filters); flat stand-ins otherwise (inside translucent groups). */
+  /** False inside translucent groups, where backdrop filters see nothing: flat stand-ins instead. */
   vibrant?: boolean;
-  /** Fade (applied to each piece: an opacity group around glass would cut it off from the page). */
+  /** Applied to each piece: an opacity group around glass would cut it off from the page. */
   alpha?: number;
   style?: CSSProperties;
 }) {
@@ -1928,7 +1789,7 @@ function SidebarContents({
   const m = PAD_SIDEBAR;
   const e = PAD_EDIT;
   const fade = { "--pad-glass-alpha": alpha } as CSSProperties;
-  // Fading, the rows are soft and slide (SIDEBAR_FADE): only their ink's masks and text, never a backdrop filter's parent.
+  // Fading rows blur and slide through their ink's masks and text only, never a backdrop filter's parent.
   const sigma = SIDEBAR_FADE.blur * (1 - alpha);
   const slide = SIDEBAR_FADE.slide * (1 - alpha);
   const moved = slide > 0 ? `translateY(${slide}px)` : undefined;
@@ -1937,13 +1798,10 @@ function SidebarContents({
   const focus = edit?.selectionFocus ?? false;
   const blue = (index: number) => focus && index === selected && (!editing || ((edit?.checked(index) ?? true) && rowKind(items[index]).capsule));
   const blueFill = editState.selectionFill ?? m.focusFill[scheme];
-  // A lifted row stays dimmed where it was.
   // A lifted row is a gap over the list, dimmed at home while its copy is out of it.
   const rowAlpha = (row: { index: number; alpha?: number }) => (row.alpha ?? 1) * (edit?.liftedRow === row.index ? (edit.rowDragOut ? e.drag.sourceAlpha : 0) : editing && edit?.pressedRow === row.index ? e.drag.pressedAlpha : 1);
-  // Edit mode moves each row's icon and title over for its checkmark.
   const indentOf = (tab: TabItem) => (rowKind(tab).check || tab.sidebarItem?.onDelete ? e.indent * editState.indent : 0);
-  // The buttons' labels and targets are their glass's children: pressed, all of it grows, glows and stretches as one
-  // (`.interactive()`, as the buttons demo's; iOS: Edit, Done, Reset, the toggle ~1.4x, the label dimmed by the glow).
+  // The buttons' labels and targets are their glass's children: pressed, all of it grows, glows and stretches as one.
   const labelStyle: CSSProperties = { position: "absolute", left: 0, top: 0, overflow: "visible", pointerEvents: "none", userSelect: "none", opacity: alpha, filter: sigma > 0 ? `blur(${sigma}px)` : undefined };
   const buttonLabel = (text: string, rect: Rect) => (
     <svg aria-hidden="true" width={rect.width} height={rect.height} style={labelStyle}>
@@ -1987,7 +1845,6 @@ function SidebarContents({
         height: Math.max(...secondaryRows.map((row) => row.frame.y + row.frame.height)) - Math.min(...secondaryRows.map((row) => row.frame.y)),
       }
     : null;
-  // The capsules by what differs: strength, and the focused selection's solid blue.
   const capsuleGroups: { opacity: number; solid?: string; path: string }[] = [];
   if (editing) {
     for (const row of side.rows) {
@@ -2004,16 +1861,14 @@ function SidebarContents({
       group.path += `M${x + r} ${y}h${w - 2 * r}a${r} ${r} 0 0 1 ${r} ${r}v${h - 2 * r}a${r} ${r} 0 0 1 ${-r} ${r}h${2 * r - w}a${r} ${r} 0 0 1 ${-r} ${-r}v${2 * r - h}a${r} ${r} 0 0 1 ${r} ${-r}Z`;
     }
   }
-  // Rows scrolled up stop at the navigation bar.
   const scrolledUnder = edit && edit.scroller.y > 0 ? side.edit.y + side.edit.height : 0;
   const ids = { fill: `fill-${uid}`, secondary: `secondary-${uid}`, mask: `vibrant-${uid}`, ink: `ink-${uid}`, icons: `icons-${uid}` };
   return (
     <div className="pad-sidebar__contents" style={{ width: side.panel.width, height: side.panel.height, ...style }}>
       {/* The panel takes what its buttons and rows don't: nothing goes through to the scrim or the page. */}
       {onHide ? <div style={{ position: "absolute", inset: 0, pointerEvents: "auto" }} /> : null}
-      {/* The navigation bar's buttons, far enough apart never to merge, even pressed: glass of their own. In one
-          container, a press rebuilt the shared layer's maps every frame (a worker busy all through it, 326 render passes
-          a frame against 105 at rest). All four stay mounted; the hidden ones are left out of the glass. */}
+      {/* Glass of their own for the navigation bar's buttons, far enough apart never to merge: in one container, a press
+          rebuilt the shared layer's maps every frame. All four stay mounted; the hidden ones are left out of the glass. */}
       <div className="pad-fade" style={{ position: "absolute", inset: 0, pointerEvents: "none", transform: moved, ...fade }}>
         <GlassEffect
           standalone
@@ -2024,7 +1879,6 @@ function SidebarContents({
           className="pad-fade"
           style={{ position: "absolute", left: side.done.x, top: side.done.y, pointerEvents: "auto", ...fade, ...shownIf(editing) }}
         >
-          {/* Dark: iOS's prominent glass is a flat fill, under its checkmark. */}
           {e.doneFill[scheme] && editing ? <div style={{ position: "absolute", inset: 0, borderRadius: "50%", background: e.doneFill[scheme]!, opacity: alpha }} /> : null}
           <svg aria-hidden="true" width={side.done.width} height={side.done.height} style={labelStyle}>
             <g transform={`translate(${side.done.width / 2} ${side.done.height / 2})`}>
@@ -2068,7 +1922,7 @@ function SidebarContents({
         >
           <svg aria-hidden="true" width={side.toggle.width} height={side.toggle.height} color={ink} style={labelStyle}>
             {side.variant === "duo" ? (
-              // sidebar.left, centered (its ink spans 2.1-21.5 x 1.5-16.9), drawn into a 30.67 x 24 view: 1.29x.
+              // Centered on the glyph's ink and scaled into a 30.67 x 24 view.
               <g transform={`translate(${side.toggle.width / 2} ${side.toggle.height / 2}) scale(1.29) translate(-11.8 -9.2)`}>
                 <SidebarGlyph />
               </g>
@@ -2088,7 +1942,7 @@ function SidebarContents({
             ) : null,
           )
         : null}
-      {/* Edit mode: rows with a capsule of fill, all in one filter (a long list paid one each); a row at another strength in another. */}
+      {/* Capsules of one strength share one filter: a filter per row was too costly on a long list. */}
       {editing
         ? capsuleGroups.map(({ opacity, path, solid }) => (
             <div
@@ -2169,7 +2023,6 @@ function SidebarContents({
               }}
             />
           ) : null}
-          {/* Row icons: the tint as the selected tab ink of the bars (inkMatrix), a function of the glass under them. */}
           {iconBox ? (
             <div
               className="pad-sidebar__vibrant"
@@ -2196,7 +2049,6 @@ function SidebarContents({
             ))}
           </g>
         ) : null}
-        {/* Edit mode's checkmarks and delete controls slide in from the leading edge; its handles fade in at the trailing one. */}
         {editState.indent > 0
           ? side.rows.map((row) => {
               if (row.kind !== "tab") return null;
@@ -2247,7 +2099,7 @@ function SidebarContents({
                 <text
                   key={k}
                   x={row.frame.x + indentOf(tab) + m.titleX}
-                  // The selected (Medium) title's UILabel is 20.5 tall, not 21: centered, it lands ½ pt lower. Edit mode selects nothing.
+                  // The selected (Medium) title's UILabel is 20.5 tall, not 21: centered, it lands half a point lower. Edit mode selects nothing.
                   y={row.titleY + baseline + k * e.lineStep + (!editing && row.index === selected ? 0.5 : 0)}
                   fill={blue(row.index) ? "#fff" : ink}
                   opacity={rowAlpha(row)}
@@ -2265,7 +2117,6 @@ function SidebarContents({
   );
 }
 
-/** The sidebar's secondary ink: section headers and their chevrons, badges. In `fill`. */
 function SecondaryInk({ side, items, fill, editing }: { side: SidebarLayout; items: TabItem[]; fill: string; editing: boolean }) {
   const m = PAD_SIDEBAR;
   const baseline = m.titleSize * INTER_ASCENT;
@@ -2279,7 +2130,6 @@ function SecondaryInk({ side, items, fill, editing }: { side: SidebarLayout; ite
                 {row.title}
               </text>
               <g transform={`translate(${row.frame.x + m.chevronX} ${row.frame.y + row.frame.height / 2 - 5.25})`}>
-                {/* Pointing down, turned sideways as it collapses. */}
                 <g transform={`rotate(${-90 * (row.turn ?? (row.collapsed ? 1 : 0))} 7 5.25)`}>
                   <ChevronGlyph direction="down" />
                 </g>
@@ -2312,7 +2162,6 @@ function SecondaryInk({ side, items, fill, editing }: { side: SidebarLayout; ite
   );
 }
 
-/** A filter adding `offset` (0-1) to every channel, clamped: vibrant fills and text on the sidebar's glass. */
 function OffsetFilter({ id, offset }: { id: string; offset: number }) {
   return (
     <SrgbFilter id={id}>
@@ -2325,7 +2174,6 @@ function OffsetFilter({ id, offset }: { id: string; offset: number }) {
   );
 }
 
-/** Turns the bars' glass the web renders into the sidebar's material (PAD_SIDEBAR.glassLight / glassDark), over `rect`: iPad and Duo alike. */
 function SidebarGlassCorrection({ rect, scheme, opacity = 1 }: { rect: Rect; scheme: Scheme; opacity?: number }) {
   const id = `sidebar-glass-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   if (!useTabFilters()) return null;
@@ -2346,10 +2194,6 @@ function SidebarGlassCorrection({ rect, scheme, opacity = 1 }: { rect: Rect; sch
   );
 }
 
-/* ------------------------------------------------------------------------------------------------
- * The morph between the top bar and the sidebar
- * --------------------------------------------------------------------------------------------- */
-
 function morphProgress(kind: "open" | "close", elapsed: number) {
   const t = elapsed - SIDEBAR_MORPH.latency;
   if (kind === "open") {
@@ -2368,18 +2212,12 @@ function morphDone(kind: "open" | "close", elapsed: number) {
     : springSettled(t - m.close.slide.delay, m.close.slide.response, m.close.slide.damping) && springSettled(t, m.close.shrink.response, m.close.shrink.damping);
 }
 
-/**
- * The rows fade in soft and sliding up, the bar's labels blur out as they fade (blur σ pt and slide pt at no
- * opacity, in proportion). Measured from the opening's strobe shots, independent of their timing
- * (tools/lensfix/sidebar_blur.py): alpha 0.56 / 0.78 / 0.97 ↔ σ 4 / 2 / 0.5 pt, 16 / 8 / 2 pt below.
- */
+/** Blur sigma and slide (pt) at zero opacity, in proportion to the fade. */
 const SIDEBAR_FADE = { blur: 9, slide: 36, barBlur: 6 };
 
-/** Where the morph is: its rect and corner radius, and the weights of its glass pieces and inks (0-1). */
 type MorphState = {
   rect: Rect;
   radius: number;
-  /** The bar's capsule glass (scaled), the sidebar-wide capsule (scaled), the panel (revealed). */
   barGlass: number;
   capsuleGlass: number;
   panelGlass: number;
@@ -2393,13 +2231,6 @@ const SIDEBAR_STATE = { barGlass: 0, capsuleGlass: 0, panelGlass: 1, scrim: 1 };
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 
-/**
- * The glass morph (iPadOS's TabMorphPlatformView, traced): opening, the bar's
- * capsule slides to the sidebar's x and width while the bar's ink fades, then
- * grows to the window's height as the sidebar's contents fade in; closing,
- * the reverse (the sidebar's contents fade within ~100 ms). Over the
- * content, a scrim fades with it.
- */
 function morphGeometry(kind: "open" | "close", elapsed: number, from: Rect, to: Rect): MorphState {
   const { first, second } = morphProgress(kind, elapsed);
   let rect: Rect;
@@ -2413,9 +2244,7 @@ function morphGeometry(kind: "open" | "close", elapsed: number, from: Rect, to: 
       y: from.y + (to.y - from.y) * second,
       height: from.height + (to.height - from.height) * second,
     };
-    // iOS's labels are still there, blurred, ~230 ms in.
     barInk = clamp01(1 - first) ** 0.7;
-    // iOS's rows: alpha 0.56 at 290 ms, 0.78 at 350, 0.97 at 470.
     sidebarInk = clamp01(second) ** 0.7;
     scrim = clamp01(first);
   } else {
@@ -2425,20 +2254,17 @@ function morphGeometry(kind: "open" | "close", elapsed: number, from: Rect, to: 
       x: to.x + (from.x - to.x) * second,
       width: to.width + (from.width - to.width) * second,
     };
-    // The bar's titles come in late in the slide (the capsule is still narrower than they are);
-    // the sidebar's contents fade as it collapses.
+    // The bar's titles come in late in the slide, while the capsule is still narrower than they are.
     barInk = clamp01((second - 0.4) / 0.5);
     sidebarInk = clamp01(1 - first * 2);
     scrim = 1 - clamp01(second);
   }
-  // How far it has narrowed from the bar to the sidebar's width, and grown down from a capsule.
   const narrowed = clamp01((from.width - rect.width) / (from.width - to.width || 1));
   const grown = clamp01((rect.height - from.height) / (to.height - from.height || 1));
-  // The fixed-size glass pieces (no per-frame rebuild): the bar's capsule hands over to the
-  // sidebar-wide capsule as it narrows, which hands over to the panel within ~60 pt of growth.
+  // Fixed-size glass pieces, so nothing rebuilds per frame: the bar's capsule hands over to the sidebar-wide capsule as it
+  // narrows, which hands over to the panel within 60 pt of growth.
   const panelGlass = clamp01((rect.height - from.height) / 60);
   const capsule = 1 - panelGlass;
-  // A capsule while it is a bar; corners square up as it becomes the panel.
   const radius = Math.min(from.height / 2, rect.width / 2) * (1 - grown);
   return {
     rect,
@@ -2453,12 +2279,8 @@ function morphGeometry(kind: "open" | "close", elapsed: number, from: Rect, to: 
 }
 
 /**
- * The glass of the top bar, the sidebar, and the morph between them, as three
- * fixed-size pieces (rebuilding a glass's maps every frame is far too slow):
- * the bar's capsule and a sidebar-wide capsule, translated and scaled to the
- * morph's rect and cross-faded; and the sidebar's panel, revealed through a
- * rounded clip as the morph grows. Faded through their filter layers only
- * (`.pad-fade`): an opacity or clip-path group around glass is a backdrop root.
+ * Three fixed-size glass pieces: rebuilding a glass's maps every frame is far too slow. Faded through their filter
+ * layers only (`.pad-fade`): an opacity or clip-path group around glass is a backdrop root.
  */
 function MorphGlass({
   bar,
@@ -2471,7 +2293,6 @@ function MorphGlass({
   bar: Rect;
   panel: Rect;
   variant: "pad" | "duo";
-  /** The bar's swell under a tap (pt). */
   swell?: { dw: number; dh: number; dx?: number; dy?: number };
   state: Partial<MorphState> & { barGlass: number; capsuleGlass: number; panelGlass: number };
   adaptable: boolean;

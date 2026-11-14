@@ -4,15 +4,7 @@ import type { ReactNode } from "react";
 import { GlassEffect } from "../internal/primitive";
 import type { TabItem } from "./TabView";
 
-/**
- * iPhone's More tab (UIMoreNavigationController, iOS 27.2): the tabs past the
- * fourth as a plain list under a "More" title; a row pushes its tab, with a
- * glass back button. Measured on the iPhone 18 Pro (402 pt, frames/tabfix/more):
- * title 17 pt semibold centred, baseline 90; rows 50.5 pt from y 116.3, a
- * 1 pt separator above each and below the last (inset 54 pt left, 16 right);
- * icons 24 pt in the accent at x 15, titles 17 pt at x 55, a tertiary
- * chevron 16 pt from the right; the back button a 44 pt glass circle at (16, 62).
- */
+/** iPhone's More tab, measured on iOS at 402 pt wide: the tabs past the fourth as a plain list under a "More" title. */
 export const MORE = {
   titleBaseline: 90,
   titleSize: 17,
@@ -32,7 +24,7 @@ export const MORE = {
   dark: { background: "#000", text: "#fff", separator: "#2A2A2C", chevron: "rgb(70, 70, 73)", accent: "rgb(0, 145, 255)" },
 };
 
-/** Inter's ascender (UIKit's baseline sits one ascender below a label's top). */
+/** Inter's ascender: UIKit puts a label's baseline one ascender below its top. */
 const ASCENT = 0.96875;
 
 export function MoreList({ tabs, scheme, shift = 0, onPick }: { tabs: TabItem[]; scheme: "light" | "dark"; shift?: number; onPick: (value: string | number) => void }) {
@@ -83,14 +75,13 @@ export function MoreList({ tabs, scheme, shift = 0, onPick }: { tabs: TabItem[];
   );
 }
 
-/** A tab pushed from More: its content, and the navigation bar's glass back button. */
 export function MorePushed({ children, scheme, shift = 0, onBack }: { children: ReactNode; scheme: "light" | "dark"; shift?: number; onBack: () => void }) {
   const b = { ...MORE.back, y: MORE.back.y + shift };
   return (
     <>
       {children}
       <button type="button" aria-label="More"
-        // On release near it (iOS 27.2, judged on screen, tools/stretch/phone2.py: 50 pt from its center below it, 36 beside it): the pressed glass captures the pointer, so a click comes wherever it lifts.
+        // The pressed glass captures the pointer, so the click lands wherever the finger lifts; iOS still goes back on a release this near.
         onClick={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
           if (event.detail === 0 || (event.clientX >= box.left - 14 && event.clientX <= box.right + 14 && event.clientY >= box.top - 28 && event.clientY <= box.bottom + 28)) onBack();

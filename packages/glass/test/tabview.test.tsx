@@ -22,7 +22,7 @@ beforeAll(() => {
   HTMLCanvasElement.prototype.getContext = function () {
     const none = () => {};
     return { font: "", measureText: (text: string) => ({ width: text.length * 7 }), fillText: none, scale: none, translate: none, drawImage: none, putImageData: none } as unknown as CanvasRenderingContext2D;
-  } as typeof HTMLCanvasElement.prototype.getContext;
+  } as unknown as typeof HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.toDataURL = () => "data:image/png;base64,";
 });
 

@@ -2,27 +2,15 @@ import { ceilTo, type MeasureText, snapTo } from "./layout";
 import { DUO_SIDEBAR, PAD, PAD_EDIT, PAD_SIDEBAR, PAD_TOP_BAR } from "./metrics";
 import type { Rect } from "./tapAnimation";
 
-/** iPad: 2x. */
 const SCALE = 2;
 const snap = (value: number) => snapTo(value, SCALE);
 export const ceilPixel = (value: number) => ceilTo(value, SCALE);
 
-/** Inter's hhea ascender + descender per point of size: a UILabel's height before rounding. */
 const INTER_LINE = (1984 + 494) / 2048;
 export const padLineHeight = (size: number) => ceilPixel(size * INTER_LINE);
 
 export type Insets = { top: number; left: number; bottom: number; right: number };
 
-/**
- * What an iPad TabView shows at a window size (verified on iPadOS 27.2 by
- * resizing windows continuously and relaunching at fixed sizes):
- *
- * - narrower than 668 pt (compact width): the iPhone-style floating bar at the bottom;
- * - `.sidebarAdaptable`, wider than 1024 and wider than tall: the sidebar;
- * - otherwise: the floating bar at the top (with a sidebar toggle when sidebarAdaptable).
- *
- * The switch is immediate (no animation), live as a window is resized.
- */
 export type PadMode = "compact" | "topBar" | "sidebar";
 
 export function padMode(window: { width: number; height: number }, style: "automatic" | "sidebarAdaptable" | "tabBarOnly"): PadMode {
@@ -34,10 +22,8 @@ export function padMode(window: { width: number; height: number }, style: "autom
 export type TopBarItem = { title: string; badge?: string };
 
 export type TopBarCell = {
-  /** Index into the items passed in. */
   index: number;
   frame: Rect;
-  /** Title's left edge in the unselected (Medium) and selected (Semibold) weights; its box top. */
   titleX: number;
   selectedTitleX: number;
   titleY: number;
@@ -47,27 +33,17 @@ export type TopBarCell = {
 export type TopBarLayout = {
   platter: Rect;
   cells: TopBarCell[];
-  /** Items past the visible cells (the bar pages to them). */
   overflow: number;
   toggle: Rect | null;
   search: Rect | null;
-  /** The trailing page button, when cells overflow. */
   pageButton: Rect | null;
-  /** The leading page button (back to the cells before), once paged past the first. */
   backButton: Rect | null;
-  /** Where the next and the previous page start (indices into the items), when there are such pages. */
   nextPage: number | null;
   previousPage: number | null;
   titleSize: number;
 };
 
-/**
- * The floating tab bar of a regular-width iPad window: a glass capsule
- * centered at the top safe-area inset, holding the sidebar toggle (when
- * `.sidebarAdaptable`), text-only cells side by side, and a pinned search tab.
- * As many whole cells as fit (see PAD_TOP_BAR.maxFraction); the rest page.
- */
-/** Slack (pt) on PAD_TOP_BAR.maxCells for the Inter-derived cell widths' error. */
+// Cells are sized from Inter, each within a point of iOS's SF width, and iPadOS fills maxCells exactly.
 const CELL_SLACK = 2;
 
 export function topBarLayout(
@@ -77,7 +53,6 @@ export function topBarLayout(
   safeTop: number,
   measure: MeasureText,
   firstVisible = 0,
-  /** Cell widths to use instead (comparisons with iOS, which sizes cells with SF). */
   cellWidths?: number[],
 ): TopBarLayout {
   const m = PAD_TOP_BAR;
@@ -85,12 +60,9 @@ export function topBarLayout(
   const base = m.padding + (options.toggle ? m.toggleWidth : 0);
   const trailing = (options.search ? m.searchWidth : 0) + m.padding;
   const maxPlatter = m.maxFraction * window.width - m.maxInset;
-  // Cells first..first+count-1 fit, with a page button at either end that has cells past it.
   const fitsFrom = (first: number, count: number) => {
     const cells = widths.slice(first, first + count).reduce((a, b) => a + b, 0);
     const pages = (first > 0 ? m.pageButtonWidth : 0) + (first + count < items.length ? m.pageButtonWidth : 0);
-    // The cap with a little slack: cells sized from Inter (sfScale) are within a point of iOS's each, and
-    // iPadOS fills it exactly (8 tabs, portrait: the second page's six cells are 517).
     return base + cells + trailing + pages <= maxPlatter && cells <= m.maxCells + CELL_SLACK;
   };
   const visibleFrom = (first: number) => {
@@ -164,44 +136,33 @@ export type SidebarItem = {
   title: string;
   badge?: string;
   section?: string;
-  /** The title's lines, as wrapped for the row's width (`UITabSidebarItem`'s two-line titles). */
   lines?: { rest: string[]; edit: string[] };
 };
 
 export type SidebarRow =
-  | { kind: "tab"; index: number; frame: Rect; titleY: number; lines?: string[]; /** Fading in or out (Edit mode's unchecked rows). */ alpha?: number; /** Leaving the list: drawn, not touchable. */ gone?: boolean }
-  | { kind: "header"; title: string; frame: Rect; titleY: number; collapsed: boolean; /** The chevron's turn to pointing sideways, 0-1. */ turn?: number };
+  | { kind: "tab"; index: number; frame: Rect; titleY: number; lines?: string[]; alpha?: number; gone?: boolean }
+  | { kind: "header"; title: string; frame: Rect; titleY: number; collapsed: boolean; turn?: number };
 
 export type SidebarLayout = {
-  /** The iPad's sidebar, or the iPhone Duo's (DUO_SIDEBAR). */
   variant: "pad" | "duo";
   panel: Rect;
   edit: Rect;
   toggle: Rect;
   rows: SidebarRow[];
-  /** Edit mode: Done (where Edit is), Reset (trailing), and the hint's first line box. */
   done: Rect;
   reset: Rect;
   hint: Rect;
 };
 
-/**
- * The sidebar: a glass panel the window's height at its leading edge; under
- * the top safe area a navigation bar with Edit and the hide toggle; then a
- * row per tab (icon, title), each section under a collapsible header.
- */
 export function sidebarLayout(
   items: SidebarItem[],
   window: { height: number },
   safeTop: number,
   docked: boolean,
   collapsed: ReadonlySet<string>,
-  /** Edit mode: the hint above the rows, rows 2 pt apart; every item listed. */
   editing = false,
-  /** Items left out (unchecked in Edit mode), outside Edit mode. Indices stay those of `items`. */
   hidden?: (index: number) => boolean,
   variant: "pad" | "duo" = "pad",
-  /** The items in the order they're listed (a section's rows reordered, deleted ones left out). */
   order?: number[],
 ): SidebarLayout {
   const m = variant === "duo" ? { ...PAD_SIDEBAR, ...DUO_SIDEBAR } : PAD_SIDEBAR;
