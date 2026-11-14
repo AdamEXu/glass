@@ -1,8 +1,8 @@
 // The marketing page's frame rate and Graphite render passes per presented frame: each section while the page scrolls back
-// and forth over it, one continuous scroll top to bottom, and a drag of the hero lens. One on-screen Chrome at 1440 x 900, dsf 2.
+// and forth over it, one continuous scroll top to bottom, and a drag of the hero lens. One on-screen Chrome, 1440 x 900 at dsf 2 by default.
 // Run it against a production build, under the machine's perf lock: one perf measurement at a time.
 //
-//   node scripts/site-perf.mjs [--url http://127.0.0.1:3461/] [--rounds 2] [--w 1440] [--h 900]
+//   node scripts/site-perf.mjs [--url http://127.0.0.1:3461/] [--rounds 2] [--w 1440] [--h 900] [--dsf 2] [--only sections,whole,drag] [--css CSS]
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { loadavg, tmpdir } from "node:os";
@@ -15,6 +15,7 @@ const url = flag("--url", "http://127.0.0.1:3461/");
 const rounds = Number(flag("--rounds", 2));
 const W = Number(flag("--w", 1440));
 const H = Number(flag("--h", 900));
+const DSF = Number(flag("--dsf", 2));
 const css = flag("--css", null);
 const only = flag("--only", null);
 const PORT = 9376;
@@ -37,7 +38,7 @@ for (let i = 0; i < 100 && !browser; i++) {
 const context = browser.contexts()[0];
 const page = context.pages()[0];
 const cdp = await context.newCDPSession(page);
-await cdp.send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 2, mobile: false });
+await cdp.send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: DSF, mobile: false });
 
 async function passesOver(ms, during) {
   const done = new Promise((res) => cdp.once("Tracing.tracingComplete", res));
