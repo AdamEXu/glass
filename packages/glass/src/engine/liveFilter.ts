@@ -4,9 +4,9 @@ import { glassFilters } from "./filter";
 import type { Box, ChannelMap, LiveScene, MaterialMaps } from "./maps";
 
 /**
- * For a container whose members move every frame. Moving a member rewrites only its pieces' boxes, and the regions where
- * members merge are image slots whose contents change. Nothing is rebuilt per frame: a fresh filter (cloned DOM, every
- * map reloaded) is too slow in Chrome.
+ * The filters of a container whose members move every frame. Members' map pieces sit in the filter as they are;
+ * moving one rewrites only their boxes, and the regions where members merge are image slots whose contents change.
+ * Nothing is rebuilt per frame: Chrome's cost for that is what a fresh filter (cloned DOM, each map reloaded) can't meet.
  */
 export class LiveFilter {
   readonly svg: SVGSVGElement;
@@ -29,11 +29,12 @@ export class LiveFilter {
     }
   }
 
+  /** Member `owner` drawn at (x, y) on the layer, its maps stretched by (sx, sy). */
   place(owner: number, x: number, y: number, sx: number, sy: number) {
     const key = `${x},${y},${sx},${sy}`;
     if (this.placed[owner] === key) return;
     this.placed[owner] = key;
-    // A box cut through a device pixel blends its edge row with what's under it, a seam in the map.
+    // Whole device pixels: a box cut through a pixel blends its edge row with what's under it, a seam in the map.
     const dpr = window.devicePixelRatio || 1;
     const snap = (v: number) => Math.round(v * dpr) / dpr;
     for (const { element, box } of this.owners[owner] ?? []) {
@@ -46,6 +47,7 @@ export class LiveFilter {
     }
   }
 
+  /** The filters' region, when the layer changes size. */
   resize(width: number, height: number) {
     for (const filter of this.svg.children) {
       filter.setAttribute("width", String(width));
@@ -53,7 +55,7 @@ export class LiveFilter {
     }
   }
 
-  /** `patch` is in pt from its region's origin, placed at (x, y) on the layer. */
+  /** Slot `slot` shows `patch` (rasterizePatch, in pt from its region) with the region at (x, y) on the layer. */
   fill(slot: number, patch: MaterialMaps, x: number, y: number) {
     const channels = this.slots[slot];
     const shown = this.filled[slot];
@@ -73,6 +75,10 @@ export class LiveFilter {
   }
 }
 
+/**
+ * A moving container's maps: every member's pieces (`members[i]`, tagged as its own), its tint as a constant over its
+ * box grown by `reach`, then the patches as slots on top.
+ */
 export function composeMaps(scene: LiveScene, members: { maps: MaterialMaps; width: number; height: number; tint: number }[], patches: MaterialMaps[], tints: number, tinted: boolean): MaterialMaps {
   const channels: Record<string, ChannelMap> = {};
   for (const name of Object.keys(scene.base.channels)) {

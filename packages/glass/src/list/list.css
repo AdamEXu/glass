@@ -1,0 +1,360 @@
+@font-face {
+  font-family: "Inter";
+  font-weight: 400;
+  src: url("/fonts/Inter-Regular.woff2") format("woff2");
+  font-display: block;
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 600;
+  src: url("/fonts/Inter-SemiBold.woff2") format("woff2");
+  font-display: block;
+}
+.list {
+  position: relative;
+  font-family: Inter, sans-serif;
+  font-size: 17px;
+  line-height: var(--list-line);
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  color: var(--list-label);
+}
+.list[data-standalone] {
+  height: 100%;
+  overflow: hidden auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  background: var(--list-page);
+}
+.list-section {
+  display: block;
+}
+.list-header {
+  position: relative;
+  padding: 10px var(--list-text-right) 10px calc(var(--list-margin) + var(--list-inset));
+  font-weight: 600;
+  color: var(--list-secondary);
+  overflow-wrap: anywhere;
+}
+.list-header[data-sticky] {
+  position: sticky;
+  top: var(--nav-bar-bottom, 0px);
+  z-index: 2;
+  background: var(--list-page);
+}
+.list-footer {
+  padding: 8px var(--list-text-right) 6px calc(var(--list-margin) + var(--list-inset));
+  font-size: 13px;
+  line-height: var(--list-line-foot);
+  color: var(--list-secondary);
+}
+.list-gap {
+  display: block;
+}
+.list-rows {
+  margin: 0 var(--list-margin);
+}
+.list-row {
+  position: relative;
+}
+.list-row__slide {
+  position: relative;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  /* (The system's body line + 30: SF's by default, 50.67 in an app that swaps it for Inter, as GlassDemo's real tabs do; set --list-row-min.) */
+  min-height: var(--list-row-min, 52px);
+  padding: 15px calc(var(--list-inset-end) + var(--list-edit-trail, 0px)) 15px calc(var(--list-inset) + var(--list-edit, 0px));
+  background: var(--list-row);
+}
+.list-row[data-first] > .list-row__slide {
+  border-top-left-radius: var(--list-corner);
+  border-top-right-radius: var(--list-corner);
+}
+.list-row[data-last] > .list-row__slide {
+  border-bottom-left-radius: var(--list-corner);
+  border-bottom-right-radius: var(--list-corner);
+}
+/* Swiped: a capsule of the swiped colour on the page, the buttons where it was. */
+.list-row[data-swiping] > .list-row__slide {
+  border-radius: 26px;
+  will-change: transform;
+}
+.list-row[data-swiping] > .list-row__slide::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--list-swiped);
+  opacity: var(--list-swipe-on, 0);
+}
+.list-row[data-swiping] > .list-row__sep {
+  display: none;
+}
+.list-swipe {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.list-swipe-button {
+  all: unset;
+  position: absolute;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-sizing: border-box;
+  height: 44px;
+  margin-top: -22px;
+  padding: 0 12px;
+  border-radius: 16px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 400;
+  pointer-events: auto;
+  will-change: transform;
+  cursor: default;
+}
+.list-swipe[data-side="trailing"] .list-swipe-button {
+  right: 0;
+  transform-origin: center;
+}
+.list-swipe[data-side="leading"] .list-swipe-button {
+  left: 0;
+}
+.list-ghost {
+  position: absolute;
+  left: var(--list-margin);
+  right: var(--list-margin);
+  pointer-events: none;
+  z-index: 0;
+}
+.list-rows {
+  position: relative;
+}
+.list-row[data-lifted] {
+  z-index: 3;
+}
+.list-row[data-lifted] > .list-row__slide {
+  transform: scale(1.027);
+  opacity: 0.9;
+  border-radius: 0;
+  box-shadow: 0 0 18px rgba(0, 0, 0, 0.18);
+}
+.list-row[data-lifted] > .list-row__sep {
+  display: none;
+}
+.list-edit-control {
+  position: absolute;
+  top: 50%;
+  width: 25.67px;
+  height: 25.67px;
+  margin-top: -12.83px;
+}
+.list-minus {
+  all: unset;
+  position: absolute;
+  inset: 1.83px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--list-red);
+  cursor: default;
+}
+.list-minus > span {
+  width: 11.33px;
+  height: 1.67px;
+  border-radius: 0.83px;
+  background: #fff;
+}
+.list-select-circle {
+  position: absolute;
+  inset: 1.83px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1.67px solid var(--list-tertiary);
+}
+.list-select-circle[data-selected] {
+  border: 0;
+  background: var(--list-accent);
+}
+.list-handle {
+  position: absolute;
+  right: 18.5px;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 27px;
+  height: 44px;
+  margin-top: -22px;
+  color: var(--list-tertiary);
+  touch-action: none;
+}
+.list-row[data-swiping] .list-edit-control {
+  opacity: 0;
+}
+.list-row__highlight {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--list-highlight);
+  pointer-events: none;
+  opacity: 0;
+  display: none;
+}
+.list-row__content {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.list-row__hit {
+  all: unset;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+.list-row__hit:focus-visible {
+  outline: 2px solid var(--list-accent);
+  outline-offset: -2px;
+}
+.list-row__sep {
+  position: absolute;
+  left: var(--list-sep-left);
+  right: var(--list-sep-right);
+  bottom: calc(0px - var(--list-nudge) * -1);
+  height: 1px;
+  background: var(--list-separator);
+  pointer-events: none;
+}
+.list-row[data-first][data-last] > .list-row__slide {
+  border-radius: var(--list-corner);
+}
+.list-row__sep[data-top] {
+  top: 0;
+  bottom: auto;
+}
+.list-chevron {
+  position: absolute;
+  right: calc(var(--list-inset-end) + var(--list-edit-trail, 0px) + 2.33px);
+  top: 50%;
+  width: 7px;
+  height: 12px;
+  margin-top: -6px;
+  overflow: visible;
+  color: var(--list-chevron);
+}
+.list-text {
+  display: block;
+  white-space: pre-wrap;
+}
+/* Chrome rounds a line's box down a device pixel from where SwiftUI puts it. */
+.list-row__content > .list-text:not(:has(.list-text__sub)),
+.list-label > .list-text,
+.list-labeled > span,
+.list-row .glass-switch__label > .list-text,
+.list-row .glass-stepper__label > .list-text,
+.list-row .glass-progress__label > .list-text,
+.list-row .glass-gauge__label > .list-text {
+  position: relative;
+  top: var(--list-nudge);
+}
+.list-text__sub {
+  display: block;
+  font-size: 15px;
+  line-height: var(--list-line-sub);
+  color: var(--list-secondary);
+}
+.list-label {
+  display: flex;
+  align-items: center;
+}
+.list-label__icon {
+  flex: none;
+  display: flex;
+  width: 20px;
+  height: 20px;
+  margin: 0 18px 0 2px;
+  color: var(--list-accent);
+}
+.list-labeled {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.list-labeled__value {
+  flex: none;
+  color: var(--list-secondary);
+}
+.list-row[data-link] .list-labeled__value {
+  margin-right: 22px;
+}
+.list-row[data-tinted] .list-row__content {
+  color: var(--list-row-ink, var(--list-accent));
+}
+.list-row[data-disabled] .list-row__content {
+  color: var(--list-tertiary);
+}
+.list-row[data-web-link][data-disabled] .list-row__content {
+  color: var(--list-link-disabled);
+}
+.list-row[data-web-link] .list-label__icon {
+  color: inherit;
+}
+.list-row .glass-progress-circular {
+  display: flex;
+  width: fit-content;
+}
+/* A Button's label stays on one line (and is measured so). */
+.glass-button .list-text {
+  white-space: nowrap;
+}
+/* A plain Button in a row: its press comes as late as the row's would, and goes at once. Its Label's icon dims with it. */
+.list-row .glass-button[data-style="plain"] .glass-button__label {
+  transition: none !important;
+}
+.list-row .glass-button[data-style="plain"] .list-label__icon {
+  opacity: 1;
+}
+.list-row .glass-button[data-style="plain"] .glass-button__control[data-pressed] .glass-button__label {
+  transition: color 0s linear 0.2s !important;
+}
+.list-row .glass-button[data-style="plain"] .glass-button__control[data-pressed] .list-label__icon {
+  opacity: 0.75;
+  transition: opacity 0s linear 0.2s;
+}
+.list-row .glass-switch,
+.list-row .glass-slider {
+  display: flex;
+  width: 100%;
+  line-height: var(--list-line);
+}
+.list-row .glass-slider__label {
+  display: flex;
+  flex: none;
+}
+.list-row[data-control] > .list-row__slide {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.list-row[data-control] .glass-switch__label,
+.list-row[data-control] .glass-stepper__label {
+  padding: 15px 0;
+}
+.list-footer-row {
+  font-size: 13px;
+  line-height: var(--list-line-foot);
+}
+.list-row .glass-button__label {
+  line-height: var(--list-line) !important;
+}
+.list-row .glass-button {
+  vertical-align: top;
+}

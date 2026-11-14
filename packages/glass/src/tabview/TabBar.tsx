@@ -14,24 +14,19 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { GlassEffect } from "../internal/primitive";
-import { useGlassSettings } from "../internal/settings";
+import { GlassEffect } from "../GlassEffect";
+import { useGlassSettings } from "../GlassProvider";
 import { DRAG, DUO_DRAG, type DragFrame, type DragGeometry, DragPhysics } from "./dragPhysics";
 import { STRIP_EXPAND, stripExpandAt } from "./stripExpand";
 import { type BarLayout, type ItemFrame, type MeasureText, padCompactLayout, phoneBarLayout, verticalBarLayout } from "./layout";
 import { barMinimizeState, MinimizedChrome, useMinimizeProgress } from "./Minimize";
-import { useTintDimmed } from "../internal/tint-dim";
+import { useTintDimmed } from "../presentation/layer";
 import { BADGE, INK, INTER_ASCENT, inkMatrix, PAD_COMPACT, PILL_BLUR, pillMatrix, pillTable, TITLE_NUDGE } from "./metrics";
 import type { TabItem } from "./TabView";
 import { type Rect, sampleTap, TAP_DURATION, type TapState } from "./tapAnimation";
-import { SrgbFilter, useFilterSpace } from "../internal/srgb";
+import { SrgbFilter, useFilterSpace } from "../SrgbFilter";
 import { P3_TO_SRGB } from "../engine/colorSpace";
-import { glassShadow, glowLevel } from "../motion/motion";
-import { now as clock } from "../internal/testing";
-import { useTabFont } from "./font";
-import { tablistKeyDown, useTabA11y } from "./a11y";
-import { PILL_FILL, useTabFilters } from "./render";
-import { useReducedMotion } from "../internal/media";
+import { glassShadow, glowLevel } from "../container/motion";
 import { LENS_BLEED, LENS_MAGNIFY, LENS_MARGIN, LENS_OPTICS, type LensMaps, type LensOptics, lensGlass, lensMaps, pressLift, RELEASE_LIFT_DURATION, releaseLift, TAP_LIFT_DURATION, TAP_LIFT_PEAK, tapLift } from "./lens";
 
 /** iPhone shows at most this many items; past it the fifth becomes More. */
@@ -50,14 +45,18 @@ type TabBarProps = {
   height: number;
   /** An iPad window of compact width: the same bar with the iPad's spacing, above this bottom safe-area inset. */
   padSafeBottom?: number;
+  /** `.tabBarMinimizeBehavior`: minimized by scrolling (iPhone, portrait). */
   minimized?: boolean;
   onExpand?: () => void;
+  /** `.tabViewBottomAccessory { }` (iPhone, portrait). */
   accessory?: ReactNode;
+  /** The More tab is showing (its list, or a tab pushed from it): the lens rests on More. */
   moreActive?: boolean;
 };
 
+/** The floating Liquid Glass tab bar of an iPhone `TabView` (and of a compact-width iPad window). */
 export function TabBar({ tabs, selection, onSelect, layout, width, height, padSafeBottom, minimized = false, onExpand, accessory, moreActive = false }: TabBarProps) {
-  const measure = useTextMeasure();
+  const measure = useInterMeasure();
   const { scheme } = useGlassSettings();
   const progress = useMinimizeProgress(minimized);
   const items = useMemo(() => barItems(tabs, layout === "vertical"), [tabs, layout]);
@@ -70,7 +69,7 @@ export function TabBar({ tabs, selection, onSelect, layout, width, height, padSa
     if (layout === "vertical") return verticalBarLayout(items, { width, height });
     return phoneBarLayout(layout, items, { width, height }, measure);
   }, [measure, layout, items, width, height, padSafeBottom]);
-  // The other orientation's layout, so its glyph images are ready before a rotation needs them.
+  // The phone's other layout (a rotation: stacked ⇄ inline), so its glyph images are ready before it is needed.
   const alternate = useMemo(() => {
     if (!measure || padSafeBottom !== undefined || layout === "vertical") return null;
     return phoneBarLayout(layout === "stacked" ? "inline" : "stacked", items, { width: height, height: width }, measure);
@@ -108,37 +107,62 @@ export function TabBar({ tabs, selection, onSelect, layout, width, height, padSa
   );
 }
 
-// iOS runs the tap morph on its side on the Duo's vertical strip: the measured morph, transposed.
+/**
+ * The iPhone Duo's vertical strip: iOS runs the bar's tap morph turned on its side (the lens travels along y,
+ * stretching along its travel and swelling across it; the fill fades and returns alike: frames/audit/gestures/duo).
+ * So the measured horizontal morph, transposed. (It swells less across than iOS, ~+6.5 vs +15 pt.)
+ */
 function sampleVerticalTap(from: Rect, to: Rect, elapsed: number): TapState {
   const state = sampleTap(flipRect(from), flipRect(to), elapsed);
   return { ...state, lens: flipRect(state.lens), platter: { dw: state.platter.dh, dh: state.platter.dw } };
 }
 
+/** A rect with x and y swapped. */
 const flipRect = (r: Rect): Rect => ({ x: r.y, y: r.x, width: r.height, height: r.width });
 
-/** A short touch that keeps the selection lifts the lens as if the finger had stayed this long (ms), as iOS does. */
+/**
+ * A short touch that doesn't change the selection lifts the lens as if the finger stayed this long (ms
+ * from touch-down): on the simulator a 50 ms press swells the lens to 110.8 × 69.6 pt by ~250 ms and a
+ * 150 ms one to 114.5 × 71.4, both letting go at ~240-270 ms, while a 600 ms one lets go ~30 ms after
+ * lift-off (tools/lensfix/bulge_specs.py swell sets).
+ */
 const SHORT_PRESS = 210;
 
+/** A touch counts as a tap (the measured tap morph) if it lifts this soon (ms) ... */
 const TAP_TIME = 250;
+/** ... having strayed less than this (pt) from where it landed. */
 const TAP_SLOP = 10;
 
+/** `from`: the lens as drawn when the finger came down (TabView coordinates). */
 type Touch = { id: number; downTime: number; downX: number; downY: number; moved: number; from: Rect };
 
-/** `down` may be shifted back so a press that interrupts a lifted lens continues from its lift. */
+/**
+ * The lens's lift (lens.ts): a tap's, or a press's (`up` once lifted off).
+ * `down` may be shifted back so a press that interrupts a lifted lens
+ * continues from its lift.
+ */
 type LiftClock = { kind: "tap"; down: number } | { kind: "press"; down: number; up?: number };
 
 function liftAt(clock: LiftClock | null, time: number): number {
   if (!clock) return 0;
   if (clock.kind === "tap") return tapLift(time - clock.down);
+  // Still pressed, or a short touch's lift-off not reached yet (SHORT_PRESS).
   if (clock.up === undefined || time < clock.up) return pressLift(time - clock.down);
   return releaseLift(pressLift(clock.up - clock.down), time - clock.up);
 }
 
+/** Whether the lift is still rising (or held) at `time`. */
 const liftRising = (clock: LiftClock | null, time: number) => !!clock && (clock.kind === "tap" ? time - clock.down < TAP_LIFT_PEAK : clock.up === undefined || time < clock.up);
 
 const liftDone = (clock: LiftClock, time: number) =>
   clock.kind === "tap" ? time - clock.down >= TAP_LIFT_DURATION : clock.up !== undefined && time - clock.up >= RELEASE_LIFT_DURATION;
 
+/**
+ * The platter's press glow (iOS's interactive glass, container/motion.ts): up
+ * within 100 ms of touch-down, held ~80 ms past lift-off, eased out over
+ * ~220 ms. Measured on the tab bar (tools/lensfix): over black the light
+ * platter goes 102 → ~111 away from the finger, ~124 under it.
+ */
 type GlowClock = { down: number; up?: number; x: number; y: number; startX: number; startY: number; touched: number; early?: number };
 
 function glowAt(clock: GlowClock | null, time: number): number {
@@ -149,27 +173,29 @@ function glowAt(clock: GlowClock | null, time: number): number {
 
 const glowDone = (clock: GlowClock, time: number) => clock.up !== undefined && time - clock.up >= 300;
 
+/** A press clock at `time` whose lift continues from `lift`. */
 function pressFrom(lift: number, time: number): LiftClock {
   let elapsed = 0;
   while (elapsed < 400 && pressLift(elapsed) < lift) elapsed += 2;
   return { kind: "press", down: time - elapsed };
 }
 
-/** The Duo strip takes a long shape's frost: at its own 48 pt it would get none, unlike iOS's. */
+/** The Duo strip's frost is a long shape's, not a 48 pt one's, which has none (rest error against iOS, light 11.8 -> 8.6, dark 10.8 -> 5.4). */
 const STRIP_FROST = 175;
 
 const rectOf = (r: Rect): Rect => ({ x: r.x, y: r.y, width: r.width, height: r.height });
 
+/** The titles' images for the lens's copy, drawn once per text and weight, each stretched to its size now. */
 const titleCache = new Map<string, { url: string; width: number; height: number }>();
 const TITLE_BASE = 16;
-export function titleImage(text: string, weight: number, family: string) {
-  const key = `${weight} ${family} ${text}`;
+export function titleImage(text: string, weight: number) {
+  const key = `${weight} ${text}`;
   let image = titleCache.get(key);
   if (!image) {
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d")!;
     const scale = 4;
-    const font = `${weight} ${TITLE_BASE * scale}px ${family}`;
+    const font = `${weight} ${TITLE_BASE * scale}px Inter`;
     context.font = font;
     canvas.width = Math.ceil(context.measureText(text).width) + 8;
     canvas.height = TITLE_BASE * scale * 2;
@@ -184,15 +210,16 @@ export function titleImage(text: string, weight: number, family: string) {
   return image;
 }
 function useTitleImages(titles?: { text: string; x: number; y: number; size: number; sizeY?: number; weight: number; alpha: number }[]) {
-  const family = useTabFont();
   return (titles ?? []).map((title) => {
-    const image = titleImage(title.text, title.weight, family);
+    const image = titleImage(title.text, title.weight);
     return { url: image.url, x: title.x, y: title.y, width: (image.width * title.size) / TITLE_BASE, height: (image.height * (title.sizeY ?? title.size)) / TITLE_BASE, alpha: title.alpha };
   });
 }
 
+/** The Duo strip's buttons along the strip (pt). */
 const DUO_BUTTON_ALONG = 58;
 
+/** The Duo strip's lens, widened with the strip and carried with its growth along itself (the physics has the first swell, `grown`). */
 function stripLens(lens: Rect, platter: Rect, grown: number, expand: number): Rect {
   const width = lens.width + STRIP_EXPAND.lensWidth * expand;
   const cy = platter.y + platter.height / 2;
@@ -202,7 +229,15 @@ function stripLens(lens: Rect, platter: Rect, grown: number, expand: number): Re
   return { x: lens.x + lens.width / 2 - width / 2, y: at - lens.height / 2, width, height: lens.height };
 }
 
-// A new layout drops whatever was in flight: iOS re-lays out at once, the lens at rest on the selected tab.
+/**
+ * Runs the selection morph measured on iOS (tapAnimation.ts) whenever the
+ * selected index changes, from where the lens is drawn at that moment (or,
+ * for a tap, where it was when the finger came down); and, under a finger,
+ * the drag physics fit to iOS (dragPhysics.ts): press, drag, hold, swing,
+ * and lift-off onto the nearest tab, which becomes the selection. A new
+ * layout (a resize) drops whatever was in flight: iOS re-lays out at once,
+ * the lens at rest on the selected tab.
+ */
 function AnimatedBar({
   bar,
   alternate,
@@ -228,14 +263,14 @@ function AnimatedBar({
   const [glowClock, setGlowClock] = useState<GlowClock | null>(null);
   const [running, setRunning] = useState(false);
   const [now, setNow] = useState(0);
-  const filters = useTabFilters();
-  const reducedMotion = useReducedMotion();
-  const warming = useWarmUp(`${bar.kind} ${scheme}`, running || !filters);
+  const warming = useWarmUp(`${bar.kind} ${scheme}`, running);
   const physics = useRef<DragPhysics | null>(null);
   const touch = useRef<Touch | null>(null);
   /** A selection made by a drag's lift-off: the physics animates it, not the tap morph. */
   const dragSelected = useRef<number | null>(null);
+  /** A tap's morph, waiting for the selection it asked for: where it starts, and when. */
   const tapMorph = useRef<{ from: Rect; start: number; down: number } | null>(null);
+  /** The lens as last drawn, in which layout, for which selection. */
   const drawn = useRef<{ rect: Rect; key: string; index: number } | null>(null);
   const live = useRef({ selectedIndex, items, onSelect, animation, liftClock, glowClock, bar });
   useLayoutEffect(() => {
@@ -244,7 +279,7 @@ function AnimatedBar({
 
   const vertical = bar.kind === "vertical";
   const state = animation ? (vertical ? sampleVerticalTap : sampleTap)(animation.from, animation.to, now - animation.start) : null;
-  // The Duo's strip runs the physics with x and y swapped: what comes out is swapped back here.
+  // The Duo's strip runs the physics with x and y swapped (DUO_DRAG): what comes out is swapped back here.
   const dragPlatter = drag ? (vertical ? { dw: drag.platter.dh, dh: drag.platter.dw, dx: drag.platter.dy, dy: drag.platter.dx } : drag.platter) : null;
   const stripExpand = vertical && glowClock ? stripExpandAt({ down: glowClock.touched, up: glowClock.up, early: glowClock.early }, now) : 0;
   const dragLens = drag ? (vertical ? stripLens(flipRect(drag.lens), bar.platter, dragPlatter!.dh, stripExpand) : drag.lens) : null;
@@ -255,7 +290,7 @@ function AnimatedBar({
   // A new selection morphs; a new layout rests (before paint, so no frame shows the lens elsewhere).
   useLayoutEffect(() => {
     const last = drawn.current;
-    const time = clock();
+    const time = performance.now();
     if (!last || last.key !== layoutKey) {
       physics.current = null;
       touch.current = null;
@@ -276,11 +311,6 @@ function AnimatedBar({
     tapMorph.current = null;
     physics.current = null;
     setDrag(null);
-    if (reducedMotion) {
-      setAnimation(null);
-      setLiftClock(null);
-      return;
-    }
     setAnimation({ from: tap ? tap.from : last.rect, to: rectOf(target), start: tap ? tap.start : time });
     // A tap keeps its press's clock (the same rise); a selection from elsewhere (the keyboard) lifts from now.
     setLiftClock(tap ? { kind: "tap", down: tap.down } : { kind: "tap", down: time - DRAG.latency });
@@ -294,6 +324,7 @@ function AnimatedBar({
     drawn.current = { rect: rectOf(pill), key: layoutKey, index: selectedIndex };
   });
 
+  // One loop for the morph, the physics and the lift, every frame until all three rest.
   useEffect(() => {
     if (!running) return;
     let frame = 0;
@@ -334,7 +365,7 @@ function AnimatedBar({
     return () => cancelAnimationFrame(frame);
   }, [running]);
 
-  // The finger in the physics' axes: on the Duo's strip, x runs along it.
+  // The finger in the physics' axes (the Duo's strip: x along it).
   const point = (event: ReactPointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const x = event.clientX - box.left + bar.platter.x;
@@ -377,6 +408,7 @@ function AnimatedBar({
         // Synthetic events have no pointer to capture.
       }
       const { x, y } = point(event);
+      // Pick the lens up from where it is drawn (mid-morph or at rest).
       const from = drawn.current && drawn.current.key === layoutKey ? drawn.current.rect : rectOf(target);
       touch.current = { id: event.pointerId, downTime: event.timeStamp, downX: x, downY: y, moved: 0, from };
       tapMorph.current = null;
@@ -408,6 +440,7 @@ function AnimatedBar({
       const tab = tabAt(active.downX);
       const down = liftClock?.kind === "press" ? liftClock.down : active.downTime;
       if (event.timeStamp - active.downTime < TAP_TIME && active.moved < TAP_SLOP && tab !== selectedIndex) {
+        // A tap on another tab: iOS's measured tap morph from where the lens was, timed from the touch-down.
         physics.current = null;
         setDrag(null);
         tapMorph.current = { from: active.from, start: active.downTime + DRAG.latency, down };
@@ -415,7 +448,8 @@ function AnimatedBar({
         onSelect(items[tab].value);
         return;
       }
-      // iOS holds the lens up after a short touch as if the finger had stayed; the physics get the lift-off then.
+      // A short touch swells on (iOS holds the lens up as if the finger had stayed: SHORT_PRESS); the physics
+      // get the lift-off then.
       const up = Math.max(event.timeStamp, active.downTime + SHORT_PRESS);
       physics.current?.input(up, x, y, "ended");
       setLiftClock({ kind: "press", down, up });
@@ -440,7 +474,8 @@ function AnimatedBar({
       items={items}
       selectedIndex={selectedIndex}
       pill={pill}
-      // The gray fill gives way only as the glass comes in; on the way back it returns at its own pace.
+      // The gray fill gives way only as the glass comes in (iOS: still the full fill 66 ms into a press, gone by
+      // ~130 ms); on the way back it returns at its own pace.
       pillAlpha={Math.max(drag ? drag.pillAlpha : state ? state.pillAlpha : 1, liftRising(liftClock, now) ? 1 - glass : 0)}
       lift={lift}
       glass={glass}
@@ -457,21 +492,36 @@ function AnimatedBar({
 }
 
 /**
- * Chrome's first touch in a new browser process blocks while the GPU process builds the pipelines a touch's states
- * need, and those can't be named, only drawn. So once the page is idle a second, nearly transparent bar runs through
- * a touch's states over a backdrop of its own. A stall drops frames and with them states, so passes repeat until one
- * has no gap over `stall` ms, up to `passes` and `budget` ms. `pace`: display frames per state.
+ * The first touch in a new browser process waited on Chrome's GPU process, its
+ * main thread blocked while Dawn and Metal built the pipelines of the states a
+ * touch brings (screen recording: 300-600 ms with no change on screen when
+ * Metal has to compile them; a process keeps them, so a reload didn't bring it
+ * back). They can't be named, only drawn, and which ones depends on the whole
+ * draw (a truly swollen platter, a lens off the pixel grid, the glow over them),
+ * which the bar at rest can't show. So once the page is idle a second bar runs
+ * through a touch's states, whole, over a backdrop of its own, at about one
+ * level of opacity: WarmRehearsal. The GPU process is equally stalled for that,
+ * but nothing is moving then.
  */
+// A stalled GPU process drops frames, and with them states, so passes repeat until one had no stall (a gap over
+// `stall` ms), up to `passes` and `budget` ms (a machine this slow all the time gets no more): one pass when Chrome
+// already has it all. `pace`: display frames per state.
 export const WARM = { alpha: 0.004, frames: 96, pace: 2, passes: 5, stall: 40, budget: 10_000 };
+/** How long after the layout settles the rehearsal starts (ms; a touch first cancels it). */
 const WARM_DELAY = 1000;
 
-/** One frame of the rehearsal: pressed, lifted in place, dragged, released, tapped, settled. */
+/**
+ * A touch in its phases, as a frame of `WARM.frames`: pressed (the glow on the platter as it is, the fill), lifted in
+ * place (the glass coming in, no swell yet), dragged (swollen, off the pixel grid), released (all of it going back),
+ * tapped (sliding between tabs at a low lift, no swell), settled (the fill sliding and fading back at its own size).
+ */
 function WarmRehearsal({ step, bar, items, selectedIndex, pill, scheme }: { step: number; bar: BarLayout; items: BarItem[]; selectedIndex: number; pill: Rect; scheme: "light" | "dark" }) {
-  // Twice: nearly transparent, then opaque through one device pixel, since Skia's draws at opacity 1 use other pipelines.
+  // Twice: all of it at about a level, then opaque (Skia's draws at opacity 1 are others) through one device pixel.
   const opaque = step >= WARM.frames / 2;
   const u = opaque ? step - WARM.frames / 2 : step;
   const phase = Math.min(5, Math.floor((u / (WARM.frames / 2)) * 6));
   const t = (u / (WARM.frames / 2)) * 6 - phase;
+  // Lifted in place ends with the lens exactly at its lifted size, on the pixel grid (a held press: scale 1).
   const lift = [0.15 * t, Math.min(1, t * 1.5), 1, 1 - t, 0.5 * Math.sin(Math.PI * t), 0][phase];
   const across = [0, 0, t, 1, 1 - t, t][phase];
   const swell = [0, 0, Math.sin((Math.PI * t) / 2), 1 - t, 0, 0][phase];
@@ -506,11 +556,12 @@ function WarmRehearsal({ step, bar, items, selectedIndex, pill, scheme }: { step
   );
 }
 
+/** The rehearsal's frame now, if any: once per kind of bar and scheme, after the bar has been still WARM_DELAY ms. */
 export function useWarmUp(layoutKey: string, busy: boolean): number | null {
   const [warmed, setWarmed] = useState<string | null>(null);
   const [warming, setWarming] = useState<number | null>(null);
   useEffect(() => {
-    if (busy || warmed === layoutKey) return;
+    if (busy || warmed === layoutKey || new URLSearchParams(window.location.search).has("nowarm")) return;
     let frame = 0;
     let count = 0;
     let passes = 0;
@@ -563,9 +614,15 @@ export function useWarmUp(layoutKey: string, busy: boolean): number | null {
 }
 
 /**
- * The ink and the lens are siblings of the glass, not inside it: blending inside the glass's isolated group would cut
- * its backdrop filter off from the page. The lens's element stays mounted, its filter off without glass, so Chrome
- * compiles that filter during the rehearsal, not on the first touch.
+ * The bar, bottom to top: the platter's glass; the gray selection fill; the
+ * ink (icons, titles, badges; laid out in the platter as it swells), black
+ * outside the lens and the selected color inside it, magnified with the
+ * lift; the lens, clear glass refracting all of that (lens.ts); and the
+ * touch targets. The ink and the lens are siblings of the glass, not inside
+ * it: blending inside the glass's isolated group would cut its backdrop
+ * filter off from the page. The lens's element is always there, its refraction
+ * scaled by the glass, its filter off with no glass, so it is never shown from a
+ * stale frame; Chrome compiles the filter during the rehearsal, not on the first touch.
  */
 export function BarContents({
   bar,
@@ -586,21 +643,30 @@ export function BarContents({
   minimize,
 }: {
   bar: BarLayout;
+  /** The bar's other layout (stacked ⇄ inline), whose glyph images are drawn ahead, so a rotation has them at once. */
   alternate?: BarLayout | null;
   items: BarItem[];
   selectedIndex: number;
+  /** Minimizing (`m` 0 → 1): the bar's glass shrinks into the selected tab's circle as its ink fades. */
   minimize?: { m: number; screen: { width: number; height: number } };
+  /** The selection: the gray fill and the lens (TabView coordinates). */
   pill: Rect;
   pillAlpha?: number;
+  /** The lens's lift, 0 (at rest) to 1 (lifted): its copy's magnification. */
   lift?: number;
+  /** How much of the lens's glass shows (refraction, rim, shadow; lens.ts lensGlass), 0-1; the lift by default. */
   glass?: number;
-  /** The rehearsal's alpha, on every layer: a group opacity would make a backdrop root and cut the filters off. */
+  /** The warm-up's bar (WarmRehearsal): every layer at this alpha, over the page as they are in a touch, no group. */
   ghost?: number;
+  /** The Duo's strip, widened and titled while touched (STRIP_EXPAND), 0-1. */
   stripExpand?: number;
+  /** The press glow: its level (0-1) and the finger (TabView coordinates; `moved` pt from where it came down). */
   glow?: { level: number; x: number; y: number; moved: number };
+  /** iOS swells the platter while the selection moves, and shifts it toward a dragging finger (pt). */
   platterGrowth?: { dw: number; dh: number; dx?: number; dy?: number };
   scheme: "light" | "dark";
   onSelect?: (value: string | number) => void;
+  /** Pointer handlers for the bar (touches, drags); clicks on the buttons then only come from the keyboard. */
   pointer?: {
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
     onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
@@ -618,17 +684,17 @@ export function BarContents({
     x: (platterGrowth.dx ?? 0) + (frame.x + frame.width / 2 - origin.width / 2) * (sx - 1),
     y: (platterGrowth.dy ?? 0) + (frame.y + frame.height / 2 - origin.height / 2) * (sy - 1),
   }));
+  // The strip's icons rise as its titles come in.
   const inkOffsets = stripExpand > 0 ? offsets.map((o) => ({ x: o.x, y: o.y - STRIP_EXPAND.iconRise * stripExpand })) : offsets;
   const lens = { x: pill.x - origin.x, y: pill.y - origin.y, width: pill.width, height: pill.height };
   const ink = INK[scheme];
   const dimmed = useTintDimmed();
-  const a11y = useTabA11y();
   const pillId = `pill-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const filters = useTabFilters();
   const shrink = minimize && minimize.m > 0 ? barMinimizeState(bar, minimize.screen, minimize.m) : null;
   const inkAlpha = shrink ? shrink.inkAlpha : 1;
-  // The glyph copy is drawn magnified about each button and placed so the lens's refraction takes it there. The lens
-  // never shows anything from past its edge, so the ink is clipped to it.
+  // The glyph copy is drawn magnified 1.16× about each button (iOS's copy in the lens), placed and stretched
+  // so the lens's refraction takes it there (`unwarp`, lens.ts); the lens never shows anything from past its
+  // edge (its rim samples inward), so the ink is clipped to it.
   const magnify = 1 + LENS_MAGNIFY * lift;
   const [glyphs, setGlyphs] = useState<GlyphImage[] | null>(null);
   const maps = useLensMaps(liftedSize(bar.items[selectedIndex] ?? bar.items[0], bar.kind === "vertical"));
@@ -640,10 +706,11 @@ export function BarContents({
     : platterGrowth.dw || platterGrowth.dh || platterGrowth.dx || platterGrowth.dy
       ? `translate(${platterGrowth.dx ?? 0}px, ${platterGrowth.dy ?? 0}px) scale(${sx}, ${sy})`
       : undefined;
-  // iOS brightens the whole platter, glyphs and all, by a few added levels, more around the finger; the lens's copy
-  // stays crisp.
+  // The press glow: iOS brightens the whole platter, glyphs and all, by a few levels (added, not white over
+  // it), more around the finger; under the lens's copy, which stays crisp.
   const glowLayer = () => {
     if (!glow || glow.level <= 0 || inkAlpha <= 0) return null;
+    // The swollen (or shrinking) platter, in the layer: where the glow goes, without a transform.
     const shape = shrink
       ? { x: shrink.rect.x - origin.x, y: shrink.rect.y - origin.y, width: shrink.rect.width, height: shrink.rect.height }
       : { x: origin.width / 2 + (platterGrowth.dx ?? 0) - (origin.width * sx) / 2, y: origin.height / 2 + (platterGrowth.dy ?? 0) - (origin.height * sy) / 2, width: origin.width * sx, height: origin.height * sy };
@@ -676,11 +743,10 @@ export function BarContents({
           width: pill.width,
           height: pill.height,
           borderRadius: radius,
-          ...(filters ? { backdropFilter: `url(#${pillId})` } : { background: PILL_FILL[scheme] }),
+          backdropFilter: `url(#${pillId})`,
           opacity: pillAlpha * inkAlpha * (ghost ?? 1),
         }}
       >
-        {filters ? (
         <svg className="tab-bar__defs" width="0" height="0" aria-hidden="true">
           <SrgbFilter id={pillId}>
             <feGaussianBlur stdDeviation={PILL_BLUR} edgeMode="duplicate" />
@@ -695,7 +761,6 @@ export function BarContents({
             )}
           </SrgbFilter>
         </svg>
-        ) : null}
       </div>
       <div
         className="tab-bar__layer"
@@ -768,7 +833,7 @@ export function BarContents({
           ) : null,
         )}
       </div>
-      {maps && filters ? (
+      {maps ? (
         <LensShadow rect={pill} maps={maps} alpha={inkAlpha > 0 ? glass * (ghost ?? 1) : 0} />
       ) : null}
       <LensLayer rect={pill} maps={maps} lift={inkAlpha > 0 ? glass : 0} alpha={ghost} />
@@ -780,6 +845,7 @@ export function BarContents({
           alpha={ghost}
           scheme={scheme}
           glyphs={glyphs.map((glyph, i) => {
+            // Each button's copy: where the swollen platter puts it, `magnify` about its centre (TabView coordinates).
             const frame = frames[i];
             const { width, height } = glyph.box;
             const cx = origin.x + frame.x + glyph.box.x + width / 2 + offsets[i].x;
@@ -802,10 +868,6 @@ export function BarContents({
       ) : null}
       <div
         className="tab-bar__layer tab-bar__hits"
-        role={onSelect ? "tablist" : undefined}
-        aria-label={onSelect ? a11y?.label : undefined}
-        aria-orientation={onSelect && bar.kind === "vertical" ? "vertical" : undefined}
-        onKeyDown={onSelect ? tablistKeyDown : undefined}
         style={{ left: origin.x, top: origin.y, width: origin.width, height: origin.height, touchAction: pointer ? "none" : undefined, visibility: inkAlpha <= 0 ? "hidden" : undefined }}
         {...pointer}
       >
@@ -814,13 +876,9 @@ export function BarContents({
               <button
                 key={`hit-${i}`}
                 type="button"
-                role="tab"
-                id={a11y?.tabId(items[i].value)}
-                aria-controls={a11y && items[i].value !== MORE_VALUE ? a11y.panelId(items[i].value) : undefined}
-                aria-selected={i === selectedIndex}
-                tabIndex={i === selectedIndex ? 0 : -1}
                 className="tab-bar__hit"
                 aria-label={items[i].title}
+                aria-current={i === selectedIndex ? "page" : undefined}
                 style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
                 // With pointer handlers, a pointer's click was already handled as a touch: only keyboard clicks (detail 0) select here.
                 onClick={(event) => {
@@ -834,6 +892,7 @@ export function BarContents({
   );
 }
 
+/** A bar item's frame in its platter's coordinates. */
 function localFrame(frame: ItemFrame, origin: { x: number; y: number }): ItemFrame {
   return {
     ...frame,
@@ -846,18 +905,20 @@ function localFrame(frame: ItemFrame, origin: { x: number; y: number }): ItemFra
   };
 }
 
+/** The lifted lens's size for a button (iOS's lens bounds; its deformation is a scale on them). */
 const liftedSize = (button: { width: number; height: number }, vertical = false) =>
   vertical
-    ? // The widened strip's near-round shape, as iOS has it for most of a drag, not a scaled tall capsule's caps.
+    ? // As the strip has widened, as it is for most of a drag: the near-round shape iOS has by then, not a scaled tall capsule's caps.
       { width: button.width + DUO_DRAG.liftHeight + STRIP_EXPAND.lensWidth, height: button.height + DUO_DRAG.liftWidth }
     : {
         width: button.width * (DRAG.liftWidth / 95),
         height: button.height * (DRAG.liftHeight / 54),
       };
 
+/** Red and half of green; blue and the other half (opaque): added, the two displaced images make one. */
 /**
- * iOS's spectrum is continuous: each sample takes `SPECTRUM_BLEED` of its neighbour's channel, giving tan and navy
- * where three pure samples give yellow and cyan. The rows sum to white.
+ * What each of the three samples gives the picture: red and blue from their own, with `SPECTRUM_BLEED` of each channel from its neighbour
+ * (iOS's spectrum is continuous, its colours tan and navy where three pure samples give yellow and cyan). The rows sum to white.
  */
 const SPECTRUM_BLEED = 0.12;
 const CHANNEL_ROWS = (() => {
@@ -866,12 +927,16 @@ const CHANNEL_ROWS = (() => {
   return [row(1 - b, b, 0), row(b, 1 - 2 * b, b), row(0, b, 1 - b)];
 })();
 
-/** Measured on iOS: the lifted lens's shadow is its capsule grown `grow`, `below` pt down, blurred σ `sigma`, at `alpha` black. */
+/**
+ * The lifted lens's shadow (pt; alpha at full lift), fit to the simulator over white past the platter (tools/scratch/shadow_fit2.py,
+ * six shots, light and dark, 0.93 levels rms): the lens's capsule grown `grow`, `below` down, blurred σ `sigma`, 4.5% black.
+ */
 const LENS_SHADOW = { below: 6.5, grow: 5, sigma: 2, alpha: 0.045 };
 
 /**
- * Rastered once on a layer of its own, then only moved: a box resized each frame is a blur mask per frame and one more
- * pipeline the first touch has to build.
+ * iOS's lifted lens casts a soft shadow of its own shape, down and out; a box's shadow, so never inside it. Rastered once on a layer of its own,
+ * then only moved: as a box resized each frame it was a blur mask per frame, and a pipeline a touch had to build (first tap's freeze on a cold
+ * Metal cache 88 -> 175 ms).
  */
 export function LensShadow({ rect, maps, alpha, shadow = LENS_SHADOW }: { rect: Rect; maps: LensMaps; alpha: number; shadow?: { below: number; grow: number; sigma: number; alpha: number } }) {
   const width = maps.width - 2 * LENS_MARGIN;
@@ -891,10 +956,15 @@ export function LensShadow({ rect, maps, alpha, shadow = LENS_SHADOW }: { rect: 
   );
 }
 
-/** Measured on iOS: levels added at full glow, `base` all over and `spot` more at the finger (σ `sigma` pt). */
+/**
+ * The platter's press glow (pt; levels added at full glow): `base` all over, `spot` more at the finger
+ * (σ pt), spreading and dimming as it travels like a button's (container/motion.ts). Measured on the
+ * simulator (tools/lensfix/glow_specs.py): +11 to +12 whatever is under it (black 100 → 111, dark over
+ * white 181 → 193, light over white 241 → 252, glyphs 0 → 11), ~+16 77 pt from the finger.
+ */
 const PRESS_GLOW = { base: 11.5, spot: 12, sigma: 51 };
 
-/** A Gaussian spot drawn once, in gray so it is the same in sRGB and P3. */
+/** The glow's spot: e^(-u^2 / 2) over u = 0-3.2 from the center, once for all (gray, the same in sRGB and P3). */
 let glowSpot: string | null = null;
 function glowSpotImage() {
   if (glowSpot) return glowSpot;
@@ -918,12 +988,12 @@ function glowSpotImage() {
 }
 
 /**
- * Levels added in a backdrop filter. `mix-blend-mode: plus-lighter` draws the same but stalls Chrome's GPU process for
- * ~350 ms on a process's first press.
+ * The press glow: levels added to what is under it, in a backdrop filter. `mix-blend-mode: plus-lighter` draws the same
+ * and stalled the GPU process 340-400 ms, once a process, on the first press or the next (8 of 8 runs in Chrome for
+ * Testing; hiding the glow, 0 of 8), whatever had been drawn ahead of it.
  */
 function PressGlow({ shape, x, y, moved, scale, opacity }: { shape: Rect; x: number; y: number; moved: number; scale: number; opacity: number }) {
   const id = `glow-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  if (!useTabFilters()) return null;
   // A filter's box on whole points: transformed or off the grid, it resamples what is under it, softening every edge.
   const left = Math.floor(shape.x);
   const top = Math.floor(shape.y);
@@ -952,12 +1022,11 @@ function PressGlow({ shape, x, y, moved, scale, opacity }: { shape: Rect; x: num
 }
 
 /**
- * Measured on iOS: the iPad's press glow adds `levels` all over the platter. Its slight extra spot at the finger is left
- * out: a moving spot would rebuild the filter every frame.
+ * The iPad bar's press glow: `levels` added all over the platter, ink and all, in a filter that never changes (iOS: +13 whatever is under it, over black, gray, dark over
+ * white; only ~+3 more near the finger, left out: a spot that moves is a filter rebuilt every frame).
  */
 export function FlatGlow({ shape, levels, opacity }: { shape: Rect; levels: number; opacity: number }) {
   const id = `glow-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  if (!useTabFilters()) return null;
   const left = Math.floor(shape.x);
   const top = Math.floor(shape.y);
   const width = Math.ceil(shape.x + shape.width) - left;
@@ -976,20 +1045,25 @@ export function FlatGlow({ shape, levels, opacity }: { shape: Rect; levels: numb
   );
 }
 
+/** `?lensoff=1`: the lens without refraction (what it refracts, for fitting it: tools/tabfix/fit_lens.py). */
+const lensDebugStrength = () => (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("lensoff") ? 0 : 1);
+
 /** The lens's maps are drawn at this resolution (px per pt), whatever the display's. */
 const LENS_DSF = 3;
 
-/** Drawn in a worker once per whole-pt size, so a live resize reuses them. */
+/**
+ * The lens: clear glass as a backdrop filter over everything of the bar under
+ * it (lens.ts), at `rect`. Its maps are for `base` (the lifted size, where the
+ * refraction shows most), scaled onto the lens, and its strength is `lift`.
+ */
+/** The lens's maps for `base` (the lifted size), drawn in a worker once per size (whole pt, so a live resize reuses them). */
 export function useLensMaps(base: { width: number; height: number }, optics: LensOptics = LENS_OPTICS): LensMaps | null {
   const width = Math.round(base.width);
   const height = Math.round(base.height);
   const [maps, setMaps] = useState<LensMaps | null>(null);
   useEffect(() => {
     let live = true;
-    lensMaps(width, height, LENS_DSF, optics).then(
-      (next) => live && setMaps(next),
-      () => {},
-    );
+    lensMaps(width, height, LENS_DSF, optics).then((next) => live && setMaps(next));
     return () => {
       live = false;
     };
@@ -997,9 +1071,13 @@ export function useLensMaps(base: { width: number; height: number }, optics: Len
   return maps;
 }
 
+/** A lens's capsule before its stretch (iOS's bounds, which change with the cell under it). */
 export type LensShape = { width: number; height: number };
 
-/** A capsule's maps are the same all along between its caps, so one wider capsule's maps draw any width, only the stretch bending the caps. */
+/**
+ * A capsule of any width from the maps of one wider capsule, which are the same all along between its caps: the maps at the lens's height (as iOS's SDF, a true
+ * capsule), only the stretch bending the caps.
+ */
 function lensCaps(rect: Rect, shape: LensShape, maps: LensMaps) {
   const width = maps.width - 2 * LENS_MARGIN;
   const height = maps.height - 2 * LENS_MARGIN;
@@ -1009,8 +1087,9 @@ function lensCaps(rect: Rect, shape: LensShape, maps: LensMaps) {
   return { sx, sy, height };
 }
 
+/** Where a lens (or its copy) layer goes for `rect`: the maps' box, centred on it, scaled to it. */
 function lensBox(rect: Rect, maps: LensMaps) {
-  // The maps' own size: a new size's may still be on their way.
+  // The maps' own size (a new size's may still be on their way: these are scaled meanwhile).
   const sx = rect.width / (maps.width - 2 * LENS_MARGIN);
   const sy = rect.height / (maps.height - 2 * LENS_MARGIN);
   return {
@@ -1030,25 +1109,26 @@ function lensBox(rect: Rect, maps: LensMaps) {
 
 export function LensLayer({ rect, maps, lift, alpha, shape, softness = LENS_OPTICS.softness }: { rect: Rect; maps: LensMaps | null; lift: number; alpha?: number; shape?: LensShape; softness?: readonly number[] }) {
   const id = `lens-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  // Chrome converts a coloured displacement map into a P3 display's space before reading it, so x and y leak into each
-  // other and shrink. Each map is converted the other way first.
+  // Chrome converts a coloured displacement map into a P3 display's before reading it, so x and y leak into each other and x
+  // shrinks about 20% (tools/lensfix/crosstalk.py). Each map is converted the other way first (lens.ts MAP_SPAN keeps it in gamut).
   const p3 = useFilterSpace() === "p3";
-  if (!useTabFilters() || !maps) return null;
-  const strength = maps.scale * lift;
+  if (!maps) return null;
+  const strength = maps.scale * lift * lensDebugStrength();
   // The maps reach past the filter's box (as drawn), so its edge pixels are the maps' (neutral) inside, not
   // blended with transparent past them (a seam all around the box).
   const bleed = { x: -LENS_BLEED, y: -LENS_BLEED, width: maps.width + 2 * LENS_BLEED, height: maps.height + 2 * LENS_BLEED };
-  // No filter without glass: Chrome would run every pass of it whenever what is under it changes. The rehearsal has
-  // compiled its pipelines.
+  // No filter without glass: nothing to show, and Chrome would run every pass of it whenever what is under it
+  // changes (an expand: ~84 fps with it, 105 without). The rehearsal has compiled its pipelines.
   const look = { backdropFilter: lift > 0 ? `url(#${id})` : undefined, opacity: alpha };
-  // A true capsule whatever its width: each cap's half a layer of its own over a filter that never changes, placed by
-  // transform, cut by a clip where the two meet. A filter whose images move every frame costs far more.
+  // A true capsule whatever its width: each cap's half a layer of its own over a filter that doesn't change (a filter whose images move every frame took the bar to
+  // ~65 fps), placed by transform, cut by a clip where the two meet.
   const caps = shape ? lensCaps(rect, shape, maps) : null;
-  // `cap`: this layer reads nothing of the other under it. Its first 2 pt of input are cut, and what's sampled there or
-  // past its edge reads its own next pt, shifted there, as far as the dispersion samples across the join.
+  // `cap`: this layer reads nothing of the other under it: its first 2 pt of input are cut, and what's sampled there or past its edge reads its own next pt, shifted there
+  // (dispersion samples along the rim, across the join, as far as this).
   const past = 12;
   const lensFilter = (filterId: string, boxWidth: number, bleed: { x: number; y: number; width: number; height: number }, cap = false) => (
         <filter id={filterId} x={cap ? -past : 0} y="0" width={boxWidth + (cap ? past : 0)} height={maps.height} filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
+          {/* Red's displacement and blue's (green the mean of the two): two passes. */}
           <feImage href={maps.redX} {...bleed} preserveAspectRatio="none" result="redX" />
           <feImage href={maps.redY} {...bleed} preserveAspectRatio="none" result="redY" />
           <feColorMatrix in="redX" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="redR" />
@@ -1061,7 +1141,8 @@ export function LensLayer({ rect, maps, lift, alpha, shape, softness = LENS_OPTI
           <feColorMatrix in="blueY" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="blueG" />
           <feComposite in="blueR" in2="blueG" operator="arithmetic" k2="1" k3="1" result={p3 ? "blueEncoded" : "blueMap"} />
           {p3 ? <feColorMatrix in="blueEncoded" colorInterpolationFilters="linearRGB" type="matrix" values={P3_TO_SRGB} result="blueMap" /> : null}
-          {/* A third sample, green at its own place: with only two, every edge the rim magnifies breaks into blocks of orange and blue. */}
+          {/* Green at its own place (halfway between red's and blue's maps): three passes, a continuous spectrum
+              at every edge the rim magnifies (two gave blocks of orange and blue). */}
           <feImage href={maps.greenX} {...bleed} preserveAspectRatio="none" result="greenX" />
           <feImage href={maps.greenY} {...bleed} preserveAspectRatio="none" result="greenY" />
           <feColorMatrix in="greenX" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="greenR" />
@@ -1088,9 +1169,12 @@ export function LensLayer({ rect, maps, lift, alpha, shape, softness = LENS_OPTI
           <feColorMatrix in="near" type="matrix" values={CHANNEL_ROWS[2]} result="nearBlue" />
           <feComposite in="farRed" in2="midGreen" operator="arithmetic" k2="1" k3="1" result="redGreen" />
           <feComposite in="redGreen" in2="nearBlue" operator="arithmetic" k2="1" k3="1" result="sharp" />
-          {/* Chrome's displacement takes the nearest pixel where iOS samples smoothly, so blur mostly across, the way the dispersion
-              runs. The whole box: masking the blur to the rim band costs five passes instead of one. */}
+          {/* Softened (iOS samples the magnified rim smoothly; Chrome takes the nearest pixel), mostly across, the
+              way the dispersion runs, so the three samples grade into one spectrum: the whole box, which costs one
+              blur (masking it to the rim band cost five passes), with the glass: nothing at rest, where the selected
+              ink lies under this layer. */}
           <feGaussianBlur in="sharp" stdDeviation={`${softness[0] * lift} ${softness[1] * lift}`} edgeMode="duplicate" result="refracted" />
+          {/* The outline and the thin-film ring inside it (colours, which Chrome manages into the display's), over the refraction as it lifts. */}
           <feImage href={maps.ring} {...bleed} preserveAspectRatio="none" result="ringImage" />
           <feColorMatrix in="ringImage" type="matrix" values={`${lift} 0 0 0 0  0 ${lift} 0 0 0  0 0 ${lift} 0 0  0 0 0 0 1`} result="ring" />
           <feBlend in="refracted" in2="ring" mode="difference" result="ringed" />
@@ -1114,16 +1198,16 @@ export function LensLayer({ rect, maps, lift, alpha, shape, softness = LENS_OPTI
   );
 }
 
-/** The right cap's box starts this far (pt) before where the layers meet. */
+/** The right cap's own box: from a little before the cap to past the maps' end. It starts this far (pt) before where the layers meet. */
 const LENS_CAP_LEAD = 1;
 const LENS_CAP_BOX = (maps: LensMaps) => (maps.height - 2 * LENS_MARGIN) / 2 + 4 + LENS_MARGIN + LENS_CAP_LEAD;
-/** How much of the cap box's input (pt, from its left) it doesn't read: as far as the other layer reaches past the join. */
+/** How much of what's under the cap's box (pt, from its left) it doesn't read: as far as the other layer can reach, past where they meet. */
 const LENS_CAP_CUT = LENS_CAP_LEAD + 1.5;
 
 /**
- * The cap's small box never changes size and never reads what the other layer drew, which would refract it twice. The
- * other layer reaches 1 pt past the join: with less, at some fractional positions the two miss and a column of page
- * shows unrefracted.
+ * The lens's two layers. The cap's small box never changes size and never reads what the other drew, which would refract that twice (dispersion samples along the rim,
+ * across the join), and the other, under it, reaches 1 pt past where they meet: each layer's edge lands on its own fractional pixel, and with less, at some positions the two just
+ * missed, a column of unrefracted page (30%).
  */
 function LensCaps({ rect, maps, caps, look, cap }: { rect: Rect; maps: LensMaps; caps: ReturnType<typeof lensCaps>; look: CSSProperties; cap: CSSProperties }) {
   const { sx, sy, height } = caps;
@@ -1149,9 +1233,13 @@ function LensCaps({ rect, maps, caps, look, cap }: { rect: Rect; maps: LensMaps;
 }
 
 /**
- * The copy of the tab buttons over the lens's glass, with a field of its own: iOS draws it over the glass, not
- * refracted by it. Its colour is the selected ink from what is under it, its shape the glyph images through the
- * copy's displacement in a static filter.
+ * The copy of the tab buttons over the lens's glass (iOS draws it there with
+ * a field of its own: magnified hard toward the rim, where the glass under it
+ * shrinks; lens.ts copy*). Its colour is the selected ink's, from what is
+ * under it (`inkMatrix` as a backdrop filter); its shape a mask: the glyph
+ * images, placed each frame, through the copy's displacement (a static filter
+ * in the lens's box, which moves with it). It comes in with the glass, as the
+ * copy under the lens (SelectedInk) gives way.
  */
 const PLAIN_INK = { light: "0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1", dark: "0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0 1" };
 
@@ -1172,21 +1260,24 @@ export function CopyLayer({
   glass: number;
   alpha?: number;
   scheme: "light" | "dark";
+  /** Each button's glyph image and where it is drawn (TabView coordinates). */
   glyphs: { url: string; x: number; y: number; width: number; height: number }[];
-  /** Titles drawn as text (the Duo strip's images have none), centred on (x, y). */
+  /** Titles drawn as text (the Duo strip's, whose images have none), centred on (x, y) (TabView coordinates). */
   titles?: { text: string; x: number; y: number; size: number; sizeY?: number; weight: number; alpha: number }[];
 }) {
   const id = `copy-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const p3 = useFilterSpace() === "p3";
   const allTitles = useTitleImages(titles);
-  if (!useTabFilters() || !maps) return null;
+  if (!maps) return null;
   const box = lensBox(rect, maps);
+  // TabView coordinates into the layer's own.
   const cx = rect.x + rect.width / 2;
   const cy = rect.y + rect.height / 2;
   const local = (x: number, y: number) => ({ x: maps.width / 2 + (x - cx) / box.sx, y: maps.height / 2 + (y - cy) / box.sy });
   const bleed = { x: -LENS_BLEED, y: -LENS_BLEED, width: maps.width + 2 * LENS_BLEED, height: maps.height + 2 * LENS_BLEED };
   const area = { x: 0, y: 0, width: maps.width, height: maps.height };
-  // Only what reaches the box: a filter's images all go to the GPU process every frame it changes.
+  // Only what reaches the box: a filter's images all go over to the GPU process every frame it changes (all four glyphs
+  // made ~50 frames of a drag late).
   const reaches = (x: number, y: number, width: number, height: number) => {
     const at = local(x, y);
     return at.x < maps.width && at.y < maps.height && at.x + width / box.sx > 0 && at.y + height / box.sy > 0;
@@ -1226,15 +1317,15 @@ export function CopyLayer({
           <feColorMatrix in="copyY" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="copyG" />
           <feComposite in="copyR" in2="copyG" operator="arithmetic" k2="1" k3="1" result={p3 ? "copyEncoded" : "copyMap"} />
           {p3 ? <feColorMatrix in="copyEncoded" colorInterpolationFilters="linearRGB" type="matrix" values={P3_TO_SRGB} result="copyMap" /> : null}
-          <feDisplacementMap in="shapes" in2="copyMap" scale={maps.copyScale * glass} xChannelSelector="R" yChannelSelector="G" result="sharp" />
-          {/* Chrome's displacement takes the nearest pixel where iOS samples smoothly. */}
+          <feDisplacementMap in="shapes" in2="copyMap" scale={maps.copyScale * glass * lensDebugStrength()} xChannelSelector="R" yChannelSelector="G" result="sharp" />
+          {/* Softened along the rim, where it is magnified (iOS's curls are smooth; Chrome takes the nearest pixel). */}
           <feGaussianBlur in="sharp" stdDeviation={LENS_OPTICS.copySoftness} result="soft" />
           <feImage href={maps.band} {...bleed} preserveAspectRatio="none" result="band" />
           <feComposite in="soft" in2="band" operator="in" result="softBand" />
           <feComposite in="sharp" in2="band" operator="out" result="sharpInside" />
           <feComposite in="softBand" in2="sharpInside" operator="arithmetic" k2="1" k3="1" result="warped" />
-          {/* The ink only through the shapes, in one filter: a CSS mask is a tile of its own, and some Chromium builds draw the
-              whole lens solid without this. */}
+          {/* The ink only through the shapes, in one filter: no way to draw it without them (a CSS mask is a tile of its own,
+              and without it some Chromium builds drew the whole lens solid blue). */}
           <feComposite in="ink" in2="warped" operator="in" />
         </SrgbFilter>
       </svg>
@@ -1252,9 +1343,17 @@ export function CopyLayer({
 }
 
 /**
- * One small layer per button, its glyphs an image in a filter that never changes; the swell, the magnification and the
- * lens are a transform and a clip, so a moving lens re-renders no filter. A CSS mask with a moving clip is rasterized
- * only where the pill had been and draws solid ink elsewhere.
+ * The selected copy of every icon and title: the color under the glyphs
+ * through `inkMatrix` (a backdrop filter), cut to the glyph shapes inside the
+ * filter, inside the lens. One small layer per button, its glyphs an image of
+ * their own (`useGlyphImages`) in a filter that never changes; where the
+ * swollen platter puts the button and the magnification (iOS magnifies its
+ * copy of the buttons in the lens 1.16× as it lifts, about each button's
+ * center) are a CSS transform, and the lens a clip in the layer's own
+ * coordinates, so a moving lens re-renders no filter (a filter whose images
+ * move every frame took the bar to ~65 fps). Buttons the lens doesn't touch
+ * draw nothing. A CSS mask with its clip moving was only rasterized where the
+ * pill had been, so the moving lens came out solid ink elsewhere.
  */
 function SelectedInk({
   dimmed,
@@ -1270,26 +1369,31 @@ function SelectedInk({
   clipPath,
   onGlyphs,
 }: {
+  /** A presentation is up (UIKit's tint adjustment). */
   dimmed: boolean;
   frames: ItemFrame[];
   offsets: { x: number; y: number }[];
+  /** The glyphs' magnification, about each button's centre. */
   magnify: number;
+  /** How much of it shows: it gives way to the copy over the glass (CopyLayer) as the glass comes up. */
   fade: number;
   items: BarItem[];
   bar: BarLayout;
   alternate?: BarLayout | null;
   scheme: "light" | "dark";
+  /** The lens, in the platter's coordinates. */
   lens: Rect;
+  /** The lens as a clip of the whole layer (the fallback's). */
   clipPath: string;
+  /** Told the glyph images (the copy over the glass draws the same). */
   onGlyphs: (glyphs: GlyphImage[] | null) => void;
 }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const source = useRef<SVGGElement>(null);
-  const filters = useTabFilters();
-  const drawn = useGlyphImages(source, frames, items, bar);
-  const glyphs = filters ? drawn : null;
+  const glyphs = useGlyphImages(source, frames, items, bar);
   useEffect(() => onGlyphs(glyphs), [glyphs, onGlyphs]);
   const radius = lens.height / 2;
+  // Drawn ahead (and kept in the cache): the other layout's images, for a rotation or a resize across layouts.
   const alternateFrames = useMemo(() => (alternate ? alternate.items.map((frame) => localFrame(frame, alternate.platter)) : null), [alternate]);
   useGlyphImages(source, alternateFrames, items, alternate ?? null);
   return (
@@ -1313,6 +1417,7 @@ function SelectedInk({
               </SrgbFilter>
             ))
           : null}
+        {/* The icons, rendered once to be drawn into the glyph images. */}
         <g ref={source}>
           {items.map((item, i) => (
             <svg key={i} width={24} height={24} viewBox="0 0 24 24" overflow="visible" style={{ color: "#fff" }}>
@@ -1324,9 +1429,11 @@ function SelectedInk({
       {glyphs ? (
         glyphs.map((glyph, i) => {
           const frame = frames[i];
+          // The layer's box at rest, and where the transform takes it.
           const left = frame.x + glyph.box.x;
           const top = frame.y + glyph.box.y;
           const { width, height } = glyph.box;
+          // Where the swollen platter puts the button, at `magnify` (iOS: the copy at the button, 1.16×).
           const bx = left + width / 2 + offsets[i].x;
           const by = top + height / 2 + offsets[i].y;
           const cx = bx;
@@ -1337,6 +1444,7 @@ function SelectedInk({
           const inkY = cy - (height / 2) * k + glyph.ink.y * k - 1;
           const touches = lens.x < inkX + glyph.ink.width * k + 2 && inkX < lens.x + lens.width && lens.y < inkY + glyph.ink.height * k + 2 && inkY < lens.y + lens.height;
           if (!touches || fade <= 0) return null;
+          // The lens, in the layer's own (untransformed) coordinates.
           const lx = (lens.x - cx) / k + width / 2;
           const ly = (lens.y - cy) / k + height / 2;
           const lw = lens.width / k;
@@ -1367,7 +1475,7 @@ function SelectedInk({
   );
 }
 
-/** Sampled on iOS: the ink's level while a presentation is up. */
+/** While a presentation is up (real tab, sampled: unselected 8 -> 53 on the pill's 229, selected blue -> 177). */
 const DIMMED_INK = 0.8;
 const DIMMED_SELECTED = { light: "0 0 0 0 .694  0 0 0 0 .694  0 0 0 0 .698  0 0 0 1 0", dark: "0 0 0 0 .376  0 0 0 0 .376  0 0 0 0 .38  0 0 0 1 0" };
 
@@ -1379,18 +1487,22 @@ const GLYPH_PAD = 6;
 
 type GlyphImage = { url: string; box: { x: number; y: number; width: number; height: number }; ink: { x: number; y: number; width: number; height: number } };
 
+/** Images by everything drawn in them, kept for the page's life (a few per tab and layout). */
 const glyphCache = new Map<string, Promise<GlyphImage>>();
 
 /**
- * White on transparent: the filter uses only the alpha, which Chrome does not colour-manage. Cached by what they draw,
- * so a bar that only moves never waits; null while this layout's are drawing.
+ * Each button's icon and selected title in white on transparent, at the
+ * device's pixel density, as an image URL (the filter uses its alpha, which
+ * Chrome does not color-manage), with its box relative to the button's
+ * frame. Titles are drawn with the page's Inter, like the SVG text they
+ * replace: UIKit's baseline, one ascender below the top. Images are cached
+ * by what they draw, so a bar that only moves (a resize) never waits; null
+ * while this layout's are drawing.
  */
 function useGlyphImages(source: RefObject<SVGGElement | null>, frames: ItemFrame[] | null, items: BarItem[], bar: BarLayout | null) {
   const [images, setImages] = useState<{ key: string; list: GlyphImage[] } | null>(null);
-  const family = useTabFont();
   const key = frames && bar
     ? JSON.stringify([
-        family,
         frames.map((f) => [f.width, f.height, f.icon.x - f.x, f.icon.y - f.y, f.icon.size, f.selectedTitle.x - f.x, f.title.y - f.y]),
         items.map((item) => item.title),
         bar.kind,
@@ -1402,7 +1514,7 @@ function useGlyphImages(source: RefObject<SVGGElement | null>, frames: ItemFrame
     if (!frames || !bar || !key) return;
     let cancelled = false;
     const scale = Math.max(1, Math.round(window.devicePixelRatio || 1));
-    const font = `${bar.selectedTitleWeight} ${bar.titleSize}px ${family}`;
+    const font = `${bar.selectedTitleWeight} ${bar.titleSize}px Inter`;
     const icons = [...(source.current?.children ?? [])] as SVGSVGElement[];
     const made = frames.map((frame, i) => {
       const icon = icons[i] ? new XMLSerializer().serializeToString(icons[i]) : "";
@@ -1414,10 +1526,9 @@ function useGlyphImages(source: RefObject<SVGGElement | null>, frames: ItemFrame
       }
       return image;
     });
-    Promise.all(made).then(
-      (list) => !cancelled && setImages({ key, list }),
-      () => made.forEach((image) => glyphCache.forEach((cached, k) => cached === image && glyphCache.delete(k))),
-    );
+    Promise.all(made).then((list) => {
+      if (!cancelled) setImages({ key, list });
+    });
     return () => {
       cancelled = true;
     };
@@ -1463,6 +1574,7 @@ async function drawGlyphs(icon: string, title: string, frame: ItemFrame, bar: Ba
   return { url: canvas.toDataURL("image/png"), box, ink: { x: x0 / scale, y: y0 / scale, width: Math.max(0, x1 - x0) / scale, height: Math.max(0, y1 - y0) / scale } };
 }
 
+/** One copy of every icon and title, in one color, each moved by its offset (the platter's swell). */
 function Ink({
   frames,
   offsets,
@@ -1477,6 +1589,7 @@ function Ink({
   items: BarItem[];
   bar: BarLayout;
   weight: number;
+  /** Lay titles out in their selected boxes. */
   selected: boolean;
   style: CSSProperties;
 }) {
@@ -1533,7 +1646,7 @@ function place(x: number, y: number): CSSProperties {
   return { left, top, transform: `translate(${(x - left).toFixed(4)}px, ${(y - top).toFixed(4)}px)` };
 }
 
-/** iOS's More icon: three dots, 18⅔ × 6⅓ pt, measured. */
+/** The More item's icon is the system's (SF "ellipsis", 18⅔ × 6⅓ pt): three dots, measured. */
 const MORE_ICON_WIDTH = 18.67;
 
 function MoreIcon() {
@@ -1546,6 +1659,7 @@ function MoreIcon() {
   );
 }
 
+/** A capsule (radius = half the height) as an SVG path. */
 function capsulePath({ x, y, width, height }: { x: number; y: number; width: number; height: number }): string {
   const r = Math.min(height, width) / 2;
   return [
@@ -1558,27 +1672,25 @@ function capsulePath({ x, y, width, height }: { x: number; y: number; width: num
   ].join(" ");
 }
 
-export function useTextMeasure(): MeasureText | null {
-  const family = useTabFont();
-  const [ready, setReady] = useState<string | null>(null);
+/** Inter text widths, once the faces the bars use have loaded (null until then). */
+export function useInterMeasure(): MeasureText | null {
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     let cancelled = false;
-    const faces = ["400 12px", "500 12px", "500 10px", "600 10px", "400 17px", "500 17px", "600 17px"].map((face) => `${face} ${family}`);
-    const loaded = typeof document.fonts?.load === "function" ? Promise.all(faces.map((font) => document.fonts.load(font))) : Promise.resolve();
-    loaded.then(
-      () => !cancelled && setReady(family),
-      () => !cancelled && setReady(family),
-    );
+    const faces = ["400 12px Inter", "500 12px Inter", "500 10px Inter", "600 10px Inter", "400 17px Inter", "500 17px Inter", "600 17px Inter"];
+    Promise.all(faces.map((font) => document.fonts.load(font))).then(() => {
+      if (!cancelled) setReady(true);
+    });
     return () => {
       cancelled = true;
     };
-  }, [family]);
+  }, []);
   return useMemo(() => {
-    if (ready !== family) return null;
+    if (!ready) return null;
     const context = document.createElement("canvas").getContext("2d")!;
     return (text: string, weight: number, size: number) => {
-      context.font = `${weight} ${size}px ${family}`;
+      context.font = `${weight} ${size}px Inter`;
       return context.measureText(text).width;
     };
-  }, [ready, family]);
+  }, [ready]);
 }

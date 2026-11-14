@@ -1,73 +1,47 @@
 "use client";
 
-import { type AnchorHTMLAttributes, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, type Ref, useRef } from "react";
-import { useGlassSettings } from "../internal/settings";
+import { type CSSProperties, type MouseEvent, type ReactNode, useRef } from "react";
+import { useGlassSettings } from "../GlassProvider";
 import { CONTROL_COLORS } from "./metrics";
+import "./controls.css";
 
-export type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href"> & {
-  href: string;
-  tint?: string;
-  /** The label at a quarter of its colour; the anchor loses its href. */
-  disabled?: boolean;
-  /** Runs before the browser follows the link: return true when you've handled it, and it doesn't. */
-  onOpen?: (href: string) => boolean | void;
-  ref?: Ref<HTMLAnchorElement>;
+export type LinkProps = {
+  /** SwiftUI's `destination:`. */
+  destination: string;
+  /** The title, or a `Label`. Draws in the tint. */
   children?: ReactNode;
+  /** `.tint(_:)`. */
+  tint?: string;
+  /** `.disabled(_:)`: the label's color at a quarter. */
+  disabled?: boolean;
+  /** `.environment(\.openURL, ...)`: return true when you've handled it. By default a new tab opens. */
+  openURL?: (url: string) => boolean | void;
+  className?: string;
+  style?: CSSProperties;
 };
 
-/** The click handling a link's row shares with Link: run onOpen, and keep the browser from following when it was handled. */
-export function openLinkClick(event: MouseEvent, { href, disabled, onOpen }: { href: string; disabled?: boolean; onOpen?: LinkProps["onOpen"] }) {
-  if (disabled) {
-    event.preventDefault();
-    return;
-  }
-  if (event.defaultPrevented) return;
-  if (onOpen?.(href) === true) event.preventDefault();
-}
+export const openLink = (destination: string, openURL?: LinkProps["openURL"]) => {
+  if (openURL?.(destination)) return;
+  window.open(destination, "_blank", "noopener");
+};
 
-/** iOS's Link alone: a real anchor in the accent colour that dims a moment after a press and fades back from release. */
-export function Link({ href, tint, disabled = false, onOpen, className, style, children, ref, onClick, onPointerDown, onPointerUp, onPointerCancel, onPointerLeave, ...rest }: LinkProps) {
+/** SwiftUI's `Link`. In a List's row it's the row that takes the press (ui/list/List.tsx); alone, it dims while held and opens on release. */
+export function Link({ destination, children, tint, disabled = false, openURL, className, style }: LinkProps) {
   const { scheme } = useGlassSettings();
   const colors = CONTROL_COLORS[scheme];
-  const own = useRef<HTMLAnchorElement | null>(null);
+  const ref = useRef<HTMLAnchorElement>(null);
+  // As a borderless Button: dims a moment after the touch, fades back on release.
   const press = (on: boolean) => {
-    const el = own.current;
-    if (!el || disabled) return;
-    if (on) el.dataset.pressed = "";
-    else delete el.dataset.pressed;
+    if (!ref.current || disabled) return;
+    if (on) ref.current.dataset.pressed = "";
+    else delete ref.current.dataset.pressed;
   };
-  const setRef = (el: HTMLAnchorElement | null) => {
-    own.current = el;
-    if (typeof ref === "function") ref(el);
-    else if (ref) ref.current = el;
-  };
-  const released = (handler?: (event: PointerEvent<HTMLAnchorElement>) => void) => (event: PointerEvent<HTMLAnchorElement>) => {
-    handler?.(event);
-    press(false);
+  const click = (e: MouseEvent) => {
+    e.preventDefault();
+    if (!disabled) openLink(destination, openURL);
   };
   return (
-    <a
-      draggable={false}
-      {...rest}
-      ref={setRef}
-      className={`glass-link${className ? ` ${className}` : ""}`}
-      data-scheme={scheme}
-      href={disabled ? undefined : href}
-      role={disabled ? "link" : rest.role}
-      aria-disabled={disabled || undefined}
-      onClick={(event) => {
-        onClick?.(event);
-        openLinkClick(event, { href, disabled, onOpen });
-      }}
-      onPointerDown={(event) => {
-        onPointerDown?.(event);
-        if (event.button === 0) press(true);
-      }}
-      onPointerUp={released(onPointerUp)}
-      onPointerCancel={released(onPointerCancel)}
-      onPointerLeave={released(onPointerLeave)}
-      style={{ color: disabled ? colors.linkDisabled : (tint ?? colors.accent), ["--glass-link-pressed" as string]: scheme === "light" ? 0.2 : 0.4, ...(style as CSSProperties) }}
-    >
+    <a ref={ref} className={`glass-link${className ? ` ${className}` : ""}`} href={disabled ? undefined : destination} target="_blank" rel="noopener" aria-disabled={disabled || undefined} onClick={click} onPointerDown={() => press(true)} onPointerUp={() => press(false)} onPointerCancel={() => press(false)} onPointerLeave={() => press(false)} style={{ color: disabled ? colors.linkDisabled : (tint ?? colors.accent), ["--link-pressed" as string]: scheme === "light" ? 0.2 : 0.4, ...style }} draggable={false}>
       {children}
     </a>
   );

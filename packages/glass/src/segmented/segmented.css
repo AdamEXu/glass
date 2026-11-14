@@ -1,0 +1,147 @@
+/* Inter, the same files GlassDemo bundles (web/public/fonts, GlassDemo/Fonts). */
+@font-face {
+  font-family: "Inter";
+  font-weight: 400;
+  src: url("/fonts/Inter-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 500;
+  src: url("/fonts/Inter-Medium.woff2") format("woff2");
+}
+
+.glass-segmented {
+  position: relative;
+  display: block;
+  width: 100%;
+  /* SwiftUI lays it out 31 tall (intrinsic); the control itself is 32, overhanging by one at the bottom. */
+  height: calc(var(--segmented-height, 32px) - 1px);
+  border-radius: calc(var(--segmented-height, 32px) / 2);
+  font-family: var(--font-inter, Inter), system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 16px;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.glass-segmented[data-disabled] {
+  opacity: 0.5;
+}
+
+.glass-segmented__track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--segmented-height, 32px);
+  border-radius: inherit;
+  background: var(--segmented-track);
+}
+
+.glass-segmented__layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  transform-origin: center;
+}
+
+.glass-segmented__fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 14px;
+  background: var(--segmented-thumb);
+  pointer-events: none;
+  transform-origin: center;
+}
+
+.glass-segmented__labels {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--segmented-height, 32px);
+  pointer-events: none;
+}
+
+.glass-segmented__copy {
+  overflow: hidden;
+}
+
+.glass-segmented__copy-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.glass-segmented__title {
+  position: absolute;
+  top: 0;
+  height: var(--segmented-height, 32px);
+}
+
+.glass-segmented__text {
+  position: absolute;
+  inset: 0 4px;
+  line-height: var(--segmented-height, 32px);
+  text-align: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-kerning: normal;
+  font-weight: 400;
+}
+
+.glass-segmented__text[data-medium] {
+  font-weight: 500;
+}
+
+/* UIKit's own disabled title colour (no SwiftUI spelling reaches a segment). */
+.glass-segmented__title[data-off] {
+  color: var(--segmented-off);
+}
+
+.glass-segmented__radio {
+  position: absolute;
+  top: 0;
+  height: var(--segmented-height, 32px);
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: none;
+  outline: none;
+  border-radius: 14px;
+}
+
+.glass-segmented__radio:focus-visible {
+  outline: 2px solid rgba(0, 136, 255, 0.9);
+  outline-offset: -2px;
+}
+
+.glass-segmented__defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+/* Lucide, 17 pt, in the title's middle. */
+.glass-segmented__icon {
+  display: inline-block;
+  vertical-align: middle;
+  position: relative;
+  top: -1px;
+}
+
+.glass-segmented__rehearsal {
+  position: fixed;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 2147483647;
+}

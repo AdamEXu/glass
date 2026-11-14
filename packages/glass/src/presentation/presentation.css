@@ -1,0 +1,220 @@
+@font-face {
+  font-family: "Inter";
+  font-weight: 400;
+  src: url("/fonts/Inter-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 500;
+  src: url("/fonts/Inter-Medium.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 600;
+  src: url("/fonts/Inter-SemiBold.woff2") format("woff2");
+}
+
+.pres-layer {
+  position: fixed;
+  z-index: 1000;
+  overflow: hidden;
+  /* Unseen but drawn while it waits to set off, not 0: Chrome would only decode its maps on the first frame of the motion. */
+  --pres-alpha: 0.004;
+  --glass-alpha: 0.004;
+}
+
+.pres-layer[data-phase="rehearsing"] {
+  pointer-events: none;
+}
+
+.pres-dim {
+  position: absolute;
+  inset: 0;
+  opacity: var(--pres-alpha);
+}
+
+.pres-scrim {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.pres-panel {
+  position: absolute;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Under the glass, and fading with it: on the glass's own element it couldn't (opacity there would be a backdrop root). */
+.pres-shadow {
+  position: absolute;
+  inset: 0;
+  opacity: var(--pres-alpha);
+  pointer-events: none;
+}
+
+.pres-glass {
+  position: absolute !important;
+  left: 0;
+  top: 0;
+}
+
+.pres-glass > .glass-effect__content {
+  display: block;
+  font-family: Inter, sans-serif;
+  font-weight: 400;
+}
+
+.pres-ink {
+  position: relative;
+}
+
+.pres-text {
+  position: absolute;
+  opacity: var(--pres-alpha);
+}
+
+.pres-text--ink {
+  opacity: 1;
+}
+
+/* Vibrant text: its box, the filter layer over it, and the layout's text invisible under that (and read by assistive tech). */
+.pres-ink-text {
+  display: block;
+  color: transparent;
+}
+
+.pres-ink-layer {
+  position: absolute;
+  inset: 0;
+  opacity: var(--pres-alpha);
+  pointer-events: none;
+}
+
+.pres-button {
+  position: absolute;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+  touch-action: none;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pres-button:focus-visible {
+  outline: 2px solid rgb(0, 136, 255);
+  outline-offset: 1px;
+}
+
+.pres-fill {
+  position: absolute;
+  opacity: var(--pres-alpha);
+  transition: opacity 90ms linear;
+}
+
+.pres-layer:not([data-phase="open"]) .pres-fill {
+  transition: none;
+}
+
+.pres-button[data-pressed] > .pres-fill {
+  opacity: calc(var(--pres-alpha) * 0.4);
+  transition: opacity 85ms ease-out;
+}
+
+.pres-label {
+  position: relative;
+  white-space: nowrap;
+  opacity: var(--pres-alpha);
+}
+
+.pres-label--ink {
+  opacity: 1;
+  display: inline-block;
+}
+
+.pres-scroll {
+  position: relative;
+  overflow-y: auto;
+  scrollbar-width: none;
+  touch-action: pan-y;
+}
+
+.pres-field {
+  position: absolute;
+  display: block;
+}
+
+.pres-field input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  background: none;
+  outline: none;
+  padding: 0 16px;
+  font: 400 17px Inter, sans-serif;
+  opacity: var(--pres-alpha);
+}
+
+.pres-popover-content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* Fading with the panel. On a group only with no glass in it: opacity above a glass makes a backdrop root, its filter reads nothing and draws black (a color popover's header button, under 1 and at 1 by turns as the spring settles). So the pieces around glass fade, as a glass's own layers do (--glass-alpha). No specificity: a piece's own opacity wins. */
+.pres-popover-content:not(:has(.glass-effect)) {
+  opacity: var(--pres-alpha);
+}
+
+:where(.pres-popover-content:has(.glass-effect), .pres-popover-content :has(.glass-effect), .pres-popover-content .glass-effect) > :where(:not(:has(.glass-effect), .glass-effect)) {
+  opacity: var(--pres-alpha);
+}
+
+.pres-measure {
+  position: fixed;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.pres-measure [data-m="label"] {
+  margin-right: 200px;
+}
+
+.pres-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* A popover adapted to a sheet: its content in the middle of it. */
+.pres-popover-sheet {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font: 400 17px Inter, sans-serif;
+}
+
+/* Chrome lands these a device pixel off UIKit's at 3x (real tab; the fixtures' panel titles too). 2x lands right. */
+@media (min-resolution: 2.5dppx) {
+  .pres-text[role="heading"] {
+    transform: translateY(-0.33px);
+  }
+  .pres-label {
+    transform: translateY(0.33px);
+  }
+}

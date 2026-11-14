@@ -1,0 +1,122 @@
+.sheet-dim {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+}
+
+.sheet-scrim {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+/* Laid out at the window's width, scaled. Nothing from here to the glass may be a backdrop root: no opacity, clip-path, mask or filter (overflow with a radius is fine). */
+.sheet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  will-change: transform;
+}
+
+.sheet-glass {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.sheet-glass[data-look="opaque"] > .glass-effect__layer {
+  visibility: hidden;
+}
+
+/* The finger's light, over the glass, under the contents. Its opacity is safe as the fill's is: no glass under it in the tree. */
+.sheet-light {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sheet-light[data-on] {
+  opacity: 1;
+  transition: opacity var(--sheet-light-in) ease-out !important;
+}
+
+/* Opacity here is safe: it has no children, and nothing below it is under it in the tree. Shown by Sheet.tsx. */
+.sheet-opaque {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+
+.sheet-clip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  overflow: hidden;
+}
+
+.sheet-content {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+}
+
+.sheet-grabber {
+  position: absolute;
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+/* The grabber's and a card's color: what's under them moved by an offset. */
+.sheet[data-solid="0"] .list {
+  --list-page: transparent !important;
+  --list-row: transparent !important;
+}
+
+.sheet[data-solid="0"] .nav-page {
+  --nav-background: transparent !important;
+}
+
+.sheet:not([data-solid="1"]) .list-rows {
+  border-radius: var(--list-corner);
+}
+
+.sheet-content .list {
+  padding-top: var(--sheet-list-top, 35px);
+}
+
+.sheet-content .nav-page__clip {
+  border-radius: 0;
+}
+
+/* Off until content is under the bar (automatic), so nothing to draw. */
+.sheet .nav-page__edge[data-keyline-hidden] {
+  display: none;
+}
+
+.sheet-cover-dim {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Demos' row buttons. */
+.sheet-demo-link {
+  all: unset;
+  color: var(--list-accent, #08f);
+  cursor: default;
+  display: block;
+  width: 100%;
+}

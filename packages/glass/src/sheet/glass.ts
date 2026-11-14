@@ -2,7 +2,6 @@ import { acquireMaps } from "../engine/mapCache";
 import { glassFilters, stagesFor } from "../engine/filter";
 import type { ChannelMap, MaterialMaps } from "../engine/maps";
 import type { Material } from "../material";
-import { globalId } from "../internal/ids";
 
 const MARGIN = 16;
 
@@ -29,7 +28,7 @@ export function createSheetGlass(host: HTMLElement, { material, width, tall, rad
   const resolution = Math.max(1, Math.round(window.devicePixelRatio || 1));
   const margins = { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN };
   const shape = (r: number) => ({ width, height: tall, radius: r, continuous: true, lensGrid: 1, ...(tableSize ? { tableSize } : null), ...(frostSize ? { frostSize } : null) });
-  const id = `${globalId("glass-sheet")}-${Math.random().toString(36).slice(2)}`;
+  const id = `sheet-glass-${Math.random().toString(36).slice(2)}`;
   const moved: { el: Element; y: number }[] = [];
   const stretched: { el: Element; height: number }[] = [];
   const movedX: { el: Element; x: number }[] = [];

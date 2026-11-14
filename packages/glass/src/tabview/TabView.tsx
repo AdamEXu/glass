@@ -8,45 +8,43 @@ import {
   memo,
   type ReactElement,
   type ReactNode,
-  type RefObject,
-  useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
-import { useGlassSettings, useIdiom } from "../internal/settings";
-import { type NavigationHost, NavigationHostContext } from "../navigation/host";
-import { TabFontContext, useResolvedFontFamily } from "./font";
-import { DEFAULT_ICONS, TabIconsContext, type TabViewIcons } from "./icons";
-import { useScrollMinimize } from "./Minimize";
-import { MoreList, MorePushed } from "./MorePage";
+import { useGlassSettings } from "../GlassProvider";
 import { PadTabBar } from "./PadBars";
 import type { Insets } from "./padLayout";
 import { padMode } from "./padLayout";
-import { useEnvInsets } from "./safeArea";
-import { TabA11yContext } from "./a11y";
+import { useScrollMinimize } from "./Minimize";
+import { safeInsets } from "../system/safeArea";
+import { MoreList, MorePushed } from "./MorePage";
 import { MORE_VALUE, TabBar } from "./TabBar";
+import "./tabview.css";
 
-export type TabValue = string | number;
-
-export type TabProps<T extends TabValue = TabValue> = {
-  value: T;
-  label: string;
-  /** Drawn 24 px square in `currentColor`. */
+/** SwiftUI `Tab`. Its `children` is the tab's content. */
+export type TabProps<V extends string | number = string | number> = {
+  value: V;
+  title: string;
+  /** A 24pt icon, e.g. a Lucide icon. Drawn in `currentColor`. */
   icon: ReactNode;
-  /** A count or short text; 0 and "" hide it. */
+  /** `.badge(_:)`: a count or short text. 0 and empty hide it. */
   badge?: number | string;
+  /** `Tab(role: .search)`. */
   role?: "search";
+  /** `.customizationID(_:)`. */
   customizationId?: string;
-  /** `disabled`: a bare sidebar row and a dimmed bar item; `reorderable`: no checkmark, it cannot be hidden. */
+  /** `.customizationBehavior(_:for:)`: `disabled` is a bare row and a dimmed bar item, `reorderable` drops the checkmark (it can't be hidden). */
   customizationBehavior?: TabCustomizationBehavior;
-  /** `sidebarOnly` never goes to the bar; `optional` starts off the bar and keeps its capsule in a sidebar-only section. */
-  placement?: "automatic" | "pinned" | "sidebarOnly" | "optional";
-  /** `hidden`: starts off the bar, in the sidebar, and can be dragged onto it. */
+  /**
+   * `.tabPlacement(_:)`. `sidebarOnly` never goes to the bar; it and `pinned` lose their capsule if they can't be hidden either.
+   * `optional` is UIKit's `UITab.Placement` (SwiftUI has none): off the bar at first, and it keeps its capsule in a sidebar-only section, as Photos' rows do.
+   */
+  tabPlacement?: "automatic" | "pinned" | "sidebarOnly" | "optional";
+  /** `.defaultVisibility(.hidden, for: .tabBar)`: starts off the bar, in the sidebar, and can be dragged onto it. */
   defaultVisibility?: "automatic" | "hidden";
+  /** What UIKit's `UITabSidebarItem` adds in its sidebar row (Photos does; SwiftUI has no modifier for these). */
   sidebarItem?: TabSidebarItem;
   children?: ReactNode;
 };
@@ -54,30 +52,34 @@ export type TabProps<T extends TabValue = TabValue> = {
 export type TabCustomizationBehavior = "automatic" | "reorderable" | "disabled";
 
 export type TabSidebarItem = {
-  /** Shows a delete control in Edit mode; called once the row has gone. */
+  /** `UICellAccessory.delete(displayed: .whenEditing)`: the red minus. Called once the row has gone. */
   onDelete?: () => void;
-  /** An image URL drawn as is, in place of `icon`. */
+  /** The row's image, drawn as is (`UITab.image`, original rendering), in place of `icon`. */
   thumbnail?: string;
-  /** Long labels wrap to two lines and the row grows. */
+  /** `textProperties.numberOfLines = 2`: long titles wrap and the row grows. */
   wraps?: boolean;
+  /** A `.customView` accessory: the lock. */
   locked?: boolean;
-  /** No reorder control. */
+  /** No reorder control (Photos' All Albums, first in its section). */
   fixedInSection?: boolean;
 };
 
-export function Tab<T extends TabValue>(props: TabProps<T>): ReactNode {
+/** SwiftUI `Tab`: declares one tab. Rendered by `TabView`. */
+export function Tab(props: TabProps): ReactNode {
   void props;
   return null;
 }
 
 export type TabSectionProps = {
-  label: string;
+  title: string;
+  /** `.customizationID(_:)`. */
   customizationId?: string;
-  /** `sidebarOnly`: the section is not one item in the bar; its tabs can go there alone. */
-  placement?: "automatic" | "sidebarOnly";
+  /** `.tabPlacement(.sidebarOnly)`: the section isn't one item in the bar; its tabs can go there alone. */
+  tabPlacement?: "automatic" | "sidebarOnly";
   children?: ReactNode;
 };
 
+/** SwiftUI `TabSection`: groups tabs under a header in the sidebar. */
 export function TabSection(props: TabSectionProps): ReactNode {
   void props;
   return null;
@@ -85,265 +87,213 @@ export function TabSection(props: TabSectionProps): ReactNode {
 
 export type TabViewStyle = "automatic" | "sidebarAdaptable" | "tabBarOnly";
 export type TabBarMinimizeBehavior = "automatic" | "onScrollDown" | "onScrollUp" | "never";
-export type TabViewIdiom = "auto" | "phone" | "pad" | "duo";
-export type TabBarPlacement = "automatic" | "sidebar" | "tabBar";
-export type TabViewInsets = { top: number; left: number; bottom: number; right: number };
 
-export type TabViewProps<T extends TabValue> = {
-  value?: T;
-  defaultValue?: T;
-  onValueChange?: (value: T) => void;
-  /** `sidebarAdaptable`: wide pad windows show a sidebar and the top bar a sidebar toggle. */
-  variant?: TabViewStyle;
-  /** Phone only: minimize the bar into the selected tab's circle while the content scrolls. */
+/**
+ * The device the tab view runs on. SwiftUI reads these from the trait
+ * collection; on the web the page says what it is emulating. Size comes from
+ * the TabView's own box. `auto` (the default): a resizable browser window is
+ * an iPad window, so the TabView lays out as iPadOS does for a window that
+ * size (the bottom bar under 668 pt wide, the top bar or sidebar above).
+ */
+export type TabViewIdiom = "auto" | "phone" | "pad" | "duo";
+/** `.defaultTabBarPlacement(_:)` (iPhone Duo). */
+export type TabBarPlacement = "automatic" | "sidebar" | "tabBar";
+
+export type TabViewProps<V extends string | number> = {
+  selection: V;
+  onSelectionChange?: (value: V) => void;
+  /** `.tabViewStyle(_:)`. */
+  tabViewStyle?: TabViewStyle;
+  /** `.tabBarMinimizeBehavior(_:)`. */
   minimizeBehavior?: TabBarMinimizeBehavior;
-  /** Phone only: glass above the bar (a now-playing row), which moves beside the minimized bar. */
-  accessory?: ReactNode;
-  /** Default: the provider's idiom. `duo`: the foldable layouts (a vertical strip, or a floating sidebar with `placement="sidebar"`). */
+  /** `.tabViewBottomAccessory { }`. */
+  bottomAccessory?: ReactNode;
+  /** `.defaultTabBarPlacement(_:)`: on the iPhone Duo's inner screen, `.sidebar` (with `.sidebarAdaptable`) floats a sidebar. */
+  defaultTabBarPlacement?: TabBarPlacement;
   idiom?: TabViewIdiom;
-  /** Duo only, with `variant="sidebarAdaptable"`: `sidebar` floats a sidebar on the inner screen. */
-  placement?: TabBarPlacement;
-  /** Pad: the sidebar's Edit button and holding a top-bar item to customize the bar. */
-  customizable?: boolean;
-  /** Pad: the selected sidebar row drawn as with keyboard focus (blue, the default) or without (gray). */
-  sidebarFocused?: boolean;
-  /** Overrides `env(safe-area-inset-*)`, per side. Pad and Duo bars keep at least the iOS window margins (10, or 24 on Duo). */
-  safeAreaInsets?: Partial<TabViewInsets>;
-  /** Glyphs the pad bars draw, as 24-unit SVG content in `currentColor` (Lucide geometry by default). */
-  icons?: Partial<TabViewIcons>;
+  /**
+   * The window's safe-area insets (pt), which UIKit gives the TabView. iPad
+   * full screen: 32 top (status bar), 20 bottom (home indicator); a window
+   * that does not fill the screen: 10 and 10. Defaults to full screen.
+   */
+  safeAreaInsets?: Partial<Insets>;
+  /**
+   * For comparisons with iOS only: the iPad top bar's cell widths as UIKit
+   * laid them out (it sizes cells with SF; these replace the Inter-derived ones).
+   */
+  debugCellWidths?: number[];
+  /**
+   * `.tabViewCustomization($customization)`: the sidebar's Edit button and
+   * holding a top-bar cell to customize. Off by default, as in SwiftUI.
+   */
+  customization?: boolean;
+  /** For comparisons with iOS only: start an iPad sidebar in Edit mode (`.tabViewCustomization`). */
+  debugEditing?: boolean;
+  /** The selected sidebar row as with focus (blue, the default) or without (gray). */
+  sidebarFocus?: boolean;
   className?: string;
   style?: CSSProperties;
-  "aria-label"?: string;
   children: ReactNode;
 };
 
-export type TabItem = {
-  value: TabValue;
-  title: string;
-  icon: ReactNode;
-  badge?: number | string;
-  role?: "search";
-  customizationId?: string;
-  customizationBehavior?: TabCustomizationBehavior;
-  tabPlacement?: TabProps["placement"];
-  defaultVisibility?: TabProps["defaultVisibility"];
-  sidebarItem?: TabSidebarItem;
-  content: ReactNode;
-  section?: string;
-  sectionPlacement?: TabSectionProps["placement"];
-};
+export type TabItem = Omit<TabProps, "children"> & { content: ReactNode; section?: string; sectionPlacement?: TabSectionProps["tabPlacement"] };
 
-function collectTabs(children: ReactNode, section?: string, sectionPlacement?: TabSectionProps["placement"]): TabItem[] {
+/** Flattens `Tab`s and `TabSection`s, in order. */
+function collectTabs(children: ReactNode, section?: string, sectionPlacement?: TabSectionProps["tabPlacement"]): TabItem[] {
   const tabs: TabItem[] = [];
   Children.forEach(children, (child) => {
     if (!isValidElement(child)) return;
     if (child.type === Tab) {
-      const { children: content, label, placement, ...rest } = (child as ReactElement<TabProps>).props;
-      tabs.push({ ...rest, title: label, tabPlacement: placement, content, section, sectionPlacement });
+      const { children: content, ...rest } = (child as ReactElement<TabProps>).props;
+      tabs.push({ ...rest, content, section, sectionPlacement });
     } else if (child.type === Fragment) {
       tabs.push(...collectTabs((child as ReactElement<{ children?: ReactNode }>).props.children, section, sectionPlacement));
     } else if (child.type === TabSection) {
       const props = (child as ReactElement<TabSectionProps>).props;
-      tabs.push(...collectTabs(props.children, props.label, props.placement));
+      tabs.push(...collectTabs(props.children, props.title, props.tabPlacement));
     }
   });
   return tabs;
 }
 
-/** The iOS window margins a page without a status bar keeps (pt). */
-const REST: Record<"phone" | "pad" | "duo", TabViewInsets> = {
-  phone: { top: 16, left: 0, bottom: 0, right: 0 },
-  pad: { top: 10, left: 0, bottom: 10, right: 0 },
-  duo: { top: 24, left: 0, bottom: 0, right: 0 },
+/**
+ * Replica of SwiftUI `TabView` with Liquid Glass bars. The selected tab's
+ * content fills the view; the tab bar floats over it.
+ */
+const padFullScreen = (): Insets => {
+  const { top, bottom, leading, trailing } = safeInsets("pad");
+  return { top, left: leading, bottom, right: trailing };
 };
-/** The More list's measured layout is for this top inset (the iPhone's status bar and island). */
-const MORE_TOP = 62;
+/** The iPhone Duo's inner screen is 669 pt across its short side (outer: 466). */
 const DUO_INNER_WIDTH = 600;
 
-export function TabView<T extends TabValue>({
-  value,
-  defaultValue,
-  onValueChange,
-  variant = "automatic",
+export function TabView<V extends string | number>({
+  selection,
+  onSelectionChange,
+  tabViewStyle = "automatic",
   minimizeBehavior = "automatic",
-  accessory,
+  bottomAccessory,
+  defaultTabBarPlacement = "automatic",
   idiom: idiomProp = "auto",
-  placement = "automatic",
-  customizable = false,
-  sidebarFocused,
   safeAreaInsets,
-  icons,
+  debugCellWidths,
+  customization = false,
+  debugEditing,
+  sidebarFocus,
   className,
   style,
-  "aria-label": ariaLabel,
   children,
-}: TabViewProps<T>) {
+}: TabViewProps<V>) {
   const tabs = collectTabs(children);
-  const providerIdiom = useIdiom();
-  const idiom = idiomProp === "auto" ? providerIdiom : idiomProp;
+  const idiom = idiomProp === "auto" ? "pad" : idiomProp;
   const root = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const size = useSize(root);
-  const fontProbe = useRef<HTMLSpanElement>(null);
-  const family = useResolvedFontFamily(fontProbe);
-  const allIcons = useMemo(() => ({ ...DEFAULT_ICONS, ...icons }), [icons]);
-  const [uncontrolled, setUncontrolled] = useState<TabValue | undefined>(defaultValue);
-  const selection = value !== undefined ? value : uncontrolled;
-  const select = useCallback(
-    (next: TabValue) => {
-      if (value === undefined) setUncontrolled(next);
-      onValueChange?.(next as T);
-    },
-    [value, onValueChange],
-  );
+  // iPhone (portrait) only: an iPad keeps its bars.
   const [minimized, setMinimized] = useScrollMinimize(content, idiom === "phone" ? minimizeBehavior : "never");
   const { scheme } = useGlassSettings();
   const selected = tabs.find((tab) => tab.value === selection) ?? tabs[0];
+  // iPhone's More (6+ tabs): its list is showing (`more` true), or a tab past the fourth is selected (pushed from it).
   const [moreList, setMoreList] = useState(false);
   const phoneBar = idiom === "phone";
   const overflow = phoneBar && tabs.length > 5 ? tabs.slice(4) : [];
   const pushed = overflow.length > 0 && selected !== undefined && tabs.indexOf(selected) >= 4;
   const showMoreList = overflow.length > 0 && moreList;
-  const env = useEnvInsets();
-  const rest = REST[idiom];
-  const safe: Insets = {
-    top: safeAreaInsets?.top ?? Math.max(rest.top, env.top),
-    left: safeAreaInsets?.left ?? Math.max(rest.left, env.left),
-    bottom: safeAreaInsets?.bottom ?? Math.max(rest.bottom, env.bottom),
-    right: safeAreaInsets?.right ?? Math.max(rest.right, env.right),
-  };
-  const moreShift = safe.top - MORE_TOP;
   const pageContent = showMoreList ? (
     <MoreList
       tabs={overflow}
       scheme={scheme}
-      shift={moreShift}
-      onPick={(picked) => {
+      onPick={(value) => {
         setMoreList(false);
-        select(picked);
+        onSelectionChange?.(value as V);
       }}
     />
   ) : pushed ? (
-    <MorePushed scheme={scheme} shift={moreShift} onBack={() => setMoreList(true)}>
+    <MorePushed scheme={scheme} onBack={() => setMoreList(true)}>
       {selected?.content}
     </MorePushed>
   ) : null;
-  // A tab keeps its view once shown (its scroll and state); hidden ones run no filters or layout.
-  const [visited, setVisited] = useState<ReadonlySet<TabValue>>(new Set());
+  // SwiftUI keeps a tab's view alive once it's been shown: its scroll, path and state. The others' filters and layout don't run.
+  const [visited, setVisited] = useState<ReadonlySet<string | number>>(new Set());
   if (selected && !pageContent && !visited.has(selected.value)) setVisited(new Set(visited).add(selected.value));
   const pages = overflow.length ? null : tabs.filter((tab) => visited.has(tab.value) || tab === selected);
-  // iOS swaps the page in one frame ~25 ms after the lift, first show or not, so a tab's first show must not be when it is built.
+  // iOS swaps the page in one frame ~25 ms after the lift, every device, first show or not (tools/tabswitch), so a tab's first show mustn't be when it's built.
   const unbuilt = pages ? tabs.find((tab) => !visited.has(tab.value) && tab !== selected)?.value : undefined;
-  const preparing = usePreparedTab(content, unbuilt, (next) => setVisited((last) => new Set(last).add(next)));
+  const preparing = usePreparedTab(content, unbuilt, (value) => setVisited((last) => new Set(last).add(value)));
+  // iPhone: a compact-height window (landscape) lays items inline.
   const layout = idiom === "phone" && size && size.height < size.width ? "inline" : "stacked";
-  const duoSidebar = idiom === "duo" && size !== null && size.width >= DUO_INNER_WIDTH && variant === "sidebarAdaptable" && placement === "sidebar";
+  // iPhone Duo: the outer screen (compact width) and the inner one in landscape stack their bars in a
+  // vertical column at the trailing edge; the inner screen floats a sidebar when one is asked for.
+  const duoSidebar = idiom === "duo" && size !== null && size.width >= DUO_INNER_WIDTH && tabViewStyle === "sidebarAdaptable" && defaultTabBarPlacement === "sidebar";
   const duoVertical = idiom === "duo" && size !== null && !duoSidebar && (size.width < DUO_INNER_WIDTH || size.width > size.height);
-
-  const navTabBar = !size || duoSidebar || duoVertical ? undefined : idiom === "pad" && padMode(size, variant) !== "compact" ? "top" : "bottom";
-  const navHost = useMemo<NavigationHost>(() => ({ tabBar: navTabBar }), [navTabBar]);
-
-  const baseId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const a11y = useMemo(
-    () => ({
-      tabId: (tab: TabValue) => `${baseId}-tab-${String(tab).replace(/[^a-zA-Z0-9_-]/g, "_")}`,
-      panelId: (tab: TabValue) => `${baseId}-panel-${String(tab).replace(/[^a-zA-Z0-9_-]/g, "_")}`,
-      label: ariaLabel,
-    }),
-    [baseId, ariaLabel],
-  );
-
-  const bar = !size ? null : duoSidebar ? (
-    <PadTabBar
-      tabs={tabs}
-      selection={selected?.value}
-      onSelect={select}
-      style={variant}
-      width={size.width}
-      height={size.height}
-      safeArea={{ top: safe.top, left: 0, bottom: 0, right: 0, ...safeAreaInsets }}
-      customizable={customizable}
-      content={content}
-      forceSidebar
-    />
-  ) : idiom === "pad" && padMode(size, variant) !== "compact" ? (
-    <PadTabBar
-      tabs={tabs}
-      selection={selected?.value}
-      onSelect={select}
-      style={variant}
-      width={size.width}
-      height={size.height}
-      safeArea={safe}
-      content={content}
-      customizable={customizable}
-      sidebarFocus={sidebarFocused}
-    />
-  ) : (
-    <TabBar
-      tabs={tabs}
-      selection={selected?.value}
-      onSelect={(next) => {
-        if (next === MORE_VALUE) return setMoreList(true);
-        setMoreList(false);
-        select(next);
-      }}
-      moreActive={showMoreList || pushed}
-      layout={duoVertical ? "vertical" : layout}
-      width={size.width}
-      height={size.height}
-      padSafeBottom={idiom === "pad" ? safe.bottom : undefined}
-      minimized={layout === "stacked" && minimized}
-      onExpand={() => setMinimized(false)}
-      accessory={idiom === "phone" && layout === "stacked" ? accessory : undefined}
-    />
-  );
+  const safe: Insets = { ...padFullScreen(), ...safeAreaInsets };
 
   return (
     <div ref={root} className={`tab-view${className ? ` ${className}` : ""}`} data-scheme={scheme} style={style}>
-      <span ref={fontProbe} className="tab-view__font" aria-hidden="true" />
-      <TabFontContext.Provider value={family}>
-        <TabIconsContext.Provider value={allIcons}>
-          <TabA11yContext.Provider value={a11y}>
-            <div ref={content} className="tab-view__content">
-              <NavigationHostContext.Provider value={navHost}>
-                {pages
-                  ? pages.map((tab) => (
-                      <TabPage
-                        key={tab.value}
-                        id={a11y.panelId(tab.value)}
-                        labelledBy={a11y.tabId(tab.value)}
-                        hidden={tab !== selected}
-                        preparing={tab !== selected && tab.value === preparing}
-                        content={tab.content}
-                      />
-                    ))
-                  : pageContent ?? (
-                      <div className="tab-view__page" role="tabpanel" id={selected ? a11y.panelId(selected.value) : undefined} aria-labelledby={selected ? a11y.tabId(selected.value) : undefined}>
-                        {selected?.content}
-                      </div>
-                    )}
-              </NavigationHostContext.Provider>
-            </div>
-            {bar}
-          </TabA11yContext.Provider>
-        </TabIconsContext.Provider>
-      </TabFontContext.Provider>
+      <div ref={content} className="tab-view__content">
+        {pages ? (
+          pages.map((tab) => <TabPage key={tab.value} hidden={tab !== selected} preparing={tab !== selected && tab.value === preparing} content={tab.content} />)
+        ) : (
+          pageContent ?? selected?.content
+        )}
+      </div>
+      {size && duoSidebar ? (
+        <PadTabBar
+          tabs={tabs}
+          selection={selected?.value}
+          onSelect={(value) => onSelectionChange?.(value as V)}
+          style={tabViewStyle}
+          width={size.width}
+          height={size.height}
+          // The Duo's sidebar navigation bar is 48 pt tall from 24 down (DUO_SIDEBAR): rows from 81.
+          safeArea={{ top: safeInsets("duoInnerLandscape").top, left: 0, bottom: 0, right: 0, ...safeAreaInsets }}
+          customizable={customization}
+          content={content}
+          forceSidebar
+        />
+      ) : size && idiom === "pad" && padMode(size, tabViewStyle) !== "compact" ? (
+        <PadTabBar
+          tabs={tabs}
+          selection={selected?.value}
+          onSelect={(value) => onSelectionChange?.(value as V)}
+          style={tabViewStyle}
+          width={size.width}
+          height={size.height}
+          safeArea={safe}
+          cellWidths={debugCellWidths}
+          content={content}
+          customizable={customization || debugEditing}
+          debugEditing={debugEditing}
+          sidebarFocus={sidebarFocus}
+        />
+      ) : size ? (
+        <TabBar
+          tabs={tabs}
+          selection={selected?.value}
+          onSelect={(value) => {
+            // More (6+ tabs on iPhone): its list; any other tab leaves it.
+            if (value === MORE_VALUE) return setMoreList(true);
+            setMoreList(false);
+            onSelectionChange?.(value as V);
+          }}
+          moreActive={showMoreList || pushed}
+          layout={duoVertical ? "vertical" : layout}
+          width={size.width}
+          height={size.height}
+          padSafeBottom={idiom === "pad" ? safe.bottom : undefined}
+          minimized={layout === "stacked" && minimized}
+          onExpand={() => setMinimized(false)}
+          accessory={idiom === "phone" && layout === "stacked" ? bottomAccessory : undefined}
+        />
+      ) : null}
     </div>
   );
 }
 
-/** Hidden pages do not re-render when the selection changes, if the owner's `content` elements are stable. */
-const TabPage = memo(function TabPage({ id, labelledBy, hidden, preparing, content }: { id: string; labelledBy: string; hidden: boolean; preparing: boolean; content: ReactNode }) {
+/** A page. Hidden ones don't re-render when the selection changes, if the owner's `content` elements are stable. */
+const TabPage = memo(function TabPage({ hidden, preparing, content }: { hidden: boolean; preparing: boolean; content: ReactNode }) {
   return (
-    <div
-      className="tab-view__page"
-      role="tabpanel"
-      id={id}
-      aria-labelledby={labelledBy}
-      data-tab-hidden={hidden ? "" : undefined}
-      data-tab-preparing={preparing ? "" : undefined}
-      inert={hidden}
-    >
+    <div className="tab-view__page" data-tab-hidden={hidden ? "" : undefined} data-tab-preparing={preparing ? "" : undefined} inert={hidden}>
       {content}
     </div>
   );
@@ -351,32 +301,28 @@ const TabPage = memo(function TabPage({ id, labelledBy, hidden, preparing, conte
 
 const PREPARE = { delay: 800, idleTimeout: 1000, poll: 100, limit: 3000 };
 
-const idle = (callback: () => void, timeout: number) =>
-  typeof requestIdleCallback === "function" ? requestIdleCallback(callback, { timeout }) : (setTimeout(callback, 1) as unknown as number);
-const cancelIdle = (handle: number) => (typeof cancelIdleCallback === "function" ? cancelIdleCallback(handle) : clearTimeout(handle));
-
 /**
- * Builds `next` (a tab not shown yet) when the page is idle, laid out but invisible until its glass has its maps (a page under
- * `content-visibility: hidden` gets no sizes), then hides it like any other tab.
+ * Builds `next` (a tab not shown yet) when the page is idle, laid out but invisible until its glass has its maps (a page under `content-visibility: hidden` gets
+ * no sizes), then under `content-visibility: hidden` like any other hidden tab. Returns the tab being prepared. `?noprepare`: off, for A/B.
  */
-function usePreparedTab(content: RefObject<HTMLElement | null>, next: TabValue | undefined, build: (value: TabValue) => void) {
-  const [preparing, setPreparing] = useState<TabValue | undefined>(undefined);
+function usePreparedTab<V extends string | number>(content: React.RefObject<HTMLElement | null>, next: V | undefined, build: (value: V) => void) {
+  const [preparing, setPreparing] = useState<V | undefined>(undefined);
   const latest = useRef(build);
   useLayoutEffect(() => {
     latest.current = build;
   });
   useEffect(() => {
-    if (next === undefined || preparing !== undefined) return;
-    let handle = 0;
+    if (next === undefined || preparing !== undefined || new URLSearchParams(window.location.search).has("noprepare")) return;
+    let idle = 0;
     const timer = setTimeout(() => {
-      handle = idle(() => {
+      idle = requestIdleCallback(() => {
         latest.current(next);
         setPreparing(next);
-      }, PREPARE.idleTimeout);
+      }, { timeout: PREPARE.idleTimeout });
     }, PREPARE.delay);
     return () => {
       clearTimeout(timer);
-      cancelIdle(handle);
+      cancelIdleCallback(idle);
     };
   }, [next, preparing]);
   useEffect(() => {
@@ -394,7 +340,7 @@ function usePreparedTab(content: RefObject<HTMLElement | null>, next: TabValue |
   return preparing;
 }
 
-function useSize(ref: RefObject<HTMLElement | null>) {
+function useSize(ref: React.RefObject<HTMLElement | null>) {
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   useLayoutEffect(() => {
     const element = ref.current;

@@ -1,23 +1,25 @@
 /**
- * The segmented control under a finger, fit to iOS: the values are measured, not tuned. Lengths in pt, times in ms, springs
- * as SwiftUI's response (s) / damping fraction. Phone and pad run the same physics; only the lens's width differs.
- * - On the selection: the lens lifts and follows the finger in x only, anywhere on screen, to the segment nearest when it
- *   lets go. It never cancels, and the value changes after the lift-off, never during a drag.
- * - On another segment: only its label dims. Too far off, the lift-off does nothing; back in reach it selects, and the lens
- *   lifts for a moment and flies there.
- * - `stretch` (sx - 1) springs toward the speed's measure, underdamped, so it rebounds narrow when the lens stops; sy = sx^-squash.
+ * SwiftUI's segmented Picker (a UISegmentedControl) under a finger, iOS 27.2 on the simulator (GlassDemo `-fixture segmented -trace`, tools/segmented/*).
+ * Lengths in pt, times in ms, springs as SwiftUI's response (s) / damping fraction. Fit by web/scripts/segmented-wide.mjs on the touches iOS really got, at widths 200..984 on
+ * iPhone and iPad together: the two devices run the same physics, and what differs is the lens's width and how far it goes.
+ *
+ * - On the selection: the lens lifts (+24 x +16 pt, its fill fading out) and follows the finger in x only, anywhere on screen, to the
+ *   segment nearest when it lets go. It never cancels. The value changes after the lift-off, never during a drag.
+ * - On another segment: only its label dims; nothing moves. Sliding along moves the dimming to the segment under the finger; too far off, it
+ *   comes back and the lift-off does nothing; returning brings it again. The lift-off selects: value, then the lens lifts for a moment and flies there.
+ * - Stretch: `stretch` (sx - 1) springs towards the speed's measure, underdamped, so it rebounds narrow when the lens stops; sy = sx^-squash.
  */
 export const SEGMENTED_PHYSICS = {
-  /** iOS's touch latency; SEGMENTED_LIVE drops it. */
+  /** A touch takes effect this long after it's received. */
   latency: 22.77,
   followResponse: 0.2982,
   followDamping: 0.5033,
-  /** A slower spring that overshoots where the finger stops, with a share of its own. */
+  /** And as in a flight (below), a slower spring that overshoots where the finger stops, with a share of its own. */
   followSlowResponse: 0.8219,
   followSlowDamping: 0.4662,
   followShare: 0.323,
   followLimit: 28,
-  /** Narrower lifted lenses than this overshoot less over the same distance, in proportion. */
+  /** Narrower lenses than this overshoot less over the same distance, in proportion (lifted width, finger and flight). */
   followFull: 129.8261,
   slowFull: 92.5949,
   /**
@@ -29,7 +31,7 @@ export const SEGMENTED_PHYSICS = {
   slowResponse: 0.7149,
   slowDamping: 0.5712,
   slowShare: 0.2907,
-  /** How far past its target the lens can go, in pt: past ~300 pt of travel the overshoot stops growing. */
+  /** How far past its target the lens can go, in pt: past ~300 pt of travel the overshoot stops growing (iOS 12.4..12.9 pt from 490 to 790). */
   slowLimit: 16.1621,
   moveDelay: 20,
   /** Past the first and last segment's center. */
@@ -67,9 +69,9 @@ export const SEGMENTED_PHYSICS = {
   undimResponse: 0.462,
   /** A lift-off that selects brings the label back faster. */
   selectResponse: 0.1778,
-  /** A title's weight going from regular to medium or back, from the lift-off. */
+  /** A title's weight going from regular to medium or back, from the lift-off (it's not at once: its frame's width runs over ~160 ms). */
   weightResponse: 0.22,
-  /** How far past the control's edges a press on another segment still counts. */
+  /** How far past the control's edges a press on another segment still counts (64..73 pt measured above and below: UIKit's 70). */
   cancel: 70,
   /** A selection set from code slides: no lift, no stretch. */
   codeResponse: 0.33,
@@ -78,7 +80,7 @@ export const SEGMENTED_PHYSICS = {
 export type SegmentedParams = typeof SEGMENTED_PHYSICS;
 
 export type SegmentedGeometry = {
-  /** Each segment's left edge from the control's, and the control's right edge last, in whole pt. */
+  /** Each segment's left edge from the control's, and the control's right edge last (whole pt, as UIKit lays them out). */
   edges: number[];
   height: number;
   /** Where the control is in the page (touches' coordinates). */
@@ -89,7 +91,8 @@ export type SegmentedGeometry = {
 };
 
 /**
- * Segments at a pitch of whole or half points with their edges floored, so a control can end a point or two short of its width.
+ * Each segment's left edge and the last's right, from UIKit's layout (48 width x count cases): segments at a pitch of whole or half points, their
+ * edges floored, so a control can end a point or two short of its width.
  */
 export function segmentEdges(width: number, count: number) {
   if (count < 1) return [0];
@@ -108,7 +111,7 @@ export type SegmentedFrame = {
   /** The white capsule's alpha, how much of the labels under the lens are punched out, and how dark the title under the lens is. */
   fill: number;
   dest: number;
-  /** The copy fades with the fill from 0.55 on while the punched labels come back: the title dips for ~100 ms as the lens settles. */
+  /** iOS's copy fades with the fill from 0.55 on while the punched labels come back: the title dips to ~0.76 for ~100 ms as the lens settles (strobed, ink_strobes.py). */
   ink: number;
   /** Each label's alpha, and how far its title is from regular to medium. */
   dims: number[];
@@ -164,7 +167,7 @@ export class SegmentedPhysics {
   private holdUntil = -Infinity;
   private fellAt = Infinity;
   private selected: number;
-  /** A new selection, for the owner to take. */
+  /** Values and the like, for the owner to take: a new selection. */
   private pending: number | null = null;
   private centers: number[];
   /** The widest segment's lens, lifted. */
@@ -193,12 +196,14 @@ export class SegmentedPhysics {
     this.queue.push({ time: time + this.params.latency, x, y, phase });
   }
 
+  /** A new selection from a lift-off, once. */
   takeSelection() {
     const taken = this.pending;
     this.pending = null;
     return taken;
   }
 
+  /** From code: it slides. */
   slideTo(index: number) {
     if (index === this.selected) return;
     this.selected = index;
@@ -240,6 +245,7 @@ export class SegmentedPhysics {
     return this.frame();
   }
 
+  /** The lens's center. */
   private get at() {
     const share = this.share ?? this.params.slowShare * Math.min(1, this.lifted / this.params.slowFull);
     const limit = this.limit ?? this.params.slowLimit;
@@ -416,8 +422,10 @@ export class SegmentedPhysics {
   }
 }
 
+/** Past a browser's own latency: live, a touch's effect needn't wait for iOS's. */
 export const SEGMENTED_LIVE: SegmentedParams = { ...SEGMENTED_PHYSICS, latency: 0 };
 
+/** At rest on a segment. */
 export function restFrame(g: SegmentedGeometry, selected: number, count: number): SegmentedFrame {
   const { edges, height, inset } = g;
   const left = edges[selected] ?? 0;

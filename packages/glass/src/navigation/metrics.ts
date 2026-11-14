@@ -1,6 +1,11 @@
-import { safeInsets } from "../internal/safe-area";
+/**
+ * The bars' layout and motion, measured on iOS 27.2 (GlassDemo -fixture navigation; tools/navigation; see the navigation-facts note).
+ * iPhone numbers unless said so; IDIOMS holds what differs per device.
+ */
 
-export type Idiom = "phone" | "pad";
+import { contentBottom, DEFAULT_SYSTEM_UI, safeColumn, safeInsets, type SystemUI } from "../system/safeArea";
+
+export type Idiom = "phone" | "pad" | "duo";
 
 export type Placement = "topBarLeading" | "topBarTrailing" | "principal" | "bottomBar" | "status";
 
@@ -36,7 +41,7 @@ export type BarGroup = {
 };
 
 export type Metrics = {
-  /** The window's top safe area: where the bar starts. */
+  /** The window's top safe area (ui/system/safeArea.ts): where the bar starts. */
   safeTop: number;
   /** What a scroll view keeps at its end with no bar at the bottom. */
   contentBottom: number;
@@ -73,13 +78,13 @@ export type Metrics = {
   column: { right: number; width: number; top: number; bottom: number; pitch: number } | null;
   /** The large title stays in the bar and never hands over (Duo). */
   largeInBar: boolean;
-  /** The bar's tints in a filter of their own: a bar that moves, as in a sheet. */
+  /** The bar's tints in a filter of their own (GlassEffectContainer `tintLayer`): a bar that moves, as in a sheet. */
   tintLayer?: boolean;
 };
 
 export const PHONE: Metrics = {
-  safeTop: safeInsets("phone").top,
-  contentBottom: 34,
+  safeTop: safeInsets("phone", DEFAULT_SYSTEM_UI).top,
+  contentBottom: contentBottom("phone"),
   barHeight: 54,
   itemHeight: 44,
   side: 16,
@@ -103,17 +108,20 @@ export const PHONE: Metrics = {
   largeInBar: false,
 };
 
-/** An iPad window: safe top from its size, past the window controls if it's one. */
-export function padMetrics(fullScreen: boolean): Metrics {
+export const phoneMetrics = (ui: SystemUI = DEFAULT_SYSTEM_UI): Metrics => ({ ...PHONE, safeTop: safeInsets("phone", ui).top });
+
+/** An iPad window: `safeTop`/`safeBottom` from its size (full screen 32/20, a window 10/10), past the window controls if it's one. */
+export function padMetrics(fullScreen: boolean, ui: SystemUI = DEFAULT_SYSTEM_UI): Metrics {
+  const { top: safeTop, bottom: safeBottom } = safeInsets(fullScreen ? "pad" : "padWindow", ui);
   return {
     ...PHONE,
-    safeTop: fullScreen ? safeInsets("pad").top : 10,
+    safeTop,
     side: 10,
     leadingStart: fullScreen ? 10 : 78,
     largeSide: 20,
     bottomHeight: 44,
     bottomSide: 10,
-    bottomInset: fullScreen ? safeInsets("pad").bottom : 10,
+    bottomInset: safeBottom,
     bottomPocket: 114,
     bottomGroupInset: 11,
     pageCorner: 26,
@@ -123,7 +131,15 @@ export function padMetrics(fullScreen: boolean): Metrics {
   };
 }
 
-export const metricsFor = (idiom: Idiom): Metrics => (idiom === "pad" ? padMetrics(true) : PHONE);
+/** The iPhone Duo: screen `outer` (466 x 678), or the inner one in landscape (951 x 669) or portrait (669 x 951; the sim can't show it). */
+export function duoMetrics(screen: "outer" | "innerLandscape" | "innerPortrait", ui: SystemUI = DEFAULT_SYSTEM_UI): Metrics {
+  const pose = screen === "outer" ? "duoOuter" : screen === "innerLandscape" ? "duoInnerLandscape" : "duoInnerPortrait";
+  const safe = safeInsets(pose, ui);
+  const base: Metrics = { ...PHONE, safeTop: safe.top, barHeight: 58, itemHeight: 48, side: 20, leadingStart: 20, largeSide: 20, largeTitleHeight: 0, bottomHeight: 48, bottomSide: 20, bottomInset: safe.bottom, bottomPocket: 82, pageCorner: 40, largeInBar: true, searchWidth: 48 };
+  const column = safeColumn(pose, ui);
+  if (!column) return base;
+  return { ...base, column: { right: column.right, width: column.width, top: column.top, bottom: column.bottom, pitch: 52 } };
+}
 
 const ICON = 24;
 
@@ -335,7 +351,7 @@ export const lookup = (table: readonly (readonly [number, number])[], t: number)
   return table[table.length - 1][1];
 };
 
-/** The scroll edge effect, per style. Sigmas and masks fit to black/white sweeps, knots evenly over the pocket. */
+/** The scroll edge effect (ScrollEdgeEffectView v8), per style. Sigmas and masks fit to the black/white sweeps (tools/navigation/fit_blur.py), knots evenly over the pocket. */
 export const EDGE = {
   hard: {
     sigmas: [2.7, 10.8, 34.8],
@@ -344,7 +360,7 @@ export const EDGE = {
       [1.0, 1.0, 0.53, 0.53, 0.53, 0.53, 0.37, 0.33, 0.33],
       [0.62, 0.62, 0.62, 0.48, 0.42, 0.41, 0.41, 0.41, 0.41],
     ],
-    /** The page's background, over the blurred content. */
+    /** The page's background, over the blurred content (Replay layer). */
     replay: { light: 0.5, dark: 0.6 },
   },
   soft: {
@@ -361,7 +377,7 @@ export const EDGE = {
       dark: [0.5621, 0.5608, 0.5582, 0.5503, 0.5425, 0.5307, 0.5163, 0.5007, 0.4824, 0.4601, 0.4379, 0.4118, 0.3869, 0.3582, 0.3281, 0.2954, 0.2654, 0.234, 0.2026, 0.1739, 0.1464, 0.119, 0.0941, 0.0732, 0.051, 0.0327, 0.0209, 0.0092, 0.0039, 0, 0],
     },
   },
-  /** Saturation and lift in the hard pocket's color matrix. */
+  /** Saturation and lift in the hard pocket's color matrix (rows of the Pocket's colorMatrix filter). */
   matrix: [
     [1.1969, -0.1789, -0.018, 0.03],
     [-0.0531, 1.0712, -0.0181, 0.03],

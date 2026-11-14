@@ -1,0 +1,97 @@
+/* System UI: above what's presented, takes no touch, no effects (nothing here makes a render pass). */
+.status-bar,
+.camera-cutout {
+  position: absolute;
+  z-index: 2000;
+  pointer-events: none;
+  user-select: none;
+}
+
+.camera-cutout {
+  border-radius: 999px;
+  background: #000;
+}
+
+.status-bar {
+  font-family: Inter, sans-serif;
+  font-feature-settings: "tnum" 0;
+  white-space: nowrap;
+}
+
+.status-bar svg {
+  display: block;
+  overflow: visible;
+}
+
+.status-bar--row {
+  left: 0;
+  right: 0;
+  height: 14px;
+}
+
+.status-bar--row .status-bar__time {
+  position: absolute;
+  left: 0;
+  text-align: center;
+  font-size: 17.6px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.status-bar__tray {
+  position: absolute;
+  top: 0;
+  display: flex;
+  align-items: flex-start;
+}
+
+.status-bar--row .status-bar__tray {
+  gap: 8px;
+}
+
+.status-bar--column {
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.status-bar__time--duo {
+  position: relative;
+  top: 0.5px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 12px;
+  margin-bottom: 11px;
+}
+
+.status-bar--pad {
+  left: 26px;
+  right: 26px;
+  top: 9.5px;
+  height: 13px;
+  display: flex;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 13px;
+}
+
+.status-bar--pad > span:nth-child(2) {
+  letter-spacing: -0.15px;
+}
+
+.status-bar__meridiem {
+  margin-left: 2.5px;
+}
+
+.status-bar__app {
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+
+.status-bar--pad .status-bar__tray {
+  right: 0;
+  gap: 6px;
+  align-items: center;
+}

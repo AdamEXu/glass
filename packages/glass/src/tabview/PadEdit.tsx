@@ -2,19 +2,25 @@
 
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { GlassEffect } from "../internal/primitive";
+import { GlassEffect } from "../GlassEffect";
 import type { MeasureText } from "./layout";
 import { INTER_ASCENT, PAD_EDIT, PAD_TOP_BAR, pillMatrix, pillTable, PILL_BLUR } from "./metrics";
 import { ceilPixel, topBarLayout } from "./padLayout";
-import { springProgress, springSettled } from "../engine/spring";
-import { SrgbFilter } from "../internal/srgb";
-import { now as clock } from "../internal/testing";
-import { globalId } from "../internal/ids";
-import { PILL_FILL, useTabFilters } from "./render";
+import { springProgress, springSettled } from "./spring";
+import { SrgbFilter } from "../SrgbFilter";
 
 type Scheme = "light" | "dark";
 type Spring = { delay: number; response: number; damping: number };
 
+/* ------------------------------------------------------------------------------------------------
+ * Timing
+ * --------------------------------------------------------------------------------------------- */
+
+/**
+ * Re-renders every animation frame from when any of `tokens` changes (an
+ * animation starts) for as long as `running(time)` holds; returns the time of
+ * the frame drawn.
+ */
 export function useFrame(tokens: readonly unknown[], running: (now: number) => boolean) {
   const [now, setNow] = useState(0);
   const keepGoing = useRef(running);
@@ -36,6 +42,10 @@ export function useFrame(tokens: readonly unknown[], running: (now: number) => b
   return now;
 }
 
+/** The current time (for effects and handlers). */
+const clock = () => performance.now();
+
+/** The current time, for effects and handlers (a stable function). */
 export function useClock() {
   return clock;
 }
@@ -43,9 +53,15 @@ export function useClock() {
 const progress = (spring: Spring, elapsed: number) => springProgress(elapsed - spring.delay, spring.response, spring.damping);
 const settled = (spring: Spring, elapsed: number) => springSettled(elapsed - spring.delay, spring.response, spring.damping);
 
+/** Entering or leaving Edit mode, from the click on Edit or Done. */
 export type EditTransition = { kind: "enter" | "exit"; start: number };
 
-/** Edit-mode progress per part, 0 to 1: `rows` make room for the hint, `bar` fades and scales the top bar in, `indent` slides row contents over for the checkmarks. */
+/**
+ * How far into Edit mode each part is (0 → 1): the sidebar's rows (moving to
+ * make room for the hint), the top bar and dim (fading and scaling in), the
+ * rows' contents (sliding over for the checkmarks); and whether the
+ * navigation bar shows Done and Reset.
+ */
 export type EditState = { rows: number; bar: number; indent: number; chrome: boolean; selectionFill?: string };
 
 export function editState(transition: EditTransition | null, editing: boolean, now: number): EditState {
@@ -62,7 +78,7 @@ export function editState(transition: EditTransition | null, editing: boolean, n
   };
 }
 
-/** Measured on iOS: Done turns the selected row near black for a moment before it's blue again. */
+/** Done turns the selected row near black for a moment, before it's blue again (PAD_EDIT.doneFlash). */
 function doneFlash(elapsed: number) {
   const { from, to, start, end } = PAD_EDIT.doneFlash;
   if (elapsed < start || elapsed >= end) return undefined;
@@ -76,6 +92,10 @@ export function editSettled(transition: EditTransition, now: number) {
   return elapsed > c.nav && (transition.kind === "enter" || elapsed >= PAD_EDIT.doneFlash.end) && settled(c.rows, elapsed) && settled(c.bar, elapsed) && settled(c.indent, elapsed);
 }
 
+/* ------------------------------------------------------------------------------------------------
+ * The top bar in Edit mode
+ * --------------------------------------------------------------------------------------------- */
+
 export type EditBarItem = { key: string; title: string; badge?: string; cellWidth?: number; /** `.customizationBehavior(.disabled, …)`: no pill, no jiggle, no drag, secondary ink. */ fixed?: boolean };
 
 type CellHandlers = { onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void };
@@ -84,18 +104,21 @@ type Placed = {
   platter: { x: number; width: number };
   cells: Map<string, { x: number; width: number }>;
   titles: Map<string, string>;
+  /** The width the glass was rasterized at (it is scaled to the platter's). */
   glassWidth: number;
 };
 
-/** How far past the bar the shared pill filter's box reaches, for a jiggling cell at the edge. */
+/** How far past the bar the shared pill filter's box reaches (a jiggling cell at the edge). */
 const PILL_REACH = 6;
 
+/** A pseudo-random phase (0-1) per item and motion, fixed for the item. */
 function phase(key: string, salt: number) {
   let h = 2166136261 ^ salt;
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
   return ((h >>> 0) % 10007) / 10007;
 }
 
+/** What a sidebar row hands the bar when it is held: where it is and what its lifted copy shows. */
 export type RowDrag = {
   index: number;
   key: string;
@@ -103,33 +126,50 @@ export type RowDrag = {
   contents: ReactNode;
   /** On the reorder control: it's the drag's at once, it never pans the list. */
   onHandle: boolean;
+  /** `.sidebarOnly`: over the bar it shows it can't be dropped there. */
   noBar: boolean;
   title: string;
+  /** The list can scroll: a finger going up or down on the row's body pans it. */
   pans: boolean;
 };
 
 export type EditBarHandle = {
+  /** A press on a shown row in Edit mode: held still, it lifts and the drag is the bar's to run. */
   pressRow: (row: RowDrag, event: ReactPointerEvent<HTMLElement>) => void;
   /** The click that ends a press that lifted a row isn't a click. Clears the flag. */
   takeRowClick: () => boolean;
 };
 
+/** A press on an item, a held item, or (once it moves) the system drag iOS runs for it. */
 type Drag = {
   key: string;
   row: RowDrag | null;
   pointerId: number;
   x0: number;
   y0: number;
+  /** When it was held still long enough, and when it started moving. */
   held: number | null;
   moved: number | null;
+  /** Over the bar's drop zone, with the item at its slot in `order`. */
   over: boolean;
   order: string[];
+  /** A row's copy stays a row over the sidebar. */
   capsule: boolean;
+  /** A row that can't go to the bar, over it. */
   overNoBar?: boolean;
 };
 
+/** A dropped item: flying to its slot or back to its row, or lifting away when it left the bar. */
 type Landing = { key: string; kind: "slot" | "row" | "gone"; row: RowDrag | null; capsule: boolean; x: number; y: number; start: number };
 
+/**
+ * The top bar while the tab view is customized: centered on the window
+ * without the sidebar toggle, `PAD_EDIT.barScale` × about its center, every
+ * item on its own pill and jiggling. Held, an item lifts; moved, it is a drag
+ * over the whole window: the bar opens a gap at the item under the finger,
+ * dropped off the bar it leaves the bar, and a sidebar row can be dragged in.
+ * Checking or unchecking a tab slides the cells over (`PAD_EDIT.customize`).
+ */
 export function EditTopBar({
   ref,
   items,
@@ -151,6 +191,7 @@ export function EditTopBar({
 }: {
   ref?: Ref<EditBarHandle>;
   items: EditBarItem[];
+  /** Every item a drag can bring to the bar (the shown tabs). */
   pool: EditBarItem[];
   search: boolean;
   width: number;
@@ -159,22 +200,30 @@ export function EditTopBar({
   sidebarWidth: number;
   measure: MeasureText;
   scheme: Scheme;
+  /** Edit mode's bar progress: fades and scales the bar in (0-1). */
   appear: number;
+  /** Its glass's opacity (the top bar's own, when the bar alone goes into Edit mode). */
   glassAppear?: number;
+  /** A drop: the bar's new order, and the item that left it (dropped off the bar). */
   onDrop: (order: string[], left: string | null) => void;
+  /** The row a drag lifted (its own row dims), or null once it's back. */
   onRowLift: (index: number | null) => void;
+  /** Where a row is now, for its copy to land on. */
   rowFrame: (index: number) => RowDrag["frame"] | null;
+  /** A lifted row's copy moved to (x, y): over the list, the rows make room. */
   onRowMove: (index: number, x: number, y: number) => void;
+  /** Let go: `committed` keeps the list's new order (over the list, in its own section), else it goes back. */
   onRowDrop: (index: number, committed: boolean) => void;
+  /** A press on a row's body turned out to be a pan of the list. */
   onPan: (event: PointerEvent) => void;
 }) {
-  const filters = useTabFilters();
   const m = PAD_TOP_BAR;
   const e = PAD_EDIT;
   const [drag, setDrag] = useState<Drag | null>(null);
   const [landing, setLanding] = useState<Landing | null>(null);
   const item = (key: string) => pool.find((i) => i.key === key) ?? items.find((i) => i.key === key);
   const moving = drag !== null && drag.moved !== null;
+  // Over the bar the item keeps a gap; off it, a cell has left (a row's tab stays where it is till it's dropped there).
   const keys = !moving || !drag ? items.map((i) => i.key) : drag.over ? drag.order : items.map((i) => i.key);
   const ordered = keys.map((key) => item(key)!).filter(Boolean);
   const bar = topBarLayout(
@@ -194,6 +243,7 @@ export function EditTopBar({
   };
   const signature = `${bar.platter.x}:${bar.platter.width}|${[...target.cells].map(([k, c]) => `${k}@${c.x}`).join(",")}`;
 
+  // Changes of layout animate from what was last drawn (in flight included).
   const drawn = useRef<Placed | null>(null);
   const [anim, setAnim] = useState<{ from: Placed; removed: Map<string, { x: number; width: number; title: string }>; start: number; signature: string } | null>(null);
   const lastSignature = useRef(signature);
@@ -241,6 +291,7 @@ export function EditTopBar({
     drawn.current = { platter, titles: target.titles, glassWidth, cells: new Map(cells.map((cell) => [cell.key, { x: cell.x, width: cell.cell.frame.width }])) };
   });
 
+  // Held, an item grows the bar a little more (a quick spring); moved, it has left and the bar goes back.
   const heldUp = drag && !drag.row && drag.held !== null ? springProgress(now - drag.held, 0.3, 1) : 0;
   const lift = drag?.moved != null ? heldUp * (1 - springProgress(now - drag.moved, 0.3, 1)) : heldUp;
   const scale = 1 + (e.barScale - 1) * appear + (d.lift - 1) * lift;
@@ -248,6 +299,7 @@ export function EditTopBar({
   const cy = bar.platter.y + bar.platter.height / 2;
   const ink = scheme === "dark" ? "#fff" : "#000";
 
+  // The drag follows the finger on the window: the cell it began on goes away under it.
   const preview = useRef<HTMLDivElement>(null);
   const at = useRef({ x: 0, y: 0, grabX: 0, grabY: 0 });
   const box = useRef<DOMRect | null>(null);
@@ -268,7 +320,7 @@ export function EditTopBar({
         rowClick.current = true;
         onRowLift(row.index);
       }
-      setDrag((last) => (last && last.key === key ? { ...last, held: clock() } : last));
+      setDrag((last) => (last && last.key === key ? { ...last, held: performance.now() } : last));
     }, row ? d.holdRow : d.hold);
   };
   useImperativeHandle(ref, () => ({
@@ -279,7 +331,7 @@ export function EditTopBar({
       return taken;
     },
   }));
-  // While it moves, the copy's position is written by the drag alone; a render doesn't touch it.
+  // While it moves, the copy's position is the drag's alone (a render doesn't touch it).
   useLayoutEffect(() => {
     if (moving && preview.current) preview.current.style.transform = `translate(${at.current.x}px, ${at.current.y}px)`;
   });
@@ -295,10 +347,10 @@ export function EditTopBar({
       if (!last || event.pointerId !== last.pointerId) return;
       const distance = Math.hypot(event.clientX - last.x0, event.clientY - last.y0);
       if (last.held === null) {
-        // Moving before the hold is up starts the drag at once, as iPadOS does.
+        // Moving before the hold is up starts the drag at once, as on a real iPad.
         if (distance < d.start) return;
         window.clearTimeout(holdTimer.current);
-        // A vertical move on a row's body pans a list that can scroll; its handle never does.
+        // But a finger going up or down a row's body pans a list that can scroll; its handle never does (iOS 27.2: the handle takes the touch in ~17 ms).
         if (last.row?.pans && !last.row.onHandle && event.pointerType === "touch" && Math.abs(event.clientY - last.y0) > Math.abs(event.clientX - last.x0)) {
           rowClick.current = true;
           setDrag(null);
@@ -309,17 +361,18 @@ export function EditTopBar({
           rowClick.current = true;
           onRowLift(last.row.index);
         }
-        last = { ...last, held: clock() };
+        last = { ...last, held: performance.now() };
       }
       const x = event.clientX - box.current!.left;
       const y = event.clientY - box.current!.top;
       if (last.moved === null && distance < d.start) return;
       let next = last;
       if (last.moved === null) {
+        // The copy starts where the item is, the finger keeps its place on it (a row's capsule comes to sit above the finger).
         const startX = last.row ? last.row.frame.x + last.row.frame.width / 2 : middle + ((placed.cells.get(last.key)?.x ?? 0) + (placed.cells.get(last.key)?.width ?? 0) / 2 - middle) * s;
         const startY = last.row ? last.row.frame.y + last.row.frame.height / 2 : latest.current.drag ? bar.cells[0].frame.y + m.cellHeight / 2 : y;
         at.current = { x: startX, y: startY, grabX: last.x0 - box.current!.left - startX, grabY: last.y0 - box.current!.top - startY };
-        next = { ...last, moved: clock(), order: latest.current.items.map((i) => i.key) };
+        next = { ...last, moved: performance.now(), order: latest.current.items.map((i) => i.key) };
       }
       const capsule = next.row ? x > sidebarWidth + d.capsuleAfter : true;
       at.current.x = x - (capsule && next.row ? 0 : at.current.grabX);
@@ -329,8 +382,10 @@ export function EditTopBar({
       if (next.row) onRowMove(next.row.index, at.current.x, at.current.y);
       let order = next.order;
       if (over) {
+        // The item goes ahead of the cell under the finger (past a cell's far edge, it's past it).
         const fx = middle + (x - middle) / s;
         const others = (order.includes(next.key) ? order : latest.current.items.map((i) => i.key)).filter((k) => k !== next.key);
+        // Never ahead of a fixed item.
         let slot = 0;
         for (const k of others) {
           const cell = placed.cells.get(k);
@@ -348,9 +403,10 @@ export function EditTopBar({
       window.clearTimeout(holdTimer.current);
       setDrag(null);
       if (last.held === null) return;
-      const start = clock();
+      const start = performance.now();
       const shown = current.map((i) => i.key);
       if (last.moved === null) {
+        // Held and let go where it was.
         setLanding({ key: last.key, kind: last.row ? "row" : "slot", row: last.row, capsule: !last.row, x: at.current.x, y: at.current.y, start: start - d.landMs });
       } else if (dropped && last.over) {
         setLanding({ key: last.key, kind: "slot", row: last.row, capsule: true, x: at.current.x, y: at.current.y, start });
@@ -378,18 +434,19 @@ export function EditTopBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pointerId]);
   useEffect(() => () => window.clearTimeout(holdTimer.current), []);
+  // A landing ends; a row's copy gone back, its own row comes back.
   useEffect(() => {
     if (!landing) return;
     const timer = window.setTimeout(() => {
       setLanding(null);
       if (landing.row) onRowLift(null);
-    }, landing.start + landingFor(landing) - clock());
+    }, landing.start + landingFor(landing) - performance.now());
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [landing]);
 
-  // One filter draws all the jiggling pills, clipped to where they are this frame: a filter per pill costs about 25
-  // more passes a frame.
+  // The jiggle: three near-sine motions per item, a random phase each. One filter draws all the pills, clipped to where
+  // they are this frame (one each was 25 passes a frame more, under everything else Edit mode redraws); the titles follow.
   const pillLayer = useRef<HTMLDivElement>(null);
   const jiggled = useRef(new Map<string, HTMLDivElement>());
   const placedPills = useRef<{ key: string; x: number; y: number; width: number; alpha: number }[]>([]);
@@ -436,6 +493,7 @@ export function EditTopBar({
   const fadeGlass = { "--pad-glass-alpha": glassAppear, visibility: glassAppear > 0 ? "visible" : "hidden" } as CSSProperties;
   const handlers = (key: string) => ({ onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => press(key, null, event) });
 
+  // The copy on top: a press held in place, the drag, or the landing.
   const cellOf = (key: string) => target.cells.get(key);
   const slotOf = (key: string) => {
     const cell = cellOf(key);
@@ -458,6 +516,7 @@ export function EditTopBar({
       if (to) copy = { item: landing.key, row: landing.row, capsule: landing.kind === "row" ? false : true, x: landing.x + (to.x - landing.x) * u, y: landing.y + (to.y - landing.y) * u, alpha: 1 - out, scale: 1, pale: true };
     }
   }
+  // A cell is under the copy once the copy has reached its slot.
   const landingCell = landing && landing.kind === "slot" && landed(now) && now - landing.start < d.landMs ? landing.key : null;
   const heldCell = drag && !drag.row && drag.held !== null && !moving ? drag.key : null;
   const cellLook = (key: string) => (heldCell === key ? lift : 0);
@@ -510,7 +569,7 @@ export function EditTopBar({
         <div
           ref={pillLayer}
           className="tab-bar__pill"
-          style={{ left: layerBox.x, top: layerBox.y, width: layerBox.width, height: layerBox.height, ...(filters ? { backdropFilter: `url(#${globalId(`glass-edit-pill-${scheme}`)})` } : { background: PILL_FILL[scheme] }), opacity: appear, pointerEvents: "none", clipPath: "inset(100%)" }}
+          style={{ left: layerBox.x, top: layerBox.y, width: layerBox.width, height: layerBox.height, backdropFilter: `url(#edit-pill-${scheme})`, opacity: appear, pointerEvents: "none", clipPath: "inset(100%)" }}
         />
         {shownCells
           .map((cell) =>
@@ -530,6 +589,11 @@ export function EditTopBar({
   );
 }
 
+/**
+ * What the finger carries: a frosted capsule of the cell, or, over the sidebar,
+ * a frosted copy of the row (`PAD_EDIT.drag`); centered on (x, y), which the drag
+ * moves without a render.
+ */
 function DragCopy({ ref, row, capsule, x, y, alpha, scale, pale, title, width, scheme, measure, ink, noDrop }: {
   noDrop: boolean;
   ref: Ref<HTMLDivElement>;
@@ -594,6 +658,10 @@ function DragCopy({ ref, row, capsule, x, y, alpha, scale, pale, title, width, s
   );
 }
 
+/**
+ * One item in the Edit-mode bar: its title, jiggling with the shared pills (`EditTopBar`'s frame loop moves it). A cell
+ * fading in or out has its own pill.
+ */
 function EditCell({
   cellKey,
   x,
@@ -614,6 +682,7 @@ function EditCell({
   width: number;
   title: string;
   alpha: number;
+  /** The title's: fades with the bar, whose pills fade in one layer. */
   inkAlpha: number;
   scheme: Scheme;
   measure: MeasureText;
@@ -621,14 +690,13 @@ function EditCell({
   handlers: CellHandlers;
   jiggle: (key: string, element: HTMLDivElement | null) => void;
 }) {
-  const filters = useTabFilters();
   const m = PAD_TOP_BAR;
   const height = m.cellHeight;
   const titleWidth = measure(title, m.titleWeight, m.titleSize);
   return (
     <div className="pad-edit__cell" style={{ left: x, top: y, width, height, touchAction: "none" }} {...handlers}>
       <div ref={(element) => jiggle(cellKey, element)}>
-        {alpha < 1 ? <div className="tab-bar__pill" style={{ left: PAD_EDIT.pillInset, top: 0, width: width - PAD_EDIT.pillInset * 2, height, borderRadius: height / 2, ...(filters ? { backdropFilter: `url(#${globalId(`glass-edit-pill-${scheme}`)})` } : { background: PILL_FILL[scheme] }), opacity: alpha }} /> : null}
+        {alpha < 1 ? <div className="tab-bar__pill" style={{ left: PAD_EDIT.pillInset, top: 0, width: width - PAD_EDIT.pillInset * 2, height, borderRadius: height / 2, backdropFilter: `url(#edit-pill-${scheme})`, opacity: alpha }} /> : null}
         <svg className="pad-ink" width={width} height={height} style={{ left: 0, top: 0, opacity: alpha < 1 ? alpha : inkAlpha }} aria-hidden="true">
           <text x={(width - titleWidth) / 2} y={m.titleTop + m.titleSize * INTER_ASCENT} fill={ink} fontFamily="Inter" fontSize={m.titleSize} fontWeight={m.titleWeight}>
             {title}
@@ -639,6 +707,7 @@ function EditCell({
   );
 }
 
+/** A fixed item: it stays put, its title an offset of the glass under it (`PAD_EDIT.fixedBarOffset`). */
 function FixedCell({ x, y, width, title, alpha, scheme, measure }: { x: number; y: number; width: number; title: string; alpha: number; scheme: Scheme; measure: MeasureText }) {
   const m = PAD_TOP_BAR;
   const id = `fixed-title-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -652,11 +721,12 @@ function FixedCell({ x, y, width, title, alpha, scheme, measure }: { x: number; 
           </text>
         </mask>
       </svg>
-      <div className="pad-sidebar__vibrant" style={{ width, height: m.cellHeight, backdropFilter: `url(#${globalId(`glass-edit-fixed-${scheme}`)})`, mask: `url(#${id})`, opacity: alpha }} />
+      <div className="pad-sidebar__vibrant" style={{ width, height: m.cellHeight, backdropFilter: `url(#edit-fixed-${scheme})`, mask: `url(#${id})`, opacity: alpha }} />
     </div>
   );
 }
 
+/** The held item: a light capsule over the bar, following the finger. */
 function LiftedCell({
   x,
   y,
@@ -702,17 +772,18 @@ function LiftedCell({
   );
 }
 
+/** The bars' gray selection pill: a filter of the glass under it. */
 function EditPillFilter({ scheme }: { scheme: Scheme }) {
   return (
     <svg className="tab-bar__defs" width="0" height="0" aria-hidden="true">
-      <SrgbFilter id={globalId(`glass-edit-fixed-${scheme}`)}>
+      <SrgbFilter id={`edit-fixed-${scheme}`}>
         <feComponentTransfer>
           <feFuncR type="linear" slope={1} intercept={PAD_EDIT.fixedBarOffset[scheme]} />
           <feFuncG type="linear" slope={1} intercept={PAD_EDIT.fixedBarOffset[scheme]} />
           <feFuncB type="linear" slope={1} intercept={PAD_EDIT.fixedBarOffset[scheme]} />
         </feComponentTransfer>
       </SrgbFilter>
-      <SrgbFilter id={globalId(`glass-edit-pill-${scheme}`)}>
+      <SrgbFilter id={`edit-pill-${scheme}`}>
         <feGaussianBlur stdDeviation={PILL_BLUR} edgeMode="duplicate" />
         {scheme === "light" ? (
           <feColorMatrix type="matrix" values={pillMatrix()} />
@@ -728,6 +799,28 @@ function EditPillFilter({ scheme }: { scheme: Scheme }) {
   );
 }
 
+/* ------------------------------------------------------------------------------------------------
+ * Glyphs (SF Symbols iOS draws itself), traced from 2x screenshots
+ * --------------------------------------------------------------------------------------------- */
+
+/** `checkmark.circle.fill` (systemBlue disc 21.5 across, white check) or `circle` (a tertiary ring): a 26 pt box. */
+export function CheckGlyph({ checked, tint, off, mark = "#fff" }: { checked: boolean; tint: string; off: string; mark?: string }) {
+  return checked ? (
+    <g>
+      <circle cx={13} cy={13} r={10.75} fill={tint} />
+      <path d="M8 14.25 L11.5 17.4 L17.4 8.6" fill="none" stroke={mark} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
+    </g>
+  ) : (
+    <circle cx={13} cy={13} r={10} fill="none" stroke={off} strokeWidth={1.5} />
+  );
+}
+
+/** Done's `checkmark` (17 × 16.5), around the button's center. */
+export function DoneGlyph() {
+  return <path d="M-9 1 L-3 8 L8 -8.5" fill="none" stroke="#fff" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" />;
+}
+
+/** Greedy word wrap of `text` into lines no wider than `width`. */
 export function wrapText(text: string, width: number, measure: (line: string) => number) {
   const lines: string[] = [];
   let line = "";

@@ -1,29 +1,30 @@
 "use client";
 
-import { type AriaAttributes, type CSSProperties, memo, type ReactNode, useId } from "react";
-import { labelColor } from "../internal/primitive";
-import { useGlassSettings } from "../internal/settings";
-import { useTintDimmed } from "../internal/tint-dim";
-import { BAR, CONTROL_COLORS, type ControlSize, SPIN, SPIN_ALPHAS, SPIN_COLORS, SPIN_TINT_ALPHA, SPINNER_SIZE } from "./metrics";
+import { type CSSProperties, memo, type ReactNode } from "react";
+import { useGlassSettings } from "../GlassProvider";
+import { BAR, CONTROL_COLORS, type ControlSize, SPIN, SPIN_ALPHAS, SPIN_TINT_ALPHA, SPINNER_SIZE } from "./metrics";
+import "./controls.css";
 
-export type ProgressViewSize = ControlSize;
-
-export type ProgressViewProps = AriaAttributes & {
-  /** null or left out: indeterminate. */
+export type ProgressViewProps = {
+  /** SwiftUI's `value:`. Leave it out (or null) for the spinner. */
   value?: number | null;
-  max?: number;
-  /** "automatic": a bar with a value, a spinner without. A circular one spins whatever its value; a linear one with no value is an empty, still track. */
-  variant?: "automatic" | "circular" | "linear";
-  /** Spinners only: 14 px (mini, small), 20 (regular), 37 (large, extraLarge). */
-  size?: ProgressViewSize;
-  tint?: string;
-  /** Under a spinner, centered and secondary; over a bar, primary. */
-  label?: ReactNode;
-  /** Under a bar. */
+  /** `total:`. */
+  total?: number;
+  /** The label: under a spinner, centered and secondary; over a bar, primary. */
+  children?: ReactNode;
+  /** `currentValueLabel:`, under a bar. */
   currentValueLabel?: ReactNode;
-  id?: string;
+  /** `.progressViewStyle(_:)`. `circular` with a value ignores it and spins; `linear` with no value is an empty track, still. */
+  progressViewStyle?: "automatic" | "circular" | "linear";
+  /** `.controlSize(_:)`. Spinners only: 14 (mini, small), 20, 37 (large, extraLarge). */
+  controlSize?: ControlSize;
+  /** `.tint(_:)`: a bar's fill, a spinner's blades. */
+  tint?: string;
+  /** `.disabled` doesn't change a ProgressView. */
+  disabled?: boolean;
   className?: string;
   style?: CSSProperties;
+  "aria-label"?: string;
 };
 
 const alphaOf = (frame: number, blade: number) => {
@@ -32,8 +33,8 @@ const alphaOf = (frame: number, blade: number) => {
   return SPIN_ALPHAS[Math.min(SPIN_ALPHAS.length - 1, 2 * behind + (frame % 2))];
 };
 
-/** All 16 frames side by side: a compositor animation steps them past a window, so nothing runs on the main thread. */
-const SpinnerSprite = memo(function SpinnerSprite({ size }: { size: ControlSize }) {
+/** All 16 frames side by side: a compositor animation steps it past a window, so nothing here runs on the main thread. */
+const SpinnerSprite = memo(function SpinnerSprite({ size }: { size: keyof typeof SPINNER_SIZE }) {
   const s = SPINNER_SIZE[size];
   const blades = [];
   for (let frame = 0; frame < SPIN.frames; frame += 1) {
@@ -50,82 +51,39 @@ const SpinnerSprite = memo(function SpinnerSprite({ size }: { size: ControlSize 
   );
 });
 
-const withAlpha = (color: string, alpha: number) => `color-mix(in srgb, ${color} ${alpha * 100}%, transparent)`;
-
-const textOf = (node: ReactNode) => (typeof node === "string" ? node : undefined);
-
-type BarProps = AriaAttributes & {
-  role: "progressbar" | "meter";
-  fraction: number;
-  tint?: string;
-  label?: ReactNode;
-  currentValueLabel?: ReactNode;
-  id?: string;
-  className?: string;
-  style?: CSSProperties;
-};
-
-/** The thin bar, shared with the gauge's accessoryLinearCapacity variant. A value change is a step, never animated. */
-export function ProgressBar({ role, fraction, tint, label, currentValueLabel, id, className, style, ...aria }: BarProps) {
-  const { scheme } = useGlassSettings();
-  const colors = CONTROL_COLORS[scheme];
-  const dimmed = useTintDimmed();
-  const labelId = useId();
-  const hasLabel = label != null && label !== false;
+function Spinner({ size, color }: { size: ControlSize; color: string }) {
+  const s = SPINNER_SIZE[size].size;
   return (
-    <div
-      {...aria}
-      id={id}
-      role={role}
-      aria-labelledby={aria["aria-labelledby"] ?? (aria["aria-label"] == null && hasLabel ? labelId : undefined)}
-      className={`glass-progress${className ? ` ${className}` : ""}`}
-      data-scheme={scheme}
-      style={{ color: labelColor(scheme), ...style }}
-    >
-      {hasLabel ? (
-        <span id={labelId} className="glass-progress__label">
-          {label}
-        </span>
-      ) : null}
-      <span className="glass-progress__track" style={{ height: BAR.height, background: colors.barTrack }}>
-        <span className="glass-progress__fill" style={{ width: `max(${BAR.minFill}px, ${fraction * 100}%)`, opacity: fraction > 0 ? 1 : 0, background: dimmed ? colors.dimmedFill : (tint ?? colors.accent) }} />
-      </span>
-      {currentValueLabel != null ? (
-        <span className="glass-progress__value" style={{ color: colors.secondary }}>
-          {currentValueLabel}
-        </span>
-      ) : null}
-    </div>
+    <span className="glass-spinner" style={{ width: s, height: s, color }}>
+      <SpinnerSprite size={size} />
+    </span>
   );
 }
 
-/** iOS's progress view: a spinner stepped on the compositor, or a bar whose value changes in a step. */
-export function ProgressView({ value, max = 1, variant = "automatic", size = "regular", tint, label, currentValueLabel, id, className, style, ...aria }: ProgressViewProps) {
+const withAlpha = (color: string, alpha: number) => `color-mix(in srgb, ${color} ${alpha * 100}%, transparent)`;
+
+/** SwiftUI's `ProgressView`: a spinner, or a bar with no animation of its own (the value's change is a step, even under `withAnimation`). */
+export function ProgressView({ value, total = 1, children, currentValueLabel, progressViewStyle = "automatic", controlSize = "regular", tint, className, style, "aria-label": ariaLabel }: ProgressViewProps) {
   const { scheme } = useGlassSettings();
   const colors = CONTROL_COLORS[scheme];
-  const determinate = value != null && Number.isFinite(value);
-  const values = determinate ? { "aria-valuemin": 0, "aria-valuemax": max, "aria-valuenow": value } : { "aria-busy": true as const };
-  if (variant === "circular" || (!determinate && variant === "automatic")) {
-    const s = SPINNER_SIZE[size].size;
-    const blade = tint ? withAlpha(tint, SPIN_TINT_ALPHA) : SPIN_COLORS[scheme];
+  const determinate = value != null;
+  if (progressViewStyle === "circular" || (!determinate && progressViewStyle === "automatic")) {
+    const blade = tint ? withAlpha(tint, SPIN_TINT_ALPHA) : scheme === "light" ? "rgba(60, 60, 67, 0.51)" : "rgba(235, 235, 245, 0.51)";
     return (
-      <span
-        {...values}
-        {...aria}
-        id={id}
-        role="progressbar"
-        aria-label={aria["aria-label"] ?? (aria["aria-labelledby"] ? undefined : (textOf(label) ?? "Loading"))}
-        className={`glass-progress-circular${className ? ` ${className}` : ""}`}
-        data-scheme={scheme}
-        style={{ color: colors.secondary, ...style }}
-      >
-        <span className="glass-spinner" style={{ width: s, height: s, color: blade }}>
-          <SpinnerSprite size={size} />
-        </span>
-        {label != null && label !== false ? <span className="glass-progress__spinner-label">{label}</span> : null}
+      <span className={`glass-progress-circular${className ? ` ${className}` : ""}`} role="progressbar" aria-label={ariaLabel ?? (typeof children === "string" ? children : "Loading")} aria-busy="true" style={{ color: colors.secondary, ...style }}>
+        <Spinner size={controlSize} color={blade} />
+        {children != null ? <span className="glass-progress__spinner-label">{children}</span> : null}
       </span>
     );
   }
-  const fraction = determinate ? Math.min(1, Math.max(0, value / (max || 1))) : 0;
-  return <ProgressBar {...values} {...aria} role="progressbar" fraction={fraction} tint={tint} label={label} currentValueLabel={currentValueLabel} id={id} className={className} style={style} />;
+  const fraction = determinate ? Math.min(1, Math.max(0, value / total)) : 0;
+  return (
+    <div className={`glass-progress${className ? ` ${className}` : ""}`} role="progressbar" aria-valuemin={determinate ? 0 : undefined} aria-valuemax={determinate ? total : undefined} aria-valuenow={determinate ? value : undefined} aria-label={ariaLabel ?? (typeof children === "string" ? children : undefined)} style={style}>
+      {children != null ? <span className="glass-progress__label">{children}</span> : null}
+      <span className="glass-progress__track" style={{ height: BAR.height, background: colors.barTrack }}>
+        <span className="glass-progress__fill" style={{ width: `max(${BAR.minFill}px, ${fraction * 100}%)`, opacity: fraction > 0 ? 1 : 0, background: tint ?? colors.accent }} />
+      </span>
+      {currentValueLabel != null ? <span className="glass-progress__value" style={{ color: colors.secondary }}>{currentValueLabel}</span> : null}
+    </div>
+  );
 }

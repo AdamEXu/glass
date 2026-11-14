@@ -2,12 +2,11 @@
 
 import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import { filterSpace, P3_TO_SRGB, SRGB_TO_P3, subscribeFilterSpace } from "../engine/colorSpace";
-import { globalId } from "../internal/ids";
-import { useFilterSpace } from "../internal/srgb";
+import { useFilterSpace } from "../SrgbFilter";
 import { VIBRANT, type Scheme } from "./metrics";
 
 /**
- * The glass's vibrant inks. iOS draws them as color matrices of what's under them: the
+ * The glass's vibrant inks. iOS draws them as color matrices of what's under them (`vibrantColorMatrix` in the dumps): the
  * button fill and the secondary text are the glass moved by an offset, a destructive label a tinted copy of it. So here: a
  * backdrop filter with that matrix, its opacity scaling the offset exactly. Text goes in the filter as an alpha image: what
  * isn't ready draws nothing, never the raw ink. Each costs about 3 render passes, the color fused into them.
@@ -45,7 +44,7 @@ export function fillFilter(scheme: Scheme): string {
     document.body.appendChild(host);
     subscribeFilterSpace(() => host?.replaceChildren());
   }
-  const id = globalId(`glass-pres-fill-${scheme}-${filterSpace()}`);
+  const id = `pres-fill-${scheme}-${filterSpace()}`;
   if (!host.querySelector(`#${id}`)) {
     const filter = document.createElementNS(SVG, "filter");
     filter.id = id;
@@ -61,23 +60,14 @@ export function fillFilter(scheme: Scheme): string {
   return `url(#${id})`;
 }
 
-/**
- * The inks where backdrop filters can't run them: what each does over the glass's own tone, as plain colours (the offsets
- * taken at the panel's middle gray, the destructive matrix applied to it).
- */
-export const PLAIN_INK: Record<Scheme, Record<Ink, string>> = {
-  light: { fill: "rgba(0, 0, 0, 0.12)", secondary: "rgba(0, 0, 0, 0.42)", destructive: "rgb(250, 52, 56)" },
-  dark: { fill: "rgba(255, 255, 255, 0.13)", secondary: "rgba(255, 255, 255, 0.35)", destructive: "rgb(255, 90, 93)" },
-};
-
 /** A button's fill: `opacity` is how much of its offset shows. */
-export function VibrantFill({ scheme, vibrant, style, className }: { scheme: Scheme; vibrant: boolean; style?: CSSProperties; className?: string }) {
+export function VibrantFill({ scheme, style, className }: { scheme: Scheme; style?: CSSProperties; className?: string }) {
   const [filter, setFilter] = useState<string | undefined>();
   const space = useFilterSpace();
   useLayoutEffect(() => {
-    if (vibrant) setFilter(fillFilter(scheme));
-  }, [scheme, space, vibrant]);
-  if (!vibrant) return <span aria-hidden="true" className={className} style={{ ...style, background: PLAIN_INK[scheme].fill }} />;
+    const made = () => setFilter(fillFilter(scheme));
+    made();
+  }, [scheme, space]);
   return <span aria-hidden="true" className={className} style={{ ...style, backdropFilter: filter, WebkitBackdropFilter: filter }} />;
 }
 
@@ -116,10 +106,10 @@ function linesOf(el: HTMLElement, k: number): { text: string; x: number; y: numb
  * Vibrant text: laid out as real text, invisible, and drawn by a backdrop filter through an alpha image of its lines. The
  * layout box is in CSS px at scale 1 (the panel's scale doesn't change it); `size`, `weight` as the text's.
  */
-function VibrantText({ id: elementId, scheme, ink, size, weight, lineHeight, children, style, className }: InkProps) {
+export function VibrantText({ scheme, ink, size, weight, lineHeight, children, style, className }: { scheme: Scheme; ink: Ink; size: number; weight: number; lineHeight: number; children: string; style?: CSSProperties; className?: string }) {
   const text = useRef<HTMLSpanElement>(null);
   const svg = useRef<SVGSVGElement>(null);
-  const [id] = useState(() => globalId(`glass-pres-ink-${nextId++}`));
+  const [id] = useState(() => `pres-ink-${nextId++}`);
   const [ready, setReady] = useState<string | null>(null);
   const space = useFilterSpace();
   useLayoutEffect(() => {
@@ -139,7 +129,7 @@ function VibrantText({ id: elementId, scheme, ink, size, weight, lineHeight, chi
       canvas.height = Math.ceil(h * scale);
       const ctx = canvas.getContext("2d")!;
       ctx.scale(scale, scale);
-      ctx.font = `${weight} ${size}px ${getComputedStyle(el).fontFamily}`;
+      ctx.font = `${weight} ${size}px Inter`;
       ctx.fontKerning = "normal";
       ctx.fillStyle = "#000";
       ctx.textBaseline = "alphabetic";
@@ -165,32 +155,18 @@ function VibrantText({ id: elementId, scheme, ink, size, weight, lineHeight, chi
       setReady(`url(#${filter.id})`);
     };
     draw();
-    // The layout's real width once the font is in.
+    // The layout's real width once Inter is in.
     document.fonts?.ready.then(draw);
     return () => {
       cancelled = true;
     };
   }, [children, scheme, ink, size, weight, lineHeight, id, space]);
   return (
-    <span id={elementId} className={className} style={style}>
+    <span className={className} style={style}>
       <svg ref={svg} aria-hidden="true" width="0" height="0" style={{ position: "absolute" }} />
-      {ready ? <span aria-hidden="true" className="glass-pres-ink-layer" style={{ backdropFilter: ready, WebkitBackdropFilter: ready }} /> : null}
-      <span ref={text} className="glass-pres-ink-text">
+      {ready ? <span aria-hidden="true" className="pres-ink-layer" style={{ backdropFilter: ready, WebkitBackdropFilter: ready }} /> : null}
+      <span ref={text} className="pres-ink-text">
         {children}
-      </span>
-    </span>
-  );
-}
-
-type InkProps = { id?: string; scheme: Scheme; ink: Ink; size: number; weight: number; lineHeight: number; children: string; style?: CSSProperties; className?: string };
-
-/** Text in a vibrant ink; `vibrant` false: in its plain colour, for where backdrop filters can't run it. */
-export function InkText({ vibrant, ...props }: InkProps & { vibrant: boolean }) {
-  if (vibrant) return <VibrantText {...props} />;
-  return (
-    <span id={props.id} className={props.className} style={props.style}>
-      <span className="glass-pres-ink-text" data-plain="" style={{ color: PLAIN_INK[props.scheme][props.ink] }}>
-        {props.children}
       </span>
     </span>
   );

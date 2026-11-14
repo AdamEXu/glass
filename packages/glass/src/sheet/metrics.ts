@@ -1,11 +1,10 @@
 import type { LeanLaw } from "../engine/lean";
-import { type Idiom, safeInsets } from "../internal/safe-area";
-import type { Scheme } from "../presentation/metrics";
-
 /**
- * Sheets, measured on iOS 27.2. The sheet is laid out at the window's width and scaled: below `large` it floats (phone 8 pt in,
- * scale 386/402) and is glass; at `large` it fills the width and is opaque.
+ * Sheets, measured on iOS 27.2 (GlassDemo -fixture sheet; tools/sheet; see the sheet-facts note). The sheet is laid out at the window's
+ * width and scaled: below `large` it floats (phone 8 pt in, scale 386/402) and is glass; at `large` it fills the width and is opaque.
  */
+import type { Idiom, Scheme } from "../presentation/metrics";
+import { safeInsets } from "../system/safeArea";
 
 export type Detent = "medium" | "large" | { fraction: number } | { height: number };
 
@@ -34,17 +33,23 @@ export type SheetDevice = {
   /** Dragged up with a detent below large selected: how much of the float eases out, and how much the sides draw in, per pt. */
   glassLine: { ease: number; narrow: number };
   press: number;
-  /** A finger on the glass, sideways (engine/lean.ts). */
+  /** A finger on the glass, sideways (engine/lean.ts's shape, tools/surfaces). */
   lean: LeanLaw;
-  /** The bar at its top: a touch there always moves the sheet. */
-  bar: { top: number; side: number; item: number; bottom: number };
+  /** Status bar at the side: a column of bar items instead of a row (Duo's outer screen). */
+  bar: { top: number; side: number; item: number; bottom: number; column: boolean };
 };
 
-const PHONE_BAR = { top: 16, side: 16, item: 44, bottom: 70 };
+const PHONE_BAR = { top: 16, side: 16, item: 44, bottom: 70, column: false };
 
 export function deviceFor(idiom: Idiom, win: { width: number; height: number }, fullWindow = true): SheetDevice {
   const { width, height } = win;
   const base = { width, height, idiom, form: null, page: null, press: PRESS.grow, lean: LEAN.phone };
+  if (idiom === "duoOuter")
+    return { ...base, sheetWidth: width - 16, left: 8, top: 8, largeBottom: 0, floatInset: 0, restBottom: 8, safeBottom: 34, corner: { top: 40, bottom: 32 }, glassLine: { ease: 0, narrow: 0 }, bar: { top: 16, side: 16, item: 48, bottom: 74, column: true } };
+  if (idiom === "duoInner") {
+    const sheetWidth = 653;
+    return { ...base, sheetWidth, left: (width - sheetWidth) / 2, top: 8, largeBottom: 0, floatInset: 0, restBottom: 8, safeBottom: 34, corner: { top: 40, bottom: 32 }, glassLine: { ease: 0, narrow: 0 }, bar: { top: 16, side: 16, item: 48, bottom: 74, column: false } };
+  }
   if (idiom === "pad" && width >= 668) {
     const top = fullWindow ? safeInsets("pad").top : 54;
     const largeBottom = fullWindow ? 20 : 10;
@@ -64,7 +69,7 @@ export function deviceFor(idiom: Idiom, win: { width: number; height: number }, 
       glassLine: { ease: 0, narrow: 0.0115 },
       press: 3,
       lean: LEAN.pad,
-      bar: { top: 10, side: 10, item: 44, bottom: 64 },
+      bar: { top: 10, side: 10, item: 44, bottom: 64, column: false },
     };
   }
   if (idiom === "pad") return { ...base, sheetWidth: width, left: 0, top: 54, largeBottom: 0, floatInset: 8, restBottom: 8, safeBottom: 10, corner: { top: 38, bottom: 18 }, glassLine: { ease: 0.6375, narrow: 0 }, bar: PHONE_BAR };
@@ -117,7 +122,7 @@ export const SELECT_LARGE_AT = 0.634;
 const PRESS_GROW = 4;
 export const PRESS = { grow: PRESS_GROW, press: { response: 0.336, damping: 0.67 }, release: { response: 0.35, damping: 0.62 } };
 /**
- * While a finger's down on the glass it leans after it, sideways only (up and down, it's a drag), through a drag too; nothing while it's opaque at large (settled holds: width +1.76 at 290 pt
+ * While a finger's down on the glass it leans after it, sideways only (up and down, it's a drag), through a drag too; nothing while it's opaque at large (settled holds on GlassDemo's sheet, tools/surfaces: width +1.76 at 290 pt
  * off center on iPad, +6.97 at 500, both ways alike; phone +.89 at 197). Moves that way by what it grows, gives the area back in height, contents with it. Phone's past-edge rate can't be reached on a phone: iPad's.
  */
 export const LEAN: Record<"phone" | "pad", LeanLaw> = {
@@ -136,7 +141,7 @@ export const GATE = 5;
 export const PROJECTION = 0.125;
 /** The move to a detent and the present and dismiss. */
 export const SPRING = { response: 0.345, damping: 1 };
-/** However hard the fling, a release runs this far past its detent at most (a lift at 11000 pt/s: 11.5 pt). */
+/** However hard the fling, a release runs this far past its detent at most (a lift at 11000 pt/s: 11.5 pt; tools/slider/audit_ios.py). */
 export const PAST_DETENT = 11.5;
 export const AFTER = { present: 130, dismiss: 40 };
 /** A rubber band past the ends: `stretch` pt at most, the pull's first pts count `rate`. */

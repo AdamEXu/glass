@@ -1,0 +1,291 @@
+@font-face {
+  font-family: "Inter";
+  font-weight: 400;
+  src: url("/fonts/Inter-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 500;
+  src: url("/fonts/Inter-Medium.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-weight: 600;
+  src: url("/fonts/Inter-SemiBold.woff2") format("woff2");
+}
+
+.menu-layer {
+  position: fixed;
+  z-index: 1000;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* Mounted from the start, its maps ready; closed, it draws nothing. */
+.menu-layer[data-phase="closed"] .menu-panel {
+  display: none;
+}
+.menu-layer[data-phase="rehearsing"] .menu-scrim {
+  display: none;
+}
+.menu-layer[data-phase="open"],
+.menu-layer[data-phase="opening"],
+.menu-layer[data-phase="closing"] {
+  pointer-events: auto;
+}
+.menu-scrim {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.menu-dim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.menu-panel {
+  position: absolute;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.menu-shape {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+/* A stack that isn't the one showing draws nothing and costs nothing. */
+.menu-shape[data-shown="false"] > .glass-effect > .glass-effect__layer {
+  display: none;
+}
+.menu-shape > .glass-effect {
+  position: absolute !important;
+  left: 0;
+  top: 0;
+}
+.menu-shadow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.menu-content {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+  font: 400 17px/normal Inter, sans-serif;
+  transform-origin: 50% 50%;
+}
+.menu-scroll {
+  position: relative;
+  overflow: hidden auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.menu-scroll::-webkit-scrollbar {
+  display: none;
+}
+.menu-rows {
+  position: relative;
+}
+.menu-row {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  margin: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  outline: none;
+  cursor: default;
+  -webkit-tap-highlight-color: transparent;
+}
+.menu-row__text {
+  /* An app that swaps the system font sits this much higher (real tab). */
+  transform: translateY(var(--menu-text-y, 0px));
+  display: block;
+}
+.menu-row__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.menu-row__subtitle {
+  display: block;
+  margin-top: 2px;
+  min-height: 16px;
+  font-size: 13px;
+  line-height: 15.78px;
+}
+.menu-row__icon {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.menu-row__check,
+.menu-row__chevron {
+  position: absolute;
+}
+.menu-highlight {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 0;
+  height: 42px;
+  border-radius: 21px;
+  opacity: 0;
+  pointer-events: none;
+}
+.menu-separator {
+  height: 1px;
+  margin: 10px 24px;
+}
+.menu-header {
+  position: relative;
+  box-sizing: border-box;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.menu-group {
+  display: flex;
+  margin: 0 8px;
+}
+.menu-group__item {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.menu-group__icon {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+}
+.menu-group__label {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 14.67px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu-measure {
+  position: fixed;
+  left: -9999px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  font: 400 17px/normal Inter, sans-serif;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: normal;
+}
+.menu-source {
+  display: inline-block;
+}
+/* While the shape stands for it: its glass isn't drawn, only its label, fading. */
+.menu-source[data-hidden="true"] .glass-effect__layer {
+  display: none;
+}
+.menu-source[data-hidden="true"] .glass-effect__highlight {
+  display: none;
+}
+.menu-source[data-hidden="true"] .glass-effect {
+  box-shadow: none !important;
+}
+.menu-source .glass-effect__content {
+  transition: none;
+}
+.menu-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.menu-preview {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: 16px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
+}
+.menu-sub-title {
+  display: block;
+}
+.menu-picker {
+  display: inline-flex;
+  vertical-align: top;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 6.67px 0;
+  border: 0;
+  background: none;
+  font: 400 17px/20.33px Inter, sans-serif;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+
+.menu-edit {
+  position: relative;
+  pointer-events: none;
+}
+/* (Its buttons are `all: unset`: they'd take touches over the field while it's not there.) */
+.menu-edit:not([data-live]) * {
+  pointer-events: none !important;
+}
+.menu-edit[data-live] {
+  pointer-events: auto;
+}
+.menu-edit[data-shown="false"] .glass-effect__layer {
+  display: none;
+}
+.menu-edit > .glass-effect {
+  position: absolute !important;
+  left: 0;
+  top: 0;
+}
+.menu-edit__ink {
+  position: absolute;
+  inset: 0;
+}
+
+/* Rehearsing, the source's pressed glass is drawn too, unseen (engine/warmup.ts). */
+.glass-effect[data-rehearse-press] > .glass-effect__layer--pressed {
+  display: block !important;
+  opacity: 0.004;
+  transform: none !important;
+}
+
+.menu-row__check,
+.menu-row__chevron {
+  display: flex;
+}
+.menu-row__check svg,
+.menu-row__chevron svg {
+  display: block;
+}

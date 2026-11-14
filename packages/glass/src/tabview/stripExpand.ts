@@ -1,3 +1,4 @@
+/** An underdamped spring's progress `ms` after it starts (spring.ts; node runs this file for the fit, without it). */
 function progress(ms: number, response: number, damping: number) {
   if (ms <= 0) return 0;
   const t = ms / 1000;
@@ -7,9 +8,11 @@ function progress(ms: number, response: number, damping: number) {
 }
 
 /**
- * Measured on iOS: the iPhone Duo's strip widens `delay` ms after touch-down, or once the finger is `early` pt down
- * the strip (not up it), and lets go `fallDelay` ms after lift-off. A touch lifted before then never widens.
- * `stretchShift`: the stretched lens's center moves down the strip by this per pt of stretch, either direction.
+ * The iPhone Duo's strip while touched (iOS trace, 14 gestures on both screens, web/scripts/duo-fit.mjs). Past the
+ * touch's first swell (DUO_DRAG's platter) it widens: `delay` ms after touch-down, or as soon as the finger is
+ * `early` pt down the strip (not up it), on a spring with an overshoot, and lets go `fallDelay` ms after lift-off.
+ * A touch up before the delay never widens. The strip, lens and icons take it (pt at full); titles come in under the icons.
+ * `stretchShift`: the stretched lens's center moves down the strip by this per pt of stretch, whichever way it travels.
  */
 export const STRIP_EXPAND = {
   delay: 283.8657,
@@ -30,6 +33,7 @@ export const STRIP_EXPAND = {
   titleBlur: 3,
 };
 
+/** A touch on the strip: when it came down, when (if) it lifted, when (if) it first went `early` pt down the strip. */
 export type StripClock = { down: number; up?: number; early?: number };
 
 export function stripExpandAt(clock: StripClock | null, time: number, params: typeof STRIP_EXPAND = STRIP_EXPAND) {

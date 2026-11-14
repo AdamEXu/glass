@@ -1,37 +1,31 @@
 "use client";
 
-import { type CSSProperties, type ReactNode, useEffect, useId, useLayoutEffect, useRef } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { glassShadow } from "../container/motion";
 import { createLeaner, leanOf, leanTransform } from "../engine/lean";
-import { springProgress } from "../engine/spring";
 import { rehearse, touched, WARM } from "../engine/warmup";
-import { fallbackStyle } from "../internal/fallback";
-import { useReducedMotion } from "../internal/media";
-import { GlassEffect } from "../internal/primitive";
-import { useGlassRender, useGlassSettings } from "../internal/settings";
-import { now } from "../internal/testing";
-import { glassShadow } from "../motion/motion";
+import { GlassEffect } from "../GlassEffect";
+import { useGlassSettings } from "../GlassProvider";
+import { springProgress } from "../tabview/spring";
 import { menuMaterial } from "./material";
 import { menuLean } from "./metrics";
 
 /**
- * The text-edit menu's glass: the menu's material in a capsule. Scale .2 -> 1 and alpha 0 -> 1 on one spring, about the
- * selection's middle on the side facing the text, set off as the selection is made (on a caret 305 ms after the tap, which
- * leaves room for a double tap); going, the same back, ~125 ms after the lift. Mounted ahead and rehearsed at idle so the
- * first one doesn't wait on maps or the GPU.
+ * The text-edit menu's glass: the menu's material in a capsule. Measured from `_UIEditMenuListView` per frame (tools/menu/edit_film.py): scale .2 -> 1 and alpha 0 -> 1 on one spring (.26, .86), about the
+ * selection's middle on the side facing the text, set off as the selection is made (a tap on the caret, 305 ms after the lift, which leaves room for a double tap), full by ~200 ms; going, the same back, ~125 ms after the lift.
+ * Mounted ahead (its stacks undrawn, rehearsed at idle) so the first one doesn't wait on maps or Metal.
  */
 export const EDIT_SPRING = { response: 0.26, damping: 0.86, from: 0.2, caretAfter: 305, closeAfter: 125 };
 
 const SIZE = { height: 44, radius: 22 };
 
 export function EditSurface({ open, gone = false, width, origin, after = 0, className, style, onClosed, children }: { open: boolean; /** Closed by turning into something else: no animation. */ gone?: boolean; width: number; /** What it grows from, in its own box. */ origin: { x: number; y: number }; after?: number; className?: string; style?: CSSProperties; onClosed?: () => void; children: ReactNode }) {
-  const { scheme, tintAmount } = useGlassSettings();
-  const render = useGlassRender();
-  const still = useReducedMotion();
+  const { scheme } = useGlassSettings();
   const scaler = useRef<HTMLDivElement>(null);
   const shadow = useRef<HTMLDivElement>(null);
   const ink = useRef<HTMLDivElement>(null);
   const lit = useRef<HTMLDivElement>(null);
-  const key = `edit-menu-${useId()}`;
+  const [key] = useState(() => `edit-menu-${Math.random().toString(36).slice(2)}`);
   const progress = useRef(0);
   const frame = useRef(0);
   const closedRef = useRef(onClosed);
@@ -66,37 +60,23 @@ export function EditSurface({ open, gone = false, width, origin, after = 0, clas
     cancelAnimationFrame(frame.current);
     const wasOpen = progress.current > 0;
     if (!open && !wasOpen) return;
-    if (!open && (gone || still)) {
+    if (!open && gone) {
       progress.current = 0;
       rest(false);
       closedRef.current?.();
       return;
     }
     touched();
-    if (still) {
-      const show = () => {
-        progress.current = 1;
-        rest(true);
-        scaler.current?.toggleAttribute("data-live", true);
-      };
-      // The caret menu's wait leaves room for a double tap: it isn't motion.
-      if (!after) {
-        show();
-        return;
-      }
-      const timer = window.setTimeout(show, after);
-      return () => clearTimeout(timer);
-    }
     let timer = 0;
     let live = true;
     const from = progress.current;
     const start = () => {
       if (!live) return;
-      const t0 = now();
+      const t0 = performance.now();
       scaler.current?.toggleAttribute("data-live", open);
       const step = () => {
         if (!live) return;
-        const t = now() - t0;
+        const t = performance.now() - t0;
         const q = springProgress(t, EDIT_SPRING.response, EDIT_SPRING.damping);
         if (t > 450) {
           progress.current = open ? 1 : 0;
@@ -118,12 +98,12 @@ export function EditSurface({ open, gone = false, width, origin, after = 0, clas
       cancelAnimationFrame(frame.current);
     };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A finger down on it, wherever it goes, leans it as a menu leans, about its center.
+  // A finger down on it, wherever it goes: it leans after it as a menu does, about its center (filmed, tools/popstretch: 354 wide 345 for a finger 200 pt below).
   const leaner = useRef<ReturnType<typeof createLeaner> | null>(null);
   useEffect(() => () => leaner.current?.stop(), []);
   const fingerDown = (event: PointerEvent) => {
     const el = scaler.current;
-    if (!el || progress.current !== 1 || event.button !== 0 || still) return;
+    if (!el || progress.current !== 1 || event.button !== 0) return;
     leaner.current ??= createLeaner((lean) => {
       const box = scaler.current;
       if (!box || progress.current !== 1) return;
@@ -151,9 +131,8 @@ export function EditSurface({ open, gone = false, width, origin, after = 0, clas
     window.addEventListener("pointerup", up, true);
     window.addEventListener("pointercancel", up, true);
   };
-  // Drawn unseen once the page is idle: a stack's first draw waits on its maps and the GPU's pipelines.
+  // Drawn unseen once the page is idle: a stack's first draw waits on its maps and on Metal's pipelines.
   useEffect(() => {
-    if (render !== "glass") return;
     rehearse({
       key,
       build: () => document.createElement("div"),
@@ -176,15 +155,15 @@ export function EditSurface({ open, gone = false, width, origin, after = 0, clas
         if (progress.current === 0 && !openRef.current) rest(false);
       },
     });
-  }, [key, render]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className={className} style={style} data-open={open || undefined}>
-      <div ref={scaler} className="glass-menu-edit" data-shown="false" style={{ width, height: SIZE.height, transformOrigin: `${origin.x}px ${origin.y}px` }} onPointerDownCapture={(event) => fingerDown(event.nativeEvent)}>
-        <div ref={shadow} className="glass-menu-shadow" style={{ borderRadius: SIZE.radius, boxShadow: glassShadow(60, scheme), opacity: 0 }} />
+      <div ref={scaler} className="menu-edit" data-shown="false" style={{ width, height: SIZE.height, transformOrigin: `${origin.x}px ${origin.y}px` }} onPointerDownCapture={(event) => fingerDown(event.nativeEvent)}>
+        <div ref={shadow} className="menu-shadow" style={{ borderRadius: SIZE.radius, boxShadow: glassShadow(60, scheme), opacity: 0 }} />
         <GlassEffect standalone shape={{ type: "capsule" }} width={width} height={SIZE.height} margin={40} lensGrid={1} material={menuMaterial(scheme)} style={{ boxShadow: "none" }} />
+        {/* Under a finger, white over it all (film over dark: 57 -> 70, blank bit 100 pt off). */}
         <div ref={lit} aria-hidden="true" style={{ position: "absolute", inset: 0, borderRadius: SIZE.radius, background: "rgba(255, 255, 255, 0.066)", opacity: 0, pointerEvents: "none" }} />
-        <div ref={ink} className="glass-menu-edit__ink" style={{ opacity: 0 }}>
-          {render === "none" ? <span aria-hidden="true" className="glass-menu-solid" style={{ ...fallbackStyle("opaque", "regular", scheme, tintAmount, undefined, 0), borderRadius: SIZE.radius }} /> : null}
+        <div ref={ink} className="menu-edit__ink" style={{ opacity: 0 }}>
           {children}
         </div>
       </div>

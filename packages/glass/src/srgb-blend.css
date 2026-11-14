@@ -1,0 +1,25 @@
+/* SrgbBlend (SrgbFilter.tsx): the layers that turn what is under a box into sRGB levels and back. */
+.srgb-blend {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.srgb-blend--to-srgb {
+  backdrop-filter: url(#glass-space-to-srgb);
+}
+
+.srgb-blend--to-display {
+  backdrop-filter: url(#glass-space-to-display);
+}
+
+/* Baked (engine/bake.ts), at rest: the bake draws the layers and what's between them. */
+[data-baked]:not([data-live]) > .srgb-blend {
+  backdrop-filter: none !important;
+  will-change: transform;
+}
+
+[data-baked]:not([data-live]) > [data-bake-content] {
+  opacity: 0;
+}

@@ -1,13 +1,15 @@
 /**
- * Alerts, confirmation dialogs and popovers as iOS 27.2 draws them, measured: layout from view dumps, motion from per-frame traces.
+ * SwiftUI `.alert`, `.confirmationDialog` and `.popover` on iOS 27.2, measured with GlassDemo's presentation fixture
+ * (`-fixture presentation -watch PATH`, tools/presentation): layout from view dumps, motion from per-frame traces.
  *
  * - Alert: a 320 wide glass panel, centered in the window's safe area, over a dim (black .2 light, .48 dark). Refuses a tap outside.
- * - Dialog and popover: a glass bubble with a tail, pointing at the source, no dim. A tap outside dismisses.
- * - Dialog is 240 wide (288 on iPad). Its cancel button isn't drawn: outside is how you cancel.
+ * - Dialog (`.confirmationDialog`) and popover: a glass bubble with a tail, pointing at the source, no dim. A tap outside dismisses.
+ * - Dialog is 240 wide (288 on iPad). Its `.cancel` button isn't drawn: outside is how you cancel.
+ * - Same numbers on iPhone, iPad and Duo but for widths and the room on screen, on each device's pixel grid.
  */
-import { type Idiom, safeInsets } from "../internal/safe-area";
+import { bubbleTop, contentBottom, safeInsets } from "../system/safeArea";
 
-export type { Idiom };
+export type Idiom = "phone" | "pad" | "duoOuter" | "duoInner";
 export type Scheme = "light" | "dark";
 
 /** Where a bubble may go in the window. A bubble as tall as `maxHeight` lies wherever its source says, up to `maxY`. */
@@ -22,18 +24,23 @@ export function roomOf(idiom: Idiom, w: number, h: number): Room {
     }
     case "pad":
       return { minX: 8, maxX: w - 8, minY: 8, maxY: h - 8, maxHeight: h - 89, panelTop: 8, panelBottom: h - 28 };
+    case "duoOuter":
+      return { minX: 8, maxX: w - 25, minY: bubbleTop("duoOuter"), maxY: h - 25, maxHeight: h - 107, panelTop: 8, panelBottom: h - 42 };
+    case "duoInner":
+      return { minX: 8, maxX: w - 8, minY: 21, maxY: h - 21, maxHeight: h - 42, panelTop: 8, panelBottom: h - 42 };
   }
 }
 
 /** The safe area alerts center in: the window less these. */
 export const safeOfAlert = (idiom: Idiom): { top: number; right: number; bottom: number; left: number } => {
   if (idiom === "phone") return { top: safeInsets("phone").top, right: 0, bottom: safeInsets("phone").bottom, left: 0 };
-  return { top: 0, right: 0, bottom: safeInsets("pad").bottom, left: 0 };
+  if (idiom === "pad") return { top: 0, right: 0, bottom: safeInsets("pad").bottom, left: 0 };
+  return { top: 0, right: 84, bottom: contentBottom("duoOuter"), left: 0 };
 };
 
 export const LAYOUT = {
   alertWidth: 320,
-  dialogWidth: { phone: 240, pad: 288 } as Record<Idiom, number>,
+  dialogWidth: { phone: 240, pad: 288, duoOuter: 240, duoInner: 240 } as Record<Idiom, number>,
   /** Panel to button, around and below. */
   padding: 16,
   buttonHeight: 48,
@@ -84,8 +91,8 @@ export const VIBRANT: Record<Scheme, { fill: number[]; secondary: number[]; dest
 export const DIM: Record<Scheme, number> = { light: 0.2, dark: 0.48 };
 
 /**
- * Motion: SwiftUI springs, fit to traces with held-out runs.
- * `after`: from the finger's lift to when it starts (ms), less what timers and Chrome's frames in flight add (~50 ms while it opens, ~15 going).
+ * Motion: SwiftUI springs, fit to traces with held-out runs (tools/presentation/fit_motion.py).
+ * `after`: from the finger's lift to when it starts (ms), on an idle sim, less what timers and Chrome's frames in flight add here (on film: ~50 ms while it opens, ~15 going).
  * Alert: scale 1.2 -> 1 and opacity 0 -> 1 on one curve, the dim on it too; going, only opacity: it stays its size.
  * Bubble: scale and opacity on one curve from the tail's tip; going, back into it.
  */
@@ -135,7 +142,7 @@ export function place(idiom: Idiom, window: { width: number; height: number }, s
   const slide = Math.max(room.minX - left, left + size.width - room.maxX);
   const fitsX = slide <= (size.height <= SHORT_BUBBLE ? MAX_SLIDE : 0.5);
   // In a regular window a tall bubble goes beside the source even with room above or below (one case each way: 221 stays, 334 goes).
-  const fitsTall = idiom !== "pad" || size.height + T <= REGULAR_VERTICAL;
+  const fitsTall = (idiom !== "pad" && idiom !== "duoInner") || size.height + T <= REGULAR_VERTICAL;
   const above = source.y - T - size.height >= room.minY && fitsX && fitsTall;
   const below = source.y + source.height + T + size.height <= room.maxY && fitsX && fitsTall;
   const rightRoom = source.x + source.width + T + size.width <= room.maxX;
@@ -183,5 +190,5 @@ export const scaleOfDevice = (idiom: Idiom) => (idiom === "pad" ? 2 : 3);
 export const snap = (value: number, scale: number) => Math.round(value * scale) / scale;
 export const ceilTo = (value: number, scale: number) => Math.ceil(value * scale - 1e-6) / scale;
 
-/** An alert under a finger (engine/lean.ts), filmed on a phone and an iPad: 320 x 152, about a third of a menu's. Dialogs and popovers don't lean or light at all. */
+/** An alert under a finger (engine/lean.ts), filmed on iOS 27.2 on a phone and an iPad: 320 x 152, about a third of a menu's. Dialogs, popovers and the date pop-ups don't lean or light at all (0.00-0.3 pt out to 500 off, flat levels). */
 export const ALERT_LEAN = { sideInner: 0.003, sideOuter: 0.013, endInner: 0.009, endOuter: 0.0135 };

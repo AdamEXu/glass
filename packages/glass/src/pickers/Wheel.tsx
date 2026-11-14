@@ -1,30 +1,40 @@
 "use client";
 
-import { type AriaAttributes, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useReducedMotion } from "../internal/media";
-import { useGlassSettings, useIdiom } from "../internal/settings";
-import { now } from "../internal/testing";
+import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { easeInOut, WHEEL } from "./metrics";
+import "./pickers.css";
+
+declare global {
+  interface Window {
+    /** Checks: every drawn position, as the sim's trace has it. */
+    __wheelTrace?: [number, string, number][];
+    __calTrace?: [number, number][];
+    __popTrace?: [number, number, number][];
+  }
+}
 
 export type WheelColumn = {
   id: string;
-  /** Left of the column's rows in the picker and their width: [above and below the band, in it]. */
+  /** Left of the column's rows in the picker, and their width: [above and below the band, in it] (rows there are bigger, boxes follow). */
   x: [number, number];
   width: [number, number];
-  /** Text right-aligned up to 5 pt before the box (a date row's weekday). */
+  /** The rest of the text, right-aligned up to 5 pt before the box (a date row's weekday). */
   before?: (index: number) => string;
   /** This row's `before` ends here instead, and is all it shows ("Today"). */
   lone?: { index: number; end: number };
-  /** Rows run from `min` to `max`; without them the column has no end. */
+  /** Rows: `index` runs from `min` to `max` (absent: without end, for looping and date columns). */
   min?: number;
   max?: number;
+  /** Text of a row; a column loops by answering any integer. */
   text: (index: number) => string;
-  /** A looping column's period: a new value comes the shortest way round. */
+  /** A looping column's period: a new value comes by the shortest way round, to whichever row shows it. */
   loop?: number;
   /** Rows outside what can be picked read gray. */
   enabled?: (index: number) => boolean;
   align: "left" | "right" | "center";
+  /** A row's own right edge inside the column, for numbers lined up across rows. */
   label: string;
+  /** Spoken value. */
   valueText: (index: number) => string;
 };
 
@@ -35,45 +45,38 @@ type Run =
   | { kind: "spring"; start: number; from: number; to: number; v: number };
 
 const SLOTS = { side: 6, band: 2 };
-const { angleRadius: ANGLE, radius: R } = WHEEL;
+const { row: DATE_ROW, angleRadius: ANGLE, radius: R } = WHEEL;
 const HALF_PI = Math.PI / 2;
 
-const noSubscription = () => () => {};
-/** False on the server and while hydrating: columns laid out by measured text wait for the client. */
-export const useClient = () => useSyncExternalStore(noSubscription, () => true, () => false);
-
-const subscribeFonts = (changed: () => void) => {
-  const fonts = typeof document !== "undefined" ? document.fonts : undefined;
-  fonts?.addEventListener?.("loadingdone", changed);
-  return () => fonts?.removeEventListener?.("loadingdone", changed);
-};
-const fontsVersion = () => (typeof document !== "undefined" && document.fonts ? document.fonts.status + [...document.fonts].filter((f) => f.status === "loaded").length : "");
-/** Changes when a web font finishes loading, so text measured before it is measured again. */
-export const useFontsVersion = () => useSyncExternalStore(subscribeFonts, fontsVersion, () => "");
-
-/** A column's rows are written by hand each frame: nothing costs a React render while it moves. */
+/** A wheel's rows are written by hand each frame, so nothing about it costs a React render while it moves. */
 class ColumnEngine {
-  y = 0;
+  y = 0; // pt along the column: row i's center is at i * this.ROW.
   run: Run = { kind: "idle" };
   raf = 0;
+  /** The row it last rested on. */
   rested: number | null = null;
   slots: { el: HTMLElement; side: boolean; shown: number; d: number }[] = [];
   constructor(
     public ROW: number,
-    public col: () => WheelColumn | undefined,
+    public col: () => WheelColumn,
     public onSettle: (index: number) => void,
-    public still: () => boolean,
+    public onMove: () => void,
   ) {}
   bounds() {
-    const c = this.col();
-    return [c?.min === undefined ? -Infinity : c.min * this.ROW, c?.max === undefined ? Infinity : c.max * this.ROW] as const;
+    const { min, max } = this.col();
+    return [min === undefined ? -Infinity : min * this.ROW, max === undefined ? Infinity : max * this.ROW] as const;
   }
   draw() {
     const col = this.col();
-    if (!col) return;
+    window.__wheelTrace?.push([performance.now(), col.id, this.y]);
     const center = Math.round(this.y / this.ROW);
+    // The band's rows around the middle; each side's outward from there.
     const sideRows: number[] = [];
     for (let i = center - SLOTS.side; i <= center + SLOTS.side; i++) sideRows.push(i);
+    let side = 0;
+    // (The rows above and those below are two clips of the same cylinder.)
+    const count = sideRows.length;
+    let band = 0;
     const sides = this.slots.filter((s) => s.side);
     const bands = this.slots.filter((s) => !s.side);
     const put = (s: ColumnEngine["slots"][number], i: number) => {
@@ -106,61 +109,60 @@ class ColumnEngine {
         s.d = d;
       }
     };
-    sides.forEach((s, k) => put(s, sideRows[k % sideRows.length]));
-    let band = 0;
+    while (side < sides.length) {
+      put(sides[side], sideRows[side % count]);
+      side++;
+    }
     for (let i = center - 1; i <= center + 1; i++) if (bands[band]) put(bands[band++], i);
+    this.onMove();
   }
   set(y: number) {
     this.y = y;
     this.draw();
   }
-  private settle() {
-    this.run = { kind: "idle" };
-    this.onSettle(Math.round(this.y / this.ROW));
-  }
   private tick = () => {
-    const t = now();
+    const now = performance.now();
     const run = this.run;
     if (run.kind === "idle") return;
     let done = false;
     if (run.kind === "decay") {
-      const left = run.amp * Math.exp(-WHEEL.decay.rate * (t - run.start)) - WHEEL.decay.stop;
+      const left = run.amp * Math.exp(-WHEEL.decay.rate * (now - run.start)) - WHEEL.decay.stop;
       if (left <= 0.04) {
         this.y = run.to;
         done = true;
       } else this.y = run.to - Math.sign(run.to - run.from) * left;
     } else if (run.kind === "ease") {
-      const u = (t - run.start) / WHEEL.tap.duration;
+      const u = (now - run.start) / WHEEL.tap.duration;
       if (u >= 1) {
         this.y = run.to;
         done = true;
       } else this.y = run.from + (run.to - run.from) * easeInOut(u);
     } else {
-      const s = (t - run.start) / 1000;
-      if (s < 0) {
+      // Past an end, UIScrollView's bounce: critically damped.
+      const t = (now - run.start) / 1000;
+      if (t < 0) {
         this.raf = requestAnimationFrame(this.tick);
         return;
       }
       const w = WHEEL.bounce;
       const a = run.from - run.to;
       const b = run.v + w * a;
-      const x = (a + b * s) * Math.exp(-w * s);
-      if (Math.abs(x) < 0.05 && s > 0.05) {
+      const x = (a + b * t) * Math.exp(-w * t);
+      if (Math.abs(x) < 0.05 && t > 0.05) {
         this.y = run.to;
         done = true;
       } else this.y = run.to + x;
     }
     this.draw();
-    if (done) return this.settle();
+    if (done) {
+      this.run = { kind: "idle" };
+      this.onSettle(Math.round(this.y / this.ROW));
+      return;
+    }
     this.raf = requestAnimationFrame(this.tick);
   };
-  start(run: Exclude<Run, { kind: "idle" }>) {
+  start(run: Run) {
     cancelAnimationFrame(this.raf);
-    if (this.still()) {
-      this.y = run.to;
-      this.draw();
-      return this.settle();
-    }
     this.run = run;
     this.raf = requestAnimationFrame(this.tick);
   }
@@ -168,17 +170,19 @@ class ColumnEngine {
     cancelAnimationFrame(this.raf);
     this.run = { kind: "idle" };
   }
-  /** A lift at `v` pt/s (down the column positive). */
+  /** A lift at `v` pt/s (down the column positive): the row it comes to rest on, and how. */
   release(v: number) {
     const [lo, hi] = this.bounds();
     if (this.y < lo || this.y > hi) {
-      this.start({ kind: "spring", start: now(), from: this.y, to: this.y < lo ? lo : hi, v: 0 });
+      const to = this.y < lo ? lo : hi;
+      this.start({ kind: "spring", start: performance.now(), from: this.y, to, v: 0 });
       return;
     }
-    if (this.still()) v = 0;
-    const projected = this.y + v / 1000 / WHEEL.decay.rate;
+    const speed = v / 1000;
+    const projected = this.y + speed / WHEEL.decay.rate;
+    // Thrown past an end: it runs on over the end and comes back.
     if (projected < lo || projected > hi) {
-      this.start({ kind: "spring", start: now(), from: this.y, to: projected < lo ? lo : hi, v: Math.max(-WHEEL.bounceSpeed, Math.min(WHEEL.bounceSpeed, v)) });
+      this.start({ kind: "spring", start: performance.now(), from: this.y, to: projected < lo ? lo : hi, v: Math.max(-WHEEL.bounceSpeed, Math.min(WHEEL.bounceSpeed, v)) });
       return;
     }
     const to = Math.round(projected / this.ROW) * this.ROW;
@@ -189,98 +193,82 @@ class ColumnEngine {
       this.onSettle(Math.round(to / this.ROW));
       return;
     }
-    this.start({ kind: "decay", start: now(), from: this.y, to, amp: dist + WHEEL.decay.stop });
+    this.start({ kind: "decay", start: performance.now(), from: this.y, to, amp: dist + WHEEL.decay.stop });
   }
-  go(index: number, delay: number = WHEEL.tap.after) {
-    this.start({ kind: "ease", start: now() + delay, from: this.y, to: index * this.ROW });
+  /** To a row, as UIScrollView's animated offset. */
+  go(index: number, delay = WHEEL.tap.after) {
+    this.start({ kind: "ease", start: performance.now() + delay, from: this.y, to: index * this.ROW });
   }
   rubbered(y: number) {
     const [lo, hi] = this.bounds();
     const past = y < lo ? lo - y : y > hi ? y - hi : 0;
     if (!past) return y;
+    // A share of the finger's travel at first, less and less further on (a mouse has no end of screen): 190 pt past at 660 pt of finger.
     const pulled = WHEEL.rubberRange * (1 - 1 / (1 + (past * WHEEL.rubber) / WHEEL.rubberRange));
     return y < lo ? lo - pulled : hi + pulled;
   }
 }
 
-const nearestRow = (c: WheelColumn, value: number, at: number) => (c.loop ? value + Math.round((at - value) / c.loop) * c.loop : value);
-
-function columnAt(columns: WheelColumn[], x: number) {
-  let best: WheelColumn | undefined;
-  let far = Infinity;
-  for (const c of columns) {
-    const d = x < c.x[1] ? c.x[1] - x : x > c.x[1] + c.width[1] ? x - c.x[1] - c.width[1] : 0;
-    if (d < far) {
-      far = d;
-      best = c;
-    }
-  }
-  return best;
-}
-
-export type WheelProps = {
+/** The wheel: `.datePickerStyle(.wheel)`'s columns and `.pickerStyle(.wheel)`'s. Follows a finger or a mouse on every frame; a scroll wheel moves it too (see `wheel` below). */
+export function Wheel({ columns, values, onChange, onCommit, width, height = WHEEL.height, center = WHEEL.center, row: ROW = DATE_ROW, bandInset = WHEEL.bandInset, fontSize, disabled, style, "aria-label": ariaLabel }: {
   columns: WheelColumn[];
+  /** Each column's row. */
   values: Record<string, number>;
   /** A column came to rest on a row (and the row it left: which way it went round matters to the hour). */
   onChange: (id: string, index: number, from: number) => void;
+  /** While moving, what's under the band changed (hour rolling AM/PM, for one). */
+  onCommit?: () => void;
   width: number;
   height?: number;
   center?: number;
   /** Row pitch: 32 in a date picker's, 30 in a Picker's. */
   row?: number;
+  /** The band's inset from the picker's sides: none under a calendar's title. */
   bandInset?: number;
-  /** One size above, in and below the band (a Picker's 17); default 21 and 23.5. */
+  /** One size above, in and below the band: a Picker's rows are hosted text, a date picker's (default) 21 and 23.5. */
   fontSize?: number;
   disabled?: boolean;
   style?: CSSProperties;
-  className?: string;
   "aria-label"?: string;
-  "aria-labelledby"?: string;
-  id?: string;
-};
-
-/** The columns of a wheel: a finger or mouse 1:1 past a gate, a fling, a tap on a row, a scroll wheel, arrow keys. */
-export function Wheel({ columns, values, onChange, width, height = WHEEL.height, center = WHEEL.center, row: ROW = WHEEL.row, bandInset = WHEEL.bandInset, fontSize, disabled, style, className, id, "aria-label": ariaLabel, "aria-labelledby": labelledBy }: WheelProps) {
-  const still = useReducedMotion();
+}) {
   const engines = useRef(new Map<string, ColumnEngine>());
-  const latest = useRef({ columns, values, onChange, still });
+  const latest = useRef({ columns, values, onChange, onCommit });
   useLayoutEffect(() => {
-    latest.current = { columns, values, onChange, still };
+    latest.current = { columns, values, onChange, onCommit };
   });
   const root = useRef<HTMLDivElement>(null);
   const spinners = useRef(new Map<string, HTMLDivElement>());
-  const engineOf = useCallback(
-    (key: string) => {
-      let e = engines.current.get(key);
-      if (!e) {
-        const engine = new ColumnEngine(
-          ROW,
-          () => latest.current.columns.find((c) => c.id === key),
-          (index) => {
-            const c = latest.current.columns.find((x) => x.id === key);
-            const el = spinners.current.get(key);
-            if (el && c) {
-              el.setAttribute("aria-valuetext", c.valueText(index));
-              el.setAttribute("aria-valuenow", String(index));
-            }
-            const from = engine.rested ?? index;
-            engine.rested = index;
-            latest.current.onChange(key, index, from);
-          },
-          () => latest.current.still,
-        );
-        engines.current.set(key, engine);
-        e = engine;
-      }
-      return e;
-    },
-    [ROW],
-  );
+  const engineOf = useCallback((id: string) => {
+    let e = engines.current.get(id);
+    if (!e) {
+      e = new ColumnEngine(
+        ROW,
+        () => latest.current.columns.find((c) => c.id === id)!,
+        (index) => {
+          const c = latest.current.columns.find((x) => x.id === id)!;
+          const el = spinners.current.get(id);
+          if (el) {
+            el.setAttribute("aria-valuetext", c.valueText(index));
+            el.setAttribute("aria-valuenow", String(index));
+          }
+          const from = e!.rested ?? index;
+          e!.rested = index;
+          latest.current.onChange(id, index, from);
+        },
+        () => {},
+      );
+      engines.current.set(id, e);
+    }
+    return e;
+  }, [ROW]);
   useLayoutEffect(() => {
     for (const c of columns) {
       const e = engineOf(c.id);
-      const host = root.current;
-      if (host) e.slots = [...host.querySelectorAll<HTMLElement>(`[data-col-rows="${c.id}"] [data-slot]`)].map((node) => ({ el: node, side: node.dataset.slot === "side", shown: NaN, d: NaN }));
+      const el = root.current?.querySelector<HTMLElement>(`[data-col="${c.id}"]`);
+      if (el) {
+        const sides = [...root.current!.querySelectorAll<HTMLElement>(`[data-col-rows="${c.id}"]`)];
+        e.slots = sides.flatMap((s) => [...s.querySelectorAll<HTMLElement>("[data-slot]")].map((node) => ({ el: node, side: node.dataset.slot === "side", shown: NaN, d: NaN })));
+      }
       if (e.run.kind === "idle" && e.rested === null) {
         e.y = values[c.id] * ROW;
         e.rested = values[c.id];
@@ -291,24 +279,26 @@ export function Wheel({ columns, values, onChange, width, height = WHEEL.height,
     return () => {
       for (const e of live.values()) e.stop();
     };
+    // Rows redraw whenever text or range changes.
   }, [columns, engineOf]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new value from outside: to that row, as an animated change would (a value this wheel just reported already lies there).
   useEffect(() => {
     for (const c of columns) {
       const e = engineOf(c.id);
       const to = nearestRow(c, values[c.id], e.y / ROW) * ROW;
       if (e.run.kind === "idle" && Math.abs(e.y - to) > 0.01) {
         e.rested = to / ROW;
-        e.start({ kind: "ease", start: now(), from: e.y, to });
+        e.start({ kind: "ease", start: performance.now(), from: e.y, to });
       }
     }
   }, [values, columns, engineOf, ROW]);
 
-  const down = (event: ReactPointerEvent) => {
-    if (disabled || event.button > 0) return;
-    const host = root.current!;
-    const bounds = host.getBoundingClientRect();
-    const scale = bounds.width / host.offsetWidth || 1;
-    const col = columnAt(columns, (event.clientX - bounds.left) / scale);
+  const down = (event: React.PointerEvent) => {
+    if (disabled) return;
+    const bounds = root.current!.getBoundingClientRect();
+    const scale = bounds.width / root.current!.offsetWidth || 1;
+    const px = (event.clientX - bounds.left) / scale;
+    const col = columnAt(columns, px);
     if (!col) return;
     const e = engineOf(col.id);
     const wasMoving = e.run.kind !== "idle";
@@ -338,22 +328,26 @@ export function Wheel({ columns, values, onChange, width, height = WHEEL.height,
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
       if (!moving) {
-        if (wasMoving || m.type === "pointercancel") return e.release(0);
+        // A tap: the row it landed on comes to the band (a touch on a moving wheel only stops it).
+        if (wasMoving) return e.release(0);
+        if (m.type === "pointercancel") return e.release(0);
         const dy = (startY - bounds.top) / scale - center;
-        if (Math.abs(dy) <= (ROW + 2) / 2) return;
+        const bandHalf = (ROW + 2) / 2;
+        if (Math.abs(dy) <= bandHalf) return;
         const along = ANGLE * Math.asin(Math.max(-1, Math.min(1, dy / R)));
         const index = Math.round((e.y + along) / ROW);
         const [lo, hi] = e.bounds();
         e.go(Math.max(lo / ROW, Math.min(hi / ROW, index)));
         return;
       }
-      const at = m.timeStamp;
-      const recent = samples.filter((s) => at - s[0] < 150);
+      const now = m.timeStamp;
+      const recent = samples.filter((s) => now - s[0] < 150);
       let v = 0;
       if (recent.length > 1) {
         const [t0, y0] = recent[0];
         const [t1, y1] = recent[recent.length - 1];
-        if (at - t1 < 60 && t1 > t0) v = (-(y1 - y0) / (t1 - t0)) * 1000 * WHEEL.liftScale;
+        // Nothing for a while before the lift: no fling.
+        if (now - t1 < 60 && t1 > t0) v = (-(y1 - y0) / (t1 - t0)) * 1000 * WHEEL.liftScale;
       }
       e.release(v / scale);
     };
@@ -362,8 +356,8 @@ export function Wheel({ columns, values, onChange, width, height = WHEEL.height,
     window.addEventListener("pointercancel", up);
   };
 
-  // A notched mouse wheel moves a row per notch, as an arrow key; a trackpad's small steps follow 1:1 and rest after they stop.
-  const wheelTimer = useRef(0);
+  // A trackpad's or mouse wheel's scroll: a notch (a whole-line or big step) is one row, as a press of an arrow key; a trackpad's small steps follow 1:1, and rest on the nearest row 120 ms after they stop.
+  const wheelState = useRef<{ timer: number; id: string } | null>(null);
   useEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -379,28 +373,25 @@ export function Wheel({ columns, values, onChange, width, height = WHEEL.height,
         const target = e.run.kind === "ease" ? e.run.to : Math.round(e.y / ROW) * ROW;
         const [lo, hi] = e.bounds();
         const to = Math.max(lo, Math.min(hi, target + Math.sign(event.deltaY) * ROW));
-        if (to !== e.y) e.start({ kind: "ease", start: now(), from: e.y, to });
+        if (to !== e.y) e.start({ kind: "ease", start: performance.now(), from: e.y, to });
         return;
       }
       e.stop();
       e.set(e.rubbered(e.y + event.deltaY));
-      clearTimeout(wheelTimer.current);
-      wheelTimer.current = window.setTimeout(() => e.release(0), WHEEL.trackpadRest);
+      if (wheelState.current) clearTimeout(wheelState.current.timer);
+      wheelState.current = { id: col.id, timer: window.setTimeout(() => e.release(0), 120) };
     };
     el.addEventListener("wheel", wheel, { passive: false });
-    return () => {
-      el.removeEventListener("wheel", wheel);
-      clearTimeout(wheelTimer.current);
-    };
+    return () => el.removeEventListener("wheel", wheel);
   }, [disabled, engineOf, ROW]);
 
   const key = (c: WheelColumn) => (event: KeyboardEvent) => {
     if (disabled) return;
     const steps: Record<string, number> = { ArrowUp: -1, ArrowDown: 1, PageUp: -5, PageDown: 5 };
     const e = engineOf(c.id);
-    const at = e.run.kind === "ease" ? e.run.to / ROW : Math.round(e.y / ROW);
+    const now = e.run.kind === "ease" ? e.run.to / ROW : Math.round(e.y / ROW);
     let to: number | null = null;
-    if (event.key in steps) to = at + steps[event.key];
+    if (event.key in steps) to = now + steps[event.key];
     if (event.key === "Home" && c.min !== undefined) to = c.min;
     if (event.key === "End" && c.max !== undefined) to = c.max;
     if (to === null) return;
@@ -410,15 +401,15 @@ export function Wheel({ columns, values, onChange, width, height = WHEEL.height,
   };
 
   const windowOf = (top: number, h: number, inBand: boolean) => (
-    <div className="glass-wheel-clip" data-band={inBand || undefined} style={{ top, height: h, perspectiveOrigin: `${width / 2}px ${center - top}px` }}>
+    <div className="wheel-clip" data-band={inBand || undefined} style={{ top, height: h, perspectiveOrigin: `${width / 2}px ${center - top}px` }}>
       {columns.map((c) => (
-        <div key={c.id} className="glass-wheel-col" data-col-rows={c.id} style={{ left: 0, width, top: center - top - ROW / 2, height: ROW }}>
-          {Array.from({ length: inBand ? SLOTS.band + 1 : SLOTS.side * 2 + 1 }, (_, i) => {
+        <div key={c.id} className="wheel-col" data-col-rows={c.id} style={{ left: 0, width, top: center - top - ROW / 2, height: ROW }}>
+          {Array.from({ length: inBand ? 3 : SLOTS.side * 2 + 1 }, (_, i) => {
             const k = inBand ? 1 : 0;
             return (
-              <div key={i} className="glass-wheel-row" data-slot={inBand ? "band" : "side"} style={{ visibility: "hidden", lineHeight: `${ROW}px`, fontSize }}>
-                {c.before ? <span className="glass-wheel-before" data-right={`${width - c.x[k] + 5}px`} style={{ right: width - c.x[k] + 5 }} /> : null}
-                <span className="glass-wheel-text" style={{ left: c.x[k], width: c.width[k], textAlign: c.align }} />
+              <div key={i} className="wheel-row" data-slot={inBand ? "band" : "side"} style={{ visibility: "hidden", lineHeight: `${ROW}px`, fontSize }}>
+                {c.before ? <span className="wheel-before" data-right={`${width - c.x[k] + 5}px`} style={{ right: width - c.x[k] + 5 }} /> : null}
+                <span className="wheel-text" style={{ left: c.x[k], width: c.width[k], textAlign: c.align }} />
               </div>
             );
           })}
@@ -429,9 +420,9 @@ export function Wheel({ columns, values, onChange, width, height = WHEEL.height,
   const band = ROW + 2;
   const clipTop = center - band / 2 + 0.167;
   return (
-    <div ref={root} id={id} className={className ? `glass-wheel ${className}` : "glass-wheel"} data-disabled={disabled || undefined} style={{ width, height, ...style }} role="group" aria-label={ariaLabel} aria-labelledby={labelledBy} aria-disabled={disabled || undefined} onPointerDown={down}>
-      <div className="glass-wheel-band" style={{ left: bandInset, right: bandInset, top: clipTop, height: band, borderRadius: band / 2 }} />
-      <div className="glass-wheel-fade">
+    <div ref={root} className="wheel" data-disabled={disabled || undefined} style={{ width, height, ...style }} role="group" aria-label={ariaLabel} onPointerDown={down}>
+      <div className="wheel-band" style={{ left: bandInset, right: bandInset, top: clipTop, height: band, borderRadius: band / 2 }} />
+      <div className="wheel-fade" data-edge="ends">
         {windowOf(0, clipTop, false)}
         {windowOf(clipTop + band, height - clipTop - band, false)}
       </div>
@@ -443,7 +434,8 @@ export function Wheel({ columns, values, onChange, width, height = WHEEL.height,
             if (el) spinners.current.set(c.id, el);
             else spinners.current.delete(c.id);
           }}
-          className="glass-wheel-spin"
+          data-col={c.id}
+          className="wheel-spin"
           role="spinbutton"
           tabIndex={disabled ? -1 : 0}
           aria-label={c.label}
@@ -460,56 +452,18 @@ export function Wheel({ columns, values, onChange, width, height = WHEEL.height,
   );
 }
 
-export type WheelPickerOption<T extends string = string> = { value: T; label: string };
+const nearestRow = (c: WheelColumn, value: number, at: number) => (c.loop ? value + Math.round((at - value) / c.loop) * c.loop : value);
 
-export type WheelPickerProps<T extends string = string> = AriaAttributes & {
-  options: WheelPickerOption<T>[];
-  value?: T;
-  defaultValue?: T;
-  /** Once the wheel comes to rest on another option. */
-  onValueChange?: (value: T) => void;
-  /** Default: a phone's row (330), an iPad's 320. */
-  width?: number;
-  disabled?: boolean;
-  name?: string;
-  id?: string;
-  className?: string;
-  style?: CSSProperties;
-};
-
-/** SwiftUI's `Picker` with `.pickerStyle(.wheel)`: one column of options on a cylinder. */
-export function WheelPicker<T extends string = string>({ options, value, defaultValue, onValueChange, width, disabled = false, name, id, className, style, ...aria }: WheelPickerProps<T>) {
-  const { scheme } = useGlassSettings();
-  const idiom = useIdiom();
-  const w = width ?? (idiom === "phone" ? 330 : 320);
-  const [own, setOwn] = useState<T | undefined>(defaultValue ?? options[0]?.value);
-  const current = value ?? own;
-  const index = Math.max(0, options.findIndex((o) => o.value === current));
-  const label = aria["aria-label"] ?? "";
-  const columns = useMemo<WheelColumn[]>(() => [{ id: "option", x: [9, 9], width: [w - 18, w - 18], align: "center", min: 0, max: options.length - 1, label, text: (i) => options[i]?.label ?? "", valueText: (i) => options[i]?.label ?? "" }], [options, label, w]);
-  const values = useMemo(() => ({ option: index }), [index]);
-  return (
-    <div className="glass-picker" data-scheme={scheme} style={{ width: w }}>
-      <Wheel
-        id={id}
-        className={className}
-        style={style}
-        aria-label={aria["aria-label"]}
-        aria-labelledby={aria["aria-labelledby"]}
-        width={w}
-        row={30}
-        fontSize={17}
-        columns={columns}
-        values={values}
-        disabled={disabled}
-        onChange={(_, i) => {
-          const next = options[i];
-          if (!next || next.value === current) return;
-          setOwn(next.value);
-          onValueChange?.(next.value);
-        }}
-      />
-      {name ? <input type="hidden" name={name} value={current ?? ""} disabled={disabled} /> : null}
-    </div>
-  );
+function columnAt(columns: WheelColumn[], x: number) {
+  // The nearest column: rows take touches between columns too.
+  let best: WheelColumn | undefined;
+  let far = Infinity;
+  for (const c of columns) {
+    const d = x < c.x[1] ? c.x[1] - x : x > c.x[1] + c.width[1] ? x - c.x[1] - c.width[1] : 0;
+    if (d < far) {
+      far = d;
+      best = c;
+    }
+  }
+  return best;
 }

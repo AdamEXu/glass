@@ -1,33 +1,31 @@
 "use client";
 
-import { type AriaAttributes, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { labelColor } from "../internal/primitive";
-import { useGlassSettings } from "../internal/settings";
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useGlassSettings } from "../GlassProvider";
 import { SCROLL_SLOP } from "../list/metrics";
 import { REPEAT, repeatInterval, STEPPER, STEPPER_COLORS } from "./metrics";
-import { useListRow } from "../list/row-context";
+import "./controls.css";
 
-export type StepperProps = AriaAttributes & {
+export type StepperProps = {
+  /** SwiftUI `value:`, controlled. Leave it out and the stepper keeps its own, from `defaultValue`. */
   value?: number;
   defaultValue?: number;
-  onValueChange?: (value: number) => void;
-  /** An end dims its side and stops there; a step past an end lands on it. */
-  min?: number;
-  max?: number;
+  onChange?: (value: number) => void;
+  /** `in:`. Its ends dim their side and it stops there; a step past an end lands on it. */
+  in?: readonly [number, number];
   step?: number;
-  /** The manual form: no value of its own, and neither side ever dims. */
+  /** SwiftUI's `onIncrement:onDecrement:` form: no value of its own, neither side ever dims. */
   onIncrement?: () => void;
   onDecrement?: () => void;
-  /** Stops responding without looking any different, as on iOS. */
+  /** SwiftUI `.disabled(_:)`. As on iOS it doesn't look any different; it only stops responding. */
   disabled?: boolean;
-  label?: ReactNode;
-  labelHidden?: boolean;
-  incrementLabel?: string;
-  decrementLabel?: string;
-  name?: string;
-  id?: string;
+  /** SwiftUI `.labelsHidden()`: the label is only spoken, the row is the control's height + padding, and the fill is its stronger one. */
+  labelsHidden?: boolean;
+  /** The label, at the leading edge; the control at the trailing one. */
+  children?: ReactNode;
   className?: string;
   style?: CSSProperties;
+  "aria-label"?: string;
 };
 
 type Side = "minus" | "plus";
@@ -41,91 +39,56 @@ const Glyph = ({ side }: { side: Side }) => {
   );
 };
 
-const KEY_SIDES: Record<string, Side> = { ArrowUp: "plus", ArrowRight: "plus", ArrowDown: "minus", ArrowLeft: "minus" };
-
-/**
- * iOS's stepper: flat, its press shows at once and acts on release; held, it repeats quicker and quicker, and a finger
- * off the control only pauses it. With a value it is a `role="spinbutton"`; the manual form is two buttons.
- */
-export function Stepper({
-  value,
-  defaultValue = 0,
-  onValueChange,
-  min = -Infinity,
-  max = Infinity,
-  step = 1,
-  onIncrement,
-  onDecrement,
-  disabled = false,
-  label,
-  labelHidden = false,
-  incrementLabel = "Increment",
-  decrementLabel = "Decrement",
-  name,
-  id,
-  className,
-  style,
-  ...aria
-}: StepperProps) {
+/** SwiftUI's `Stepper`. A press is at once (late in a List's row, where a quick tap shows nothing) and acts on release; held, it repeats, quicker and quicker; a finger off the control only pauses it. */
+export function Stepper({ value, defaultValue = 0, onChange, in: range = [-Infinity, Infinity], step = 1, onIncrement, onDecrement, disabled = false, labelsHidden = false, children, className, style, "aria-label": ariaLabel }: StepperProps) {
   const { scheme } = useGlassSettings();
-  const inRow = useListRow() !== null;
   const colors = STEPPER_COLORS[scheme];
-  const labelId = useId();
   const [own, setOwn] = useState(defaultValue);
   const current = value ?? own;
   const manual = !!(onIncrement || onDecrement);
-  const atEnd = useCallback((side: Side, v: number) => !manual && (side === "minus" ? v <= min : v >= max), [manual, min, max]);
-  const live = useRef({ current, onValueChange, onIncrement, onDecrement, step, min, max, atEnd, inRow });
+  const atEnd = useCallback((side: Side, v: number) => !manual && (side === "minus" ? v <= range[0] : v >= range[1]), [manual, range]);
+  const live = useRef({ current, onChange, onIncrement, onDecrement, step, range, atEnd });
   useLayoutEffect(() => {
-    live.current = { current, onValueChange, onIncrement, onDecrement, step, min, max, atEnd, inRow };
+    live.current = { current, onChange, onIncrement, onDecrement, step, range, atEnd };
   });
   const control = useRef<HTMLSpanElement>(null);
-  const segments = useRef<{ minus: HTMLElement | null; plus: HTMLElement | null }>({ minus: null, plus: null });
+  const segments = useRef<{ minus: HTMLButtonElement | null; plus: HTMLButtonElement | null }>({ minus: null, plus: null });
   const session = useRef<{ end: () => void } | null>(null);
   useEffect(() => () => session.current?.end(), []);
 
-  const setTo = useCallback((next: number) => {
+  const apply = useCallback((side: Side) => {
     const l = live.current;
-    const clamped = Math.min(l.max, Math.max(l.min, next));
-    if (clamped === l.current) return;
-    l.current = clamped;
-    setOwn(clamped);
-    l.onValueChange?.(clamped);
-  }, []);
-
-  const apply = useCallback(
-    (side: Side) => {
-      const l = live.current;
-      if (l.atEnd(side, l.current)) return false;
-      if (l.onIncrement || l.onDecrement) {
-        (side === "plus" ? l.onIncrement : l.onDecrement)?.();
-        return true;
-      }
-      setTo(l.current + (side === "plus" ? l.step : -l.step));
+    if (l.atEnd(side, l.current)) return false;
+    if (l.onIncrement || l.onDecrement) {
+      (side === "plus" ? l.onIncrement : l.onDecrement)?.();
       return true;
-    },
-    [setTo],
-  );
+    }
+    const next = Math.min(l.range[1], Math.max(l.range[0], l.current + (side === "plus" ? l.step : -l.step)));
+    l.current = next;
+    setOwn(next);
+    l.onChange?.(next);
+    return true;
+  }, []);
 
   const down = (event: ReactPointerEvent<HTMLSpanElement>) => {
     if (disabled || event.button !== 0) return;
     const el = control.current!;
     const box = el.getBoundingClientRect();
-    // The drawn capsule, not the frame: the 0.67 px outside it takes no touch.
+    // (Drawn, not hosted: nothing's hit in the 0.67 outside the capsule.)
     const within = (e: { clientX: number; clientY: number }) => {
       const x = e.clientX - box.left;
       return x >= STEPPER.capsuleX && x <= STEPPER.capsuleX + STEPPER.capsuleWidth && e.clientY >= box.top && e.clientY <= box.bottom;
     };
     if (!within(event)) return;
     session.current?.end();
-    const row = live.current.inRow;
-    const pointerId = event.pointerId;
+    const inRow = !!el.closest(".list-row");
+    const id = event.pointerId;
     const startY = event.clientY;
     const sideAt = (e: { clientX: number }): Side => (e.clientX - box.left < STEPPER.split ? "minus" : "plus");
     let finger = { clientX: event.clientX, clientY: event.clientY };
-    let shown = !row;
+    let shown = !inRow;
     let fired = 0;
-    let lit: HTMLElement | null = null;
+    let lit: HTMLButtonElement | null = null;
     const paint = () => {
       const side = sideAt(finger);
       const next = shown && within(finger) && !live.current.atEnd(side, live.current.current) ? segments.current[side] : null;
@@ -142,8 +105,8 @@ export function Stepper({
       paint();
       timer = window.setTimeout(tick, repeatInterval(fired));
     };
-    timer = window.setTimeout(tick, row ? REPEAT.firstInRow : REPEAT.first);
-    if (row) {
+    timer = window.setTimeout(tick, inRow ? REPEAT.firstInRow : REPEAT.first);
+    if (inRow) {
       showTimer = window.setTimeout(() => {
         shown = true;
         paint();
@@ -163,17 +126,19 @@ export function Stepper({
       session.current = null;
     };
     const move = (e: PointerEvent) => {
-      if (e.pointerId !== pointerId) return;
+      if (e.pointerId !== id) return;
       finger = e;
-      if (row && !shown && Math.abs(e.clientY - startY) > SCROLL_SLOP) return end();
+      // Until the press shows, the list's scroll view can still take it.
+      if (inRow && !shown && Math.abs(e.clientY - startY) > SCROLL_SLOP) return end();
       paint();
     };
     const up = (e: PointerEvent) => {
-      if (e.pointerId !== pointerId) return;
+      if (e.pointerId !== id) return;
       finger = e;
       if (within(e) && !fired) apply(sideAt(e));
       end();
     };
+    // Once it shows, the control has the finger: no scrolling.
     const hold = (e: TouchEvent) => {
       if (shown) e.preventDefault();
     };
@@ -186,94 +151,49 @@ export function Stepper({
     session.current = { end };
   };
 
-  const keyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (disabled || event.altKey || event.ctrlKey || event.metaKey) return;
-    const side = KEY_SIDES[event.key];
-    if (side) apply(side);
-    else if (!manual && event.key === "Home" && Number.isFinite(min)) setTo(min);
-    else if (!manual && event.key === "End" && Number.isFinite(max)) setTo(max);
-    else return;
-    event.preventDefault();
-  };
-
   const segment = (side: Side) => {
     const end = atEnd(side, current);
-    const shared = {
-      ref: (el: HTMLElement | null) => {
-        segments.current[side] = el;
-      },
-      className: "glass-stepper__segment",
-      "data-side": side,
-      "data-end": end ? "" : undefined,
-      children: <Glyph side={side} />,
-    };
-    if (!manual) return <span {...shared} />;
     return (
       <button
-        {...shared}
+        ref={(el) => {
+          segments.current[side] = el;
+        }}
         type="button"
+        className="glass-stepper__segment"
+        data-side={side}
+        data-end={end ? "" : undefined}
         tabIndex={disabled ? -1 : undefined}
-        aria-label={side === "plus" ? incrementLabel : decrementLabel}
-        aria-disabled={disabled || undefined}
-        // Only the keyboard's click: a finger is handled on the control, with its own bounds and timing.
+        aria-label={side === "plus" ? "Increment" : "Decrement"}
+        aria-disabled={end || disabled || undefined}
+        // Only the keyboard's: a finger's handled on the control, with its own bounds.
         onClick={(e) => {
           if (e.detail === 0 && !disabled) apply(side);
         }}
-      />
+      >
+        <Glyph side={side} />
+      </button>
     );
   };
 
-  const hasLabel = label != null && label !== false;
-  const labelledBy = aria["aria-label"] == null && hasLabel ? labelId : undefined;
   const vars = {
-    color: labelColor(scheme),
-    "--glass-stepper-fill": labelHidden ? colors.hiddenFill : colors.fill,
-    "--glass-stepper-divider": labelHidden ? colors.hiddenDivider : colors.divider,
-    "--glass-stepper-pressed": colors.pressed,
-    "--glass-stepper-glyph": colors.glyph,
-    "--glass-stepper-end": colors.divider,
-    "--glass-stepper-glyph-scale": STEPPER.pressedScale,
+    "--stepper-fill": labelsHidden ? colors.hiddenFill : colors.fill,
+    "--stepper-divider": labelsHidden ? colors.hiddenDivider : colors.divider,
+    "--stepper-pressed": colors.pressed,
+    "--stepper-glyph": colors.glyph,
+    "--stepper-end": colors.divider,
+    "--stepper-glyph-scale": STEPPER.pressedScale,
     ...style,
   } as CSSProperties;
-  const finite = (v: number) => (Number.isFinite(v) ? v : undefined);
   return (
-    <div
-      className={`glass-stepper${className ? ` ${className}` : ""}`}
-      data-scheme={scheme}
-      data-labels-hidden={labelHidden ? "" : undefined}
-      data-disabled={disabled ? "" : undefined}
-      style={vars}
-      {...(manual ? { ...aria, id, role: "group", "aria-labelledby": aria["aria-labelledby"] ?? labelledBy, "aria-disabled": disabled || undefined } : {})}
-    >
-      <span id={hasLabel ? labelId : undefined} className={labelHidden ? "glass-visually-hidden" : "glass-stepper__label"}>
-        {label}
-      </span>
-      <span
-        ref={control}
-        className="glass-stepper__control"
-        onPointerDown={down}
-        onKeyDown={keyDown}
-        {...(manual
-          ? {}
-          : {
-              ...aria,
-              id,
-              role: "spinbutton",
-              tabIndex: disabled ? -1 : 0,
-              "aria-valuenow": current,
-              "aria-valuemin": finite(min),
-              "aria-valuemax": finite(max),
-              "aria-labelledby": aria["aria-labelledby"] ?? labelledBy,
-              "aria-disabled": disabled || undefined,
-            })}
-      >
+    <div className={`glass-stepper${className ? ` ${className}` : ""}`} data-labels-hidden={labelsHidden ? "" : undefined} data-disabled={disabled ? "" : undefined} style={vars} role="group" aria-label={ariaLabel ?? (typeof children === "string" ? children : undefined)}>
+      {labelsHidden ? <span className="glass-visually-hidden">{children}</span> : <span className="glass-stepper__label">{children}</span>}
+      <span ref={control} className="glass-stepper__control" onPointerDown={down}>
         <span className="glass-stepper__capsule">
           {segment("minus")}
           {segment("plus")}
         </span>
         <span className="glass-stepper__divider" aria-hidden="true" />
       </span>
-      {name !== undefined && !manual && !disabled ? <input type="hidden" name={name} value={String(current)} /> : null}
     </div>
   );
 }

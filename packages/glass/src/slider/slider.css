@@ -1,0 +1,123 @@
+.glass-slider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-inter, Inter), system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 21px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.glass-slider__control {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 37px;
+  height: 31px;
+  /* A vertical drag from the track scrolls; the thumb claims its touch (Slider.tsx). */
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
+}
+
+.glass-slider[data-disabled] .glass-slider__control {
+  opacity: 0.5;
+}
+
+.glass-slider__control:focus-visible .glass-slider__track {
+  outline: 2px solid rgba(0, 136, 255, 0.9);
+  outline-offset: 5px;
+}
+
+.glass-slider__track {
+  position: absolute;
+  left: 0;
+  top: 12.5px;
+  height: 6px;
+  width: 100%;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--slider-track);
+  transform-origin: 0 0;
+}
+
+/* A pill as long as the track, sliding: no repaint, just a transform; clipped by the track at its left end. */
+.glass-slider__bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: 100%;
+  border-radius: 3px;
+  background: var(--slider-tint);
+}
+
+.glass-slider__swell {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 4px;
+  background: var(--slider-tint);
+  pointer-events: none;
+}
+
+.glass-slider__ticks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 22.5px;
+  height: 3px;
+  pointer-events: none;
+}
+
+.glass-slider__tick {
+  position: absolute;
+  top: 0;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--slider-tick);
+}
+
+.glass-slider__fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 37px;
+  height: 24px;
+  border-radius: 12px;
+  background: #fff;
+  pointer-events: none;
+  box-shadow: var(--slider-shadow);
+}
+
+.glass-slider__lens {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  transform-origin: center;
+}
+
+.glass-slider__defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.glass-slider__rehearsal {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 63px;
+  height: 31px;
+  pointer-events: none;
+  z-index: 2147483647;
+}
+
+.glass-slider__icon {
+  display: block;
+  flex: none;
+}

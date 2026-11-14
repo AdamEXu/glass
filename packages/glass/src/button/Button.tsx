@@ -1,98 +1,153 @@
 "use client";
 
-import { type ButtonHTMLAttributes, type PointerEvent, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { parseColor, type Rgba } from "../engine/color";
+import {
+  type ButtonHTMLAttributes,
+  type ComponentType,
+  type CSSProperties,
+  type PointerEvent,
+  type ReactNode,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { releaseReach, withinReach } from "../container/motion";
 import { spellInSrgb } from "../engine/colorSpace";
+import { GlassEffect, type GlassShape } from "../GlassEffect";
+import { useGlassSettings } from "../GlassProvider";
+import { parseColor, type Rgba } from "../engine/color";
 import { edgeDistance } from "../engine/shape";
-import { GlassEffect, type GlassShape } from "../internal/primitive";
-import { useGlassSettings, useIdiom } from "../internal/settings";
-import { SrgbBlend, useFilterSpace } from "../internal/srgb";
-import { releaseReach, withinReach } from "../motion/motion";
-import { type BorderShape, type ButtonStyleName, ceilToPixel, COLORS, type ControlSize, cornerRadius, fontSize, ICON_GAP, iconSize, lineHeight, padding, PRESSED, rgb } from "./metrics";
+import {
+  type BorderShape,
+  type ButtonRole,
+  type ButtonStyleName,
+  COLORS,
+  type ControlSize,
+  cornerRadius,
+  fontSize,
+  ceilToPixel,
+  ICON_GAP,
+  iconSize,
+  lineHeight,
+  padding,
+  PRESSED,
+  rgb,
+} from "./metrics";
+import { SrgbBlend, useFilterSpace } from "../SrgbFilter";
+import "./button.css";
 
-export type ButtonVariant = ButtonStyleName;
-export type ButtonSize = ControlSize;
-export type ButtonShape = BorderShape;
+export type { BorderShape, ButtonRole, ButtonStyleName, ControlSize } from "./metrics";
 
-export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-  shape?: ButtonShape;
+type IconComponent = ComponentType<{ size?: number | string; strokeWidth?: number | string; absoluteStrokeWidth?: boolean; "aria-hidden"?: boolean }>;
+
+export type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "style" | "children" | "role"> & {
+  /** SwiftUI `.buttonStyle(_:)`. `automatic` is `borderless` here, as outside lists and toolbars on iOS. */
+  buttonStyle?: ButtonStyleName;
+  /** `.buttonStyle(.glass(.clear))`: the glass style's variant. */
+  glass?: "regular" | "clear";
+  /** SwiftUI `.controlSize(_:)`. */
+  controlSize?: ControlSize;
+  /** SwiftUI `.buttonBorderShape(_:)`; `{ roundedRectangle: r }` is `.roundedRectangle(radius: r)`. */
+  borderShape?: BorderShape;
+  /** SwiftUI `Button(role:)`. */
+  role?: ButtonRole;
+  /** SwiftUI `.tint(_:)`: any CSS color. */
   tint?: string;
-  destructive?: boolean;
-  /** Drawn at round(1.2 x the label's font size), before the label. */
-  icon?: ReactNode;
+  /** A Lucide icon (component), drawn as the Label's icon. */
+  icon?: IconComponent;
+  /** SwiftUI `.labelStyle(_:)` for a title and icon. */
+  labelStyle?: "automatic" | "titleAndIcon" | "titleOnly" | "iconOnly";
+  /** `.font(...)` on the button or above it, in pt: the label's size whatever the control size (padding keeps to the control size). */
+  font?: number;
+  /** The title (SwiftUI's label text). */
   children?: ReactNode;
+  className?: string;
+  style?: CSSProperties;
 };
 
 /**
- * iOS's system button styles, as a real `<button>`. The glass styles draw interactive glass (it scales, glows under the finger
- * and springs back); the others are flat fills that fade while pressed.
+ * Replica of SwiftUI's `Button` in iOS 27.2's system styles, as a real
+ * `<button>` (keyboard activation, focus ring). Glass styles draw their glass
+ * with `GlassEffect` (interactive: it scales, glows under the finger and
+ * springs back); the others are flat fills that fade while pressed.
  */
-export function Button({ variant = "glass", size = "regular", shape = "automatic", tint, destructive = false, icon, children, disabled = false, className, style: styleProp, onClick, type = "button", ...rest }: ButtonProps) {
-  const { scheme } = useGlassSettings();
-  const idiom = useIdiom();
+export function Button({
+  buttonStyle = "automatic",
+  glass: glassVariant = "regular",
+  controlSize = "regular",
+  borderShape = "automatic",
+  role,
+  tint,
+  icon: Icon,
+  labelStyle = "automatic",
+  font: fontProp,
+  children,
+  disabled = false,
+  className,
+  style: styleProp,
+  onClick,
+  type = "button",
+  ...rest
+}: ButtonProps) {
+  const { scheme, idiom } = useGlassSettings();
   const colors = COLORS[scheme];
-  const isGlass = variant === "glass" || variant === "glassProminent";
-  const font = fontSize(variant, size);
+  const style: ButtonStyleName = buttonStyle === "automatic" ? "borderless" : buttonStyle;
+  const isGlass = style === "glass" || style === "glassProminent";
+  const font = fontProp ?? fontSize(style, controlSize);
   const scale = usePixelScale();
   const line = lineHeight(font, scale);
   const glyph = iconSize(font);
-  const circle = shape === "circle";
-  const hasTitle = children != null && children !== "" && children !== false;
-  // Prominent and bordered buttons in a circle show only the icon.
-  const iconOnly = !!icon && (!hasTitle || (circle && variant !== "glass" && variant !== "plain" && variant !== "borderless"));
-  const showIcon = !!icon;
-  const showTitle = !iconOnly && hasTitle;
+  const circle = borderShape === "circle";
+  // Prominent and bordered buttons in a circle show only a Label's icon.
+  const iconOnly = !!Icon && (labelStyle === "iconOnly" || (circle && style !== "glass" && style !== "plain" && style !== "borderless"));
+  const showIcon = !!Icon && labelStyle !== "titleOnly";
+  const showTitle = !iconOnly && children != null && children !== "";
 
-  // The title's width, measured unscaled: the button may be drawn scaled while pressed.
+  // The title's width, measured unscaled (the button may be drawn scaled when pressed).
   const measure = useRef<HTMLSpanElement>(null);
   const [titleWidth, setTitleWidth] = useState(0);
   useLayoutEffect(() => {
     const el = measure.current;
     if (!el) return;
-    let live = true;
-    const update = () => live && setTitleWidth(el.getBoundingClientRect().width);
+    const update = () => setTitleWidth(el.getBoundingClientRect().width);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(el);
     void document.fonts?.ready.then(update);
-    return () => {
-      live = false;
-      observer.disconnect();
-    };
+    return () => observer.disconnect();
   }, [children, font]);
 
-  const [padX, padY] = padding(variant, size, shape);
+  const [padX, padY] = padding(style, controlSize, borderShape);
   const contentWidth = (showIcon ? glyph : 0) + (showIcon && showTitle ? ICON_GAP : 0) + (showTitle ? ceilToPixel(titleWidth, scale) : 0);
   const contentHeight = Math.max(showIcon ? glyph : 0, showTitle ? line : 0);
   const width = snap(contentWidth + 2 * padX, scale);
   const height = snap(contentHeight + 2 * padY, scale);
-  const radius = cornerRadius(shape, width, height);
+  const radius = cornerRadius(borderShape, width, height);
   const shapeWidth = circle ? height : width;
 
+  // Colors.
   const tintColor = tint ? parseColor(tint) : null;
-  const tintRgb = tintColor ? ([tintColor.r, tintColor.g, tintColor.b].map((v) => Math.round(v * 255)) as [number, number, number]) : null;
-  const accent = destructive ? colors.red : (tintRgb ?? colors.accent);
+  const tintRgb: [number, number, number] | null = tintColor ? [tintColor.r, tintColor.g, tintColor.b].map((v) => Math.round(v * 255)) as [number, number, number] : null;
+  const accent = role === "destructive" ? colors.red : (tintRgb ?? colors.accent);
   const pressed = usePressed(!isGlass, idiom);
-  const look = resolveLook({ variant, scheme, disabled, accent, tinted: !!tintRgb, colors, pressed: pressed.down });
-  // CSS blends translucent colours in the display's space: on a P3 display the fill and label blend in sRGB, as iOS does,
-  // while anything is translucent, pressed, or still fading back from a press.
+  const look = resolveLook({ style, scheme, disabled, accent, tinted: !!tintRgb, colors, pressed: pressed.down });
+  // Translucent colors blend in P3 on a P3 display (engine/colorSpace.ts): there the fill and label are
+  // blended in sRGB like iOS while anything is translucent, pressed, or still fading back from a press.
   const releasing = useReleasing(pressed.down);
   const labelColor = parseColor(look.label);
   const fillColor = look.fill ? parseColor(look.fill) : null;
   const translucent = (labelColor?.a ?? 1) < 1 || (fillColor?.a ?? 1) < 1;
   const p3 = useFilterSpace() === "p3";
   const blend = p3 && (translucent || (!isGlass && (pressed.down || releasing)));
-  // On P3 the fade runs inside the blend; when it ends, colours switch spelling at rest, with no transition.
+  // On P3 the fade runs inside the blend; when it ends, colors switch spelling at rest, with no transition.
   const transition = p3 && !blend ? "none" : undefined;
   const spell = (css: string, parsed: Rgba | null) => (blend && parsed ? spellInSrgb(parsed) : css);
 
   const label = (
     <span className="glass-button__label" style={{ gap: ICON_GAP, fontSize: font, lineHeight: `${line}px`, color: spell(look.label, labelColor), transition }}>
-      {showIcon ? (
-        <span className="glass-button__icon" aria-hidden="true" style={{ width: glyph, height: glyph }}>
-          {icon}
+      {showIcon && Icon ? (
+        <span className="glass-button__icon" style={{ width: glyph, height: glyph }}>
+          <Icon size={glyph} aria-hidden />
         </span>
       ) : null}
       {showTitle ? <span className="glass-button__title">{children}</span> : null}
@@ -108,16 +163,16 @@ export function Button({ variant = "glass", size = "regular", shape = "automatic
       {...rest}
       type={type}
       disabled={disabled}
-      aria-label={rest["aria-label"] ?? (iconOnly && typeof children === "string" ? children : undefined)}
+      aria-label={iconOnly && typeof children === "string" ? children : rest["aria-label"]}
       className="glass-button__control"
       data-pressed={pressed.down || undefined}
       onClick={(event) => {
-        // The outer span is the button's resting box: the glass inside it swells and leans. Keyboard clicks have no place.
-        const box = event.currentTarget.closest(".glass-button")?.getBoundingClientRect();
-        if (pressed.cancelled.current || (event.detail !== 0 && box && !withinReach(box, event.clientX, event.clientY, releaseReach(idiom)))) return void event.preventDefault();
+        // (Keyboard clicks have no place. The outer span is the button's layout box: glass inside it swells and leans.)
+        const rest = event.currentTarget.closest(".glass-button")?.getBoundingClientRect();
+        if (pressed.cancelled.current || (event.detail !== 0 && rest && !withinReach(rest, event.clientX, event.clientY, releaseReach(idiom)))) return void event.preventDefault();
         onClick?.(event);
       }}
-      {...pressed.handlers(rest)}
+      {...pressed.handlers}
       style={{ width, height, borderRadius: radius }}
     >
       {label}
@@ -126,10 +181,22 @@ export function Button({ variant = "glass", size = "regular", shape = "automatic
 
   const outline = useOutline(shapeWidth, height, radius);
   return (
-    <span className={`glass-button${className ? ` ${className}` : ""}`} data-variant={variant} data-scheme={scheme} data-disabled={disabled || undefined} style={{ width, height, ...styleProp }}>
+    <span
+      className={`glass-button${className ? ` ${className}` : ""}`}
+      data-style={style}
+      data-scheme={scheme}
+      data-disabled={disabled || undefined}
+      style={{ width, height, ...styleProp }}
+    >
       {measured}
       {isGlass ? (
-        <GlassEffect glass={{ variant: "regular", tint: look.glassTint ?? undefined, interactive: !disabled }} shape={glassShape(shape, radius)} width={shapeWidth} height={height} className="glass-button__glass">
+        <GlassEffect
+          glass={{ variant: style === "glass" ? glassVariant : "regular", tint: look.glassTint ?? undefined, interactive: !disabled }}
+          shape={glassShape(borderShape, radius)}
+          width={shapeWidth}
+          height={height}
+          className="glass-button__glass"
+        >
           <SrgbBlend active={blend}>{button}</SrgbBlend>
         </GlassEffect>
       ) : (
@@ -144,9 +211,10 @@ export function Button({ variant = "glass", size = "regular", shape = "automatic
   );
 }
 
+/** Lengths on the device pixel grid (SwiftUI rounds frames to pixels). */
 const snap = (v: number, scale: number) => Math.round(v * scale) / scale;
 
-/** Whole device pixels per CSS px, as iOS's display scale. */
+/** Device pixels per CSS px, whole (SwiftUI's display scale: 3 on iPhone, 2 on iPad). */
 export function usePixelScale(): number {
   const [scale, setScale] = useState(3);
   useLayoutEffect(() => {
@@ -167,8 +235,9 @@ function glassShape(shape: BorderShape, radius: number): GlassShape {
 
 type Look = { label: string; fill: string | null; glassTint: string | null };
 
+/** Label and fill colors of a style in a state (ui/button/metrics.ts). */
 function resolveLook({
-  variant,
+  style,
   scheme,
   disabled,
   accent,
@@ -176,7 +245,7 @@ function resolveLook({
   colors,
   pressed,
 }: {
-  variant: ButtonStyleName;
+  style: ButtonStyleName;
   scheme: "light" | "dark";
   disabled: boolean;
   accent: [number, number, number];
@@ -187,9 +256,9 @@ function resolveLook({
   const light = scheme === "light";
   const p = pressed && !disabled;
   const toWhite = (c: [number, number, number], t: number): [number, number, number] => c.map((v) => Math.round(v + (255 - v) * t)) as [number, number, number];
-  // Disabled labels on glass move the glass toward black (light) or white (dark).
+  // Disabled labels on glass move the glass toward black (light) or white (dark): vibrant tertiary label.
   const vibrantDisabled = light ? `rgba(0, 0, 0, ${(colors.disabledOnGlass / 230).toFixed(3)})` : `rgb(${colors.disabledOnGlass}, ${colors.disabledOnGlass}, ${colors.disabledOnGlass})`;
-  switch (variant) {
+  switch (style) {
     case "glass":
       return { label: disabled ? vibrantDisabled : tinted ? rgb(accent) : rgb(colors.primary), fill: null, glassTint: null };
     case "glassProminent":
@@ -221,13 +290,13 @@ function resolveLook({
   }
 }
 
-/** `color-mix(in srgb, rgba(color, alpha), white t)` as rgba, premultiplied as CSS mixes. */
+/** CSS `color-mix(in srgb, rgba(color, alpha), white t)`, as rgba (premultiplied, as CSS mixes). */
 function mixWhite(color: [number, number, number], alpha: number, t: number): string {
   const a = alpha * (1 - t) + t;
   return `rgba(${color.map((v) => ((v * alpha * (1 - t) + 255 * t) / a).toFixed(3)).join(", ")}, ${a.toFixed(4)})`;
 }
 
-/** True for the flat styles' fade back after a press (button.css: 0.08 + 0.25 s). */
+/** True for a while after `down` turns false: the flat styles' fade back (button.css, 0.08 + 0.25 s). */
 function useReleasing(down: boolean): boolean {
   const [releasing, setReleasing] = useState(false);
   const was = useRef(down);
@@ -243,35 +312,30 @@ function useReleasing(down: boolean): boolean {
   return releasing && !down;
 }
 
-/** Disabled glassProminent: the glass takes a gray tint instead of the accent. */
+/** Disabled `.glassProminent`: the glass takes a gray tint instead of the accent (solved from flat captures). */
 const DISABLED_PROMINENT_TINT = { light: "rgba(136, 136, 136, 0.36)", dark: "rgba(146, 146, 146, 0.21)" };
 
-type Forwarded = Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel" | "onKeyDown" | "onKeyUp" | "onBlur">;
-
 /**
- * The flat styles' pressed state (glass styles press through their glass), from pointer-down or Space / Enter to release. It
- * follows the pointer off the button: out of releaseReach of the resting box the pressed look goes and a release does
- * nothing; back in reach it returns.
+ * Pressed state of the flat styles (glass styles press through GlassEffect):
+ * down from pointer-down (or Space / Enter) to release. The press follows the
+ * pointer off the button, and a release out of reach of its resting box
+ * (releaseReach) doesn't act: back in reach, it does again. A flat style's pressed look goes and comes back at that line (filmed, tools/stretch/flat.py); glass keeps its own.
  */
-function usePressed(flat: boolean, idiom: "phone" | "pad") {
+function usePressed(flat: boolean, idiom: "auto" | "phone" | "pad" | "duo") {
   const [down, setDown] = useState(false);
   const cancelled = useRef(false);
-  const own = useMemo(
+  const handlers = useMemo(
     () => ({
       onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
         if (event.button !== 0) return;
         cancelled.current = false;
-        try {
-          event.currentTarget.setPointerCapture(event.pointerId);
-        } catch {
-          // Synthetic events have no pointer to capture.
-        }
+        event.currentTarget.setPointerCapture?.(event.pointerId);
         setDown(true);
       },
       onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
         if (!flat || !(event.buttons & 1)) return;
-        const box = event.currentTarget.closest(".glass-button")?.getBoundingClientRect();
-        if (box) setDown(withinReach(box, event.clientX, event.clientY, releaseReach(idiom)));
+        const rest = event.currentTarget.closest(".glass-button")?.getBoundingClientRect();
+        if (rest) setDown(withinReach(rest, event.clientX, event.clientY, releaseReach(idiom)));
       },
       onPointerUp: () => setDown(false),
       onPointerCancel: () => {
@@ -289,19 +353,10 @@ function usePressed(flat: boolean, idiom: "phone" | "pad") {
     }),
     [flat, idiom],
   );
-  const handlers = (theirs: Forwarded): Forwarded => ({
-    onPointerDown: (event) => (own.onPointerDown(event), theirs.onPointerDown?.(event)),
-    onPointerMove: (event) => (own.onPointerMove(event), theirs.onPointerMove?.(event)),
-    onPointerUp: (event) => (own.onPointerUp(), theirs.onPointerUp?.(event)),
-    onPointerCancel: (event) => (own.onPointerCancel(), theirs.onPointerCancel?.(event)),
-    onKeyDown: (event) => (own.onKeyDown(event), theirs.onKeyDown?.(event)),
-    onKeyUp: (event) => (own.onKeyUp(), theirs.onKeyUp?.(event)),
-    onBlur: (event) => (own.onBlur(), theirs.onBlur?.(event)),
-  });
   return { down, cancelled, handlers };
 }
 
-/** A continuous-corner outline as a CSS clip-path polygon, for flat fills. */
+/** A continuous-corner outline (engine/shape.ts) as a CSS clip-path polygon, for flat fills. */
 function useOutline(width: number, height: number, radius: number): string {
   return useMemo(() => {
     if (width <= 0 || height <= 0) return "none";

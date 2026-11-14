@@ -1,45 +1,55 @@
 "use client";
 
-import { type AriaAttributes, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { setThumbField, thumbFilter } from "../engine/thumbLens";
-import { labelColor } from "../internal/primitive";
 import { type Rehearsal, rehearse, touched, WARM } from "../engine/warmup";
-import { globalId } from "../internal/ids";
-import { useListRow } from "../list/row-context";
-import { fallbackStyle } from "../internal/fallback";
-import { useReducedMotion } from "../internal/media";
-import { useGlassRender, useGlassSettings, useIdiom } from "../internal/settings";
+import { useGlassSettings } from "../GlassProvider";
 import { GAIN_SCALE, MAP_SCALE, SLIDER_FROST_BOX, SLIDER_FROST_PAD, SLIDER_LENS_BOX, SLIDER_LENS_PAD, SLIDER_OPTICS, SLIDER_SHADE_BOX, sliderMaps, type SliderMaps } from "./lens";
-import { fieldStrength, fillAt, nearestStop, PAD_SLIDER_LIVE, SLIDER_HIT, SLIDER_LIVE, SLIDER_PHYSICS, SLIDER_SIZE, type SliderFrame, SliderPhysics, type SliderShape, thumbAt } from "./physics";
+import { fieldStrength, fillAt, nearestStop, PAD_SLIDER_LIVE, PAD_SLIDER_PHYSICS, SLIDER_HIT, SLIDER_LIVE, SLIDER_PHYSICS, SLIDER_SIZE, type SliderFrame, SliderPhysics, type SliderShape, thumbAt } from "./physics";
+import "./slider.css";
 
+/** UISlider's colours per scheme: the accent (a `.tint` replaces it), the track, the ticks. */
 export const SLIDER_COLORS = {
-  light: { tint: "rgb(0, 136, 255)", track: "rgba(0, 0, 0, 0.1)", tick: "rgb(198, 198, 200)" },
-  dark: { tint: "rgb(0, 145, 255)", track: "rgba(255, 255, 255, 0.1)", tick: "rgb(56, 56, 58)" },
+  light: { tint: "rgb(0, 136, 255)", track: "rgba(0, 0, 0, 0.1)", tick: "rgb(198, 198, 200)", label: "#000" },
+  dark: { tint: "rgb(0, 145, 255)", track: "rgba(255, 255, 255, 0.1)", tick: "rgb(56, 56, 58)", label: "#fff" },
 };
-/** The resting thumb's shadow, the same in both schemes and over anything. */
+/** The resting thumb's shadow, the same in both schemes and over anything (black at an alpha, measured over white and gray). */
 const SHADOW = "0 2px 11.2px rgba(0, 0, 0, 0.116)";
 
-export type SliderProps = AriaAttributes & {
+export type SliderProps = {
+  /** SwiftUI `value`: a controlled value. Leave it out and the slider keeps its own, from `defaultValue`. */
   value?: number;
   defaultValue?: number;
-  /** Every change, while dragging and while a throw runs on. */
-  onValueChange?: (value: number) => void;
-  /** Once a gesture is over: after the finger lifts and the value has come to rest. */
-  onValueCommit?: (value: number) => void;
-  min?: number;
-  max?: number;
+  /** Runs per frame of a drag and of the run-on after it, like `Binding.set`. */
+  onChange?: (value: number) => void;
+  /** SwiftUI `in:` (default 0...1). */
+  in?: [number, number];
+  /** SwiftUI `step:`. Ticks at every step come with it, as on iOS. */
   step?: number;
-  /** Marks at these values, which the thumb snaps to. */
-  ticks?: number[];
-  /** The fill runs from here to the thumb. */
+  /** SwiftUI `neutralValue:`: the fill runs from here to the thumb. */
   neutralValue?: number;
+  /** SwiftUI `enabledBounds:`. Only the upper bound stops a drag on iOS 27.2 (the lower lets it through), and so here. */
+  enabledBounds?: [number, number];
+  /** SwiftUI `ticks:`: marks at these values. */
+  ticks?: number[];
+  /** SwiftUI's `label:`, only spoken on iOS; its `currentValueLabel:` too, as the value's text. */
+  label?: string;
+  currentValueLabel?: string;
+  minimumValueLabel?: ReactNode;
+  maximumValueLabel?: ReactNode;
+  /** SwiftUI's `onEditingChanged`: true at the first change of a drag (a press alone reports nothing), false when the value has stopped. */
+  onEditingChanged?: (editing: boolean) => void;
+  /** SwiftUI `.tint(_:)`: any CSS colour. */
   tint?: string;
-  thumbHidden?: boolean;
+  /** SwiftUI `.disabled(_:)`. */
   disabled?: boolean;
-  /** Drawn before and after the track (an icon of the low and the high end). */
-  minLabel?: ReactNode;
-  maxLabel?: ReactNode;
-  name?: string;
+  /** SwiftUI `.sliderThumbVisibility(.hidden)`. */
+  thumbHidden?: boolean;
+  /** `withAnimation`: a new `value` from outside springs there instead of jumping. */
+  animated?: boolean;
+  /** The device whose feel to match: the look is the same on all, but an iPad's pan holds a moment longer (physics.ts). */
+  idiom?: "phone" | "pad" | "duo";
+  "aria-label"?: string;
   id?: string;
   className?: string;
   style?: CSSProperties;
@@ -50,12 +60,20 @@ const FROST_MASK = `url("data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns='http://www.w3.org/2000/svg' width='${SLIDER_FROST_BOX.width}' height='${SLIDER_FROST_BOX.height}'><rect x='${SLIDER_FROST_PAD}' y='${SLIDER_FROST_PAD}' width='${SLIDER_SIZE.liftedWidth}' height='${SLIDER_SIZE.liftedHeight}' rx='${SLIDER_SIZE.liftedHeight / 2}'/></svg>`,
 )}")`;
 
+/** Replays of the trace (scripts/slider-shots.mjs) use iOS's own latency; live, the browser has its own. */
+const params = (idiom: string) => {
+  const replay = typeof window !== "undefined" && (window as unknown as { __sliderReplay?: boolean }).__sliderReplay;
+  return replay ? (idiom === "pad" ? PAD_SLIDER_PHYSICS : SLIDER_PHYSICS) : idiom === "pad" ? PAD_SLIDER_LIVE : SLIDER_LIVE;
+};
+
 const LENS_CLIP = `inset(${SLIDER_LENS_PAD}px round ${SLIDER_SIZE.liftedHeight / 2}px)`;
 
-type Layers = { track: HTMLElement | null; bar: HTMLElement | null; swell: HTMLElement | null; fill: HTMLElement | null; lens: HTMLElement | null; frost: HTMLElement | null; shade: HTMLElement | null; standin?: HTMLElement | null };
+type Layers = { track: HTMLElement | null; bar: HTMLElement | null; swell: HTMLElement | null; fill: HTMLElement | null; lens: HTMLElement | null; frost: HTMLElement | null; shade: HTMLElement | null };
+/** What paint needs of the slider itself. */
 type Geometry = { width: number; left: number; neutral: number | null; bare: boolean };
 
-function paint(frame: SliderFrame, { track, bar, swell, fill, lens, frost, shade, standin }: Layers, filterUrl: string | null, { width, left, neutral, bare }: Geometry) {
+/** The slider's look at a frame of its physics, written straight to its layers (no React in the loop). */
+function paint(frame: SliderFrame, { track, bar, swell, fill, lens, frost, shade }: Layers, filterUrl: string | null, { width, left, neutral, bare }: Geometry) {
   const { thumbWidth, thumbHeight, liftedWidth, liftedHeight, restY, liftY } = SLIDER_SIZE;
   // Lifted it runs free; at rest the thumb stands on whole points, half a pt lower.
   const cx = frame.held || frame.lifted ? frame.x : Math.round(left + frame.x - thumbWidth / 2) - left + thumbWidth / 2;
@@ -66,7 +84,7 @@ function paint(frame: SliderFrame, { track, bar, swell, fill, lens, frost, shade
     track.style.transform = frame.over ? `translateX(${trackLeft.toFixed(3)}px)` : "";
     track.style.width = frame.over ? `${trackWidth.toFixed(3)}px` : "";
     if (bare || frame.over) {
-      // Pulled past an end the track thins; with no thumb it swells under a finger instead, 7 to 16.8 tall.
+      // Pulled past an end it thins, with or without a thumb (fl-ends, sl-hidden). No thumb: the track itself swells under a finger, 7 -> 16.8 tall.
       const h = (bare ? 7 + 9.8 * frame.lift : SLIDER_SIZE.trackHeight) - 0.2935 * Math.abs(frame.over);
       track.style.height = `${h.toFixed(3)}px`;
       track.style.top = `${(15.5 - h / 2).toFixed(3)}px`;
@@ -79,6 +97,7 @@ function paint(frame: SliderFrame, { track, bar, swell, fill, lens, frost, shade
   }
   if (bar) {
     if (neutral === null) {
+      // Pulled past the left end there's no fill at all.
       bar.style.transform = `translateX(${(frame.over < 0 ? -trackWidth : frame.fillEnd - trackLeft - trackWidth).toFixed(3)}px)`;
     } else {
       const from = Math.min(neutral, frame.fillEnd);
@@ -89,8 +108,8 @@ function paint(frame: SliderFrame, { track, bar, swell, fill, lens, frost, shade
   }
   const up = frame.glass > 0 && !!filterUrl;
   if (swell) {
-    // While the glass overshoots, the fill swells inside the lens (6 to 7.4 pt). It isn't the backdrop's displacement, so
-    // it's a shape over the lens, not part of the filter.
+    // While the glass overshoots, the fill swells inside the lens (6 -> 7.4 pt, ~100 ms). A field set with no fill (sl-pulse) has none of it: it isn't the
+    // backdrop's displacement, so it's a shape over the lens here, not in the filter. It takes no neutral value.
     const p = neutral === null && up ? Math.min(1, Math.max(0, (frame.glass - 1) / 0.11)) : 0;
     if (!p) swell.style.display = "none";
     else {
@@ -102,19 +121,10 @@ function paint(frame: SliderFrame, { track, bar, swell, fill, lens, frost, shade
       swell.style.height = `${h.toFixed(3)}px`;
     }
   }
-  const frosted = frame.glass > 0 && !filterUrl && !!standin;
-  const thumb = `translate(${(cx - thumbWidth / 2).toFixed(3)}px, ${(cy - thumbHeight / 2).toFixed(3)}px) scale(${(frame.width / thumbWidth).toFixed(4)}, ${(frame.height / thumbHeight).toFixed(4)})`;
   if (fill) {
-    fill.style.transform = thumb;
-    // Until the lens's maps arrive the thumb stays solid: it never shows a raw backdrop.
-    fill.style.opacity = up || frosted ? String(Math.min(1, Math.max(0, 1 - frame.glass))) : "1";
-  }
-  if (standin) {
-    standin.style.display = frosted ? "" : "none";
-    if (frosted) {
-      standin.style.transform = thumb;
-      standin.style.opacity = String(Math.min(1, Math.max(0, frame.glass)));
-    }
+    fill.style.transform = `translate(${(cx - thumbWidth / 2).toFixed(3)}px, ${(cy - thumbHeight / 2).toFixed(3)}px) scale(${(frame.width / thumbWidth).toFixed(4)}, ${(frame.height / thumbHeight).toFixed(4)})`;
+    // No lens yet (its maps on their way): the thumb stays solid, it never shows a raw backdrop.
+    fill.style.opacity = up ? String(Math.min(1, Math.max(0, 1 - frame.glass))) : "1";
   }
   const sx = (frame.width / liftedWidth).toFixed(4);
   const sy = (frame.height / liftedHeight).toFixed(4);
@@ -131,7 +141,7 @@ function paint(frame: SliderFrame, { track, bar, swell, fill, lens, frost, shade
     }
   }
   if (frost) {
-    // The layer's scale scales its backdrop blur too, and iOS's radius is in screen pt.
+    // The layer's scale scales its backdrop blur too: iOS's radius is on the screen (rel-look: 9.7 pt of band against 13.7 at radius 5.5).
     const sigma = (frame.frost * SLIDER_PHYSICS.frostSigma * 2 * liftedWidth * liftedHeight) / (frame.width * liftedHeight + frame.height * liftedWidth);
     if (!up || sigma < 0.05) {
       frost.style.display = "none";
@@ -154,13 +164,16 @@ function paint(frame: SliderFrame, { track, bar, swell, fill, lens, frost, shade
   }
 }
 
+/** The one filter every slider's lens uses, per scheme and display space. */
 function sharedFilter(maps: SliderMaps, scheme: "light" | "dark"): string {
   const { width, height, bleed } = SLIDER_LENS_BOX;
-  return thumbFilter({ id: globalId(`glass-slider-lens-${scheme}`), defsClass: "glass-slider__defs", width, height, bleed, maps, mapScale: MAP_SCALE, gainScale: GAIN_SCALE, soft: SLIDER_OPTICS.soft, mapInverse: true });
+  return thumbFilter({ id: `glass-slider-lens-${scheme}`, defsClass: "glass-slider__defs", width, height, bleed, maps, mapScale: MAP_SCALE, gainScale: GAIN_SCALE, soft: SLIDER_OPTICS.soft, mapInverse: true });
 }
 
+/** A slider nobody sees, through a touch (engine/warmup.ts). */
+
 function warmFrame(u: number): SliderFrame {
-  // Four phases: lifting in place; moving across, stretched and off the pixel grid; held lifted; letting go and frosting.
+  // u 0..1: lifting in place; moving across, stretched and off the grid; held exactly lifted; letting go and frosting.
   const phase = Math.min(3, Math.floor(u * 4));
   const t = u * 4 - phase;
   const { thumbWidth, thumbHeight, liftedWidth, liftedHeight } = SLIDER_SIZE;
@@ -216,53 +229,48 @@ function rehearsal(url: string, shade: string): Rehearsal {
   };
 }
 
-const formatValue = (value: number) => String(+value.toFixed(6));
-
 /**
- * iOS's slider (the same on every device and control size), as a `role="slider"`. Under a finger the thumb is a clear glass
- * droplet that refracts the track and whatever is behind it. Only the thumb takes a touch: the track never jumps.
+ * Replica of SwiftUI's `Slider` on iOS 27.2 (a `UISlider`: same on every device and at every control size), as a real
+ * `role="slider"`. Under a finger the thumb is a clear glass droplet that refracts the track and whatever is behind it (physics.ts).
  */
 export function Slider({
   value,
   defaultValue,
-  onValueChange,
-  onValueCommit,
-  min: lo = 0,
-  max: hi = 1,
+  onChange,
+  in: range = [0, 1],
   step,
-  ticks,
   neutralValue,
+  enabledBounds,
+  ticks,
+  label,
+  currentValueLabel,
+  minimumValueLabel,
+  maximumValueLabel,
+  onEditingChanged,
   tint,
-  thumbHidden = false,
   disabled = false,
-  minLabel,
-  maxLabel,
-  name,
-  id,
+  thumbHidden = false,
+  animated = false,
+  idiom = "phone",
   className,
   style,
-  ...aria
+  id,
+  "aria-label": ariaLabel,
 }: SliderProps) {
-  const listRow = useListRow();
-  const { scheme, tintAmount } = useGlassSettings();
-  const idiom = useIdiom();
-  const render = useGlassRender();
-  const live = render === "glass";
-  const still = useReducedMotion();
+  const { scheme } = useGlassSettings();
   const colors = SLIDER_COLORS[scheme];
-  const params = idiom === "pad" ? PAD_SLIDER_LIVE : SLIDER_LIVE;
+  const [lo, hi] = range;
   const toFraction = useCallback((v: number) => (hi === lo ? 0 : Math.min(1, Math.max(0, (v - lo) / (hi - lo)))), [lo, hi]);
   const fromFraction = useCallback((f: number) => lo + (hi - lo) * f, [lo, hi]);
   const stops = useMemo(() => (ticks?.length ? [...ticks].sort((a, b) => a - b).map(toFraction) : undefined), [ticks, toFraction]);
   const snapToStops = useCallback((v: number) => (stops ? fromFraction(nearestStop(toFraction(v), stops)) : v), [stops, fromFraction, toFraction]);
-  const [own] = useState(() => snapToStops(defaultValue ?? lo + (hi - lo) * 0.5));
+  const [own] = useState(snapToStops(defaultValue ?? lo + (hi - lo) * 0.5));
   /** The value as of now, not React's: a drag writes it per frame with no render. */
   const valueRef = useRef(value ?? own);
   const given = value ?? null;
   const stepFraction = step && hi > lo ? step / (hi - lo) : 0;
 
   const controlRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const trackRef = useRef<HTMLSpanElement>(null);
   const barRef = useRef<HTMLSpanElement>(null);
   const fillRef = useRef<HTMLSpanElement>(null);
@@ -270,46 +278,39 @@ export function Slider({
   const frostRef = useRef<HTMLSpanElement>(null);
   const shadeRef = useRef<HTMLSpanElement>(null);
   const swellRef = useRef<HTMLSpanElement>(null);
-  const standinRef = useRef<HTMLSpanElement>(null);
-  const layers = (): Layers => ({ track: trackRef.current, bar: barRef.current, swell: swellRef.current, fill: fillRef.current, lens: lensRef.current, frost: frostRef.current, shade: shadeRef.current, standin: standinRef.current });
+  const layers = (): Layers => ({ track: trackRef.current, bar: barRef.current, swell: swellRef.current, fill: fillRef.current, lens: lensRef.current, frost: frostRef.current, shade: shadeRef.current });
 
   const physics = useRef<SliderPhysics | null>(null);
   const frameRef = useRef(0);
   const pointer = useRef<number | null>(null);
-  const [loaded, setMaps] = useState<SliderMaps | null>(null);
-  const maps = live ? loaded : null;
+  const [maps, setMaps] = useState<SliderMaps | null>(null);
   const filterUrlRef = useRef<string | null>(null);
-  const callbacks = useRef({ onValueChange, onValueCommit });
+  const callbacks = useRef({ onChange, onEditingChanged });
   const neutral = neutralValue === undefined ? null : toFraction(neutralValue);
   const [width, setWidth] = useState(0);
   const geometry = useRef<Geometry>({ width: 0, left: 0, neutral: null, bare: thumbHidden });
   const currentX = useRef(0);
 
   useLayoutEffect(() => {
-    callbacks.current = { onValueChange, onValueCommit };
+    callbacks.current = { onChange, onEditingChanged };
   });
 
   useEffect(() => {
-    if (thumbHidden || !live) return;
-    let mounted = true;
+    if (thumbHidden) return;
+    let live = true;
     sliderMaps().then(
-      (next) => mounted && setMaps(next),
+      (next) => live && setMaps(next),
       () => undefined,
     );
     return () => {
-      mounted = false;
+      live = false;
     };
-  }, [thumbHidden, live]);
+  }, [thumbHidden]);
 
   useLayoutEffect(() => {
     filterUrlRef.current = maps ? sharedFilter(maps, scheme) : null;
     if (maps && !disabled && filterUrlRef.current) rehearse(rehearsal(filterUrlRef.current, maps.shade[scheme]));
   }, [maps, scheme, disabled]);
-
-  const announce = useCallback((v: number) => {
-    controlRef.current?.setAttribute("aria-valuenow", formatValue(v));
-    if (inputRef.current) inputRef.current.value = formatValue(v);
-  }, []);
 
   const measure = useCallback(() => {
     const el = controlRef.current;
@@ -319,13 +320,10 @@ export function Slider({
     return rect;
   }, [neutral, thumbHidden]);
 
-  const restFrame = useCallback(
-    (fraction: number, w: number): SliderFrame => {
-      const { thumbWidth, thumbHeight } = SLIDER_SIZE;
-      return { value: fraction, x: thumbAt(fraction, w), width: thumbWidth, height: thumbHeight, fillEnd: thumbHidden ? fraction * w : fillAt(fraction, w), over: 0, lift: 0, glass: 0, frost: 0, strength: 1, lifted: false, held: false };
-    },
-    [thumbHidden],
-  );
+  const restFrame = useCallback((fraction: number, w: number): SliderFrame => {
+    const { thumbWidth, thumbHeight } = SLIDER_SIZE;
+    return { value: fraction, x: thumbAt(fraction, w), width: thumbWidth, height: thumbHeight, fillEnd: thumbHidden ? fraction * w : fillAt(fraction, w), over: 0, lift: 0, glass: 0, frost: 0, strength: 1, lifted: false, held: false };
+  }, [thumbHidden]);
 
   const paintRest = useCallback(() => {
     measure();
@@ -334,47 +332,49 @@ export function Slider({
     const f = toFraction(valueRef.current);
     currentX.current = thumbAt(f, w);
     paint(restFrame(f, w), layers(), null, geometry.current);
-    announce(valueRef.current);
-  }, [measure, restFrame, toFraction, announce]);
+    controlRef.current?.setAttribute("aria-valuenow", String(valueRef.current));
+  }, [measure, restFrame, toFraction]);
 
+  // Keeps the layers on the width, whichever way it changes.
   useLayoutEffect(() => {
     const el = controlRef.current;
     if (!el) return;
     paintRest();
     const observer = new ResizeObserver(() => {
-      setWidth(el.getBoundingClientRect().width);
+      const w = el.getBoundingClientRect().width;
+      setWidth(w);
       paintRest();
     });
     observer.observe(el);
     return () => observer.disconnect();
   }, [paintRest]);
 
-  const shape = useCallback((): SliderShape => ({ width: geometry.current.width, low: 0, high: 1, step: stepFraction, stops, bare: thumbHidden }), [stepFraction, stops, thumbHidden]);
+  const shape = useCallback((): SliderShape => {
+    const w = geometry.current.width;
+    // On iOS only the upper bound holds a drag (sl-enabled).
+    return { width: w, low: 0, high: enabledBounds ? toFraction(enabledBounds[1]) : 1, step: stepFraction, stops, bare: thumbHidden };
+  }, [enabledBounds, stepFraction, stops, thumbHidden, toFraction]);
 
   const drive = useCallback(() => {
     if (frameRef.current) return;
-    const report = (editing: boolean) => {
-      if (!editing) callbacks.current.onValueCommit?.(valueRef.current);
-    };
-    const tick = (time: number) => {
+    const tick = (now: number) => {
       const sim = physics.current;
       if (!sim) {
         frameRef.current = 0;
         return;
       }
-      const frame = sim.advance(time);
-      const edits = sim.takeEditing();
+      const frame = sim.advance(now);
+      for (const editing of sim.takeEditing()) callbacks.current.onEditingChanged?.(editing);
       const next = fromFraction(frame.value);
       if (next !== valueRef.current) {
         valueRef.current = next;
-        announce(next);
-        callbacks.current.onValueChange?.(next);
+        controlRef.current?.setAttribute("aria-valuenow", String(+next.toFixed(6)));
+        callbacks.current.onChange?.(next);
       }
-      edits.forEach(report);
       currentX.current = frame.x;
       paint(frame, layers(), filterUrlRef.current, geometry.current);
       if (sim.settled) {
-        sim.takeEditing().forEach(report);
+        for (const editing of sim.takeEditing()) callbacks.current.onEditingChanged?.(editing);
         physics.current = null;
         frameRef.current = 0;
         paintRest();
@@ -383,7 +383,7 @@ export function Slider({
       frameRef.current = requestAnimationFrame(tick);
     };
     frameRef.current = requestAnimationFrame(tick);
-  }, [fromFraction, paintRest, announce]);
+  }, [fromFraction, paintRest]);
 
   useEffect(
     () => () => {
@@ -393,50 +393,52 @@ export function Slider({
     [],
   );
 
+  // A value from outside (`value`, the keyboard): it jumps, or with `animated` springs, with no lift.
   useLayoutEffect(() => {
     if (given === null || pointer.current !== null || given === valueRef.current) return;
+    if (physics.current && animated) {
+      physics.current.setValue(toFraction(given), true);
+      valueRef.current = given;
+      drive();
+      return;
+    }
+    if (animated) {
+      measure();
+      const from = toFraction(valueRef.current);
+      physics.current = new SliderPhysics(from, performance.now(), shape(), params(idiom));
+      valueRef.current = given;
+      physics.current.setValue(toFraction(given), true);
+      drive();
+      return;
+    }
     valueRef.current = given;
     physics.current = null;
     cancelAnimationFrame(frameRef.current);
     frameRef.current = 0;
     paintRest();
-  }, [given, paintRest]);
+  }, [given, animated, idiom, toFraction, measure, shape, drive, paintRest]);
 
-  const setExact = (next: number) => {
-    if (next === valueRef.current) return;
+  const set = (next: number) => {
+    const clamped = Math.min(enabledBounds ? enabledBounds[1] : hi, Math.max(lo, step ? lo + Math.round((next - lo) / step) * step : next));
+    if (stops) {
+      // The keyboard walks the stops.
+      const here = toFraction(valueRef.current);
+      const along = next > valueRef.current ? stops.find((s) => s > here + 1e-6) : [...stops].reverse().find((s) => s < here - 1e-6);
+      return along === undefined ? undefined : setExact(fromFraction(along));
+    }
+    setExact(clamped);
+  };
+
+  const setExact = (clamped: number) => {
+    if (clamped === valueRef.current) return;
     if (given === null) {
-      valueRef.current = next;
+      valueRef.current = clamped;
       physics.current = null;
       cancelAnimationFrame(frameRef.current);
       frameRef.current = 0;
       paintRest();
     }
-    onValueChange?.(next);
-    onValueCommit?.(next);
-  };
-
-  const set = (next: number) => {
-    if (stops) {
-      const here = toFraction(valueRef.current);
-      const along = next > valueRef.current ? stops.find((s) => s > here + 1e-6) : [...stops].reverse().find((s) => s < here - 1e-6);
-      if (along !== undefined) setExact(fromFraction(along));
-      return;
-    }
-    setExact(Math.min(hi, Math.max(lo, step ? lo + Math.round((next - lo) / step) * step : next)));
-  };
-
-  const grab = useRef(0);
-  const follow = (clientX: number) => {
-    const { width: w, left } = geometry.current;
-    const span = w - SLIDER_SIZE.thumbWidth;
-    let f = span > 0 ? Math.min(1, Math.max(0, (clientX - left - grab.current - SLIDER_SIZE.thumbWidth / 2) / span)) : 0;
-    if (stops) f = nearestStop(f, stops);
-    else if (stepFraction) f = Math.min(1, Math.round(f / stepFraction) * stepFraction);
-    const next = fromFraction(f);
-    if (next === valueRef.current) return;
-    valueRef.current = next;
-    paintRest();
-    callbacks.current.onValueChange?.(next);
+    onChange?.(clamped);
   };
 
   const handlers = disabled
@@ -446,6 +448,7 @@ export function Slider({
           if (event.button !== 0 || pointer.current !== null) return;
           const rect = measure();
           if (!rect) return;
+          // Only the thumb takes a touch: on the track a tap, a hold and a drag do nothing.
           const x = event.clientX - rect.left;
           const y = event.clientY - rect.top;
           if (Math.abs(y - SLIDER_SIZE.liftY) > SLIDER_HIT.y || (!thumbHidden && Math.abs(x - currentX.current) > SLIDER_HIT.x)) return;
@@ -456,35 +459,27 @@ export function Slider({
           } catch {
             // Synthetic events have no pointer to capture.
           }
-          if (still) {
-            grab.current = thumbHidden ? 0 : x - currentX.current;
-            if (thumbHidden) follow(event.clientX);
-            return;
-          }
-          physics.current ??= new SliderPhysics(toFraction(valueRef.current), event.timeStamp, shape(), params);
+          physics.current ??= new SliderPhysics(toFraction(valueRef.current), event.timeStamp, shape(), params(idiom));
           physics.current.input(event.timeStamp, event.clientX, event.clientY, "began");
           drive();
         },
         onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
           if (event.pointerId !== pointer.current) return;
-          if (still) follow(event.clientX);
-          else physics.current?.input(event.timeStamp, event.clientX, event.clientY, "moved");
+          physics.current?.input(event.timeStamp, event.clientX, event.clientY, "moved");
         },
         onPointerUp: (event: PointerEvent<HTMLDivElement>) => {
           if (event.pointerId !== pointer.current) return;
           pointer.current = null;
-          if (still) callbacks.current.onValueCommit?.(valueRef.current);
-          else physics.current?.input(event.timeStamp, event.clientX, event.clientY, "ended");
+          physics.current?.input(event.timeStamp, event.clientX, event.clientY, "ended");
         },
         onPointerCancel: (event: PointerEvent<HTMLDivElement>) => {
           if (event.pointerId !== pointer.current) return;
           pointer.current = null;
-          if (still) callbacks.current.onValueCommit?.(valueRef.current);
-          else physics.current?.input(event.timeStamp, event.clientX, event.clientY, "cancelled");
+          physics.current?.input(event.timeStamp, event.clientX, event.clientY, "cancelled");
         },
         onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
           const unit = step ?? (hi - lo) / 100;
-          const page = step ? Math.max(step, (hi - lo) / 10) : (hi - lo) / 10;
+          const page = step ?? (hi - lo) / 10;
           const current = valueRef.current;
           const next = { ArrowRight: current + unit, ArrowUp: current + unit, ArrowLeft: current - unit, ArrowDown: current - unit, PageUp: current + page, PageDown: current - page, Home: lo, End: hi }[event.key];
           if (next === undefined) return;
@@ -493,10 +488,10 @@ export function Slider({
         },
       };
 
-  const tickMarks = useMemo(
-    () => (ticks?.length ? ticks.map(toFraction) : step && hi > lo ? Array.from({ length: Math.floor((hi - lo) / step + 1e-6) + 1 }, (_, i) => (i * step) / (hi - lo)) : []),
-    [ticks, step, lo, hi, toFraction],
-  );
+  const tickMarks = useMemo(() => {
+    const at = ticks?.length ? ticks.map(toFraction) : step && hi > lo ? Array.from({ length: Math.floor((hi - lo) / step + 1e-6) + 1 }, (_, i) => (i * step) / (hi - lo)) : [];
+    return at;
+  }, [ticks, step, lo, hi, toFraction]);
 
   return (
     <div
@@ -504,21 +499,20 @@ export function Slider({
       data-scheme={scheme}
       data-disabled={disabled ? "" : undefined}
       data-thumb-hidden={thumbHidden ? "" : undefined}
-      data-labelled={minLabel != null || maxLabel != null ? "" : undefined}
-      style={{ ["--slider-tint" as string]: tint ?? colors.tint, ["--slider-track" as string]: colors.track, ["--slider-tick" as string]: colors.tick, ["--slider-shadow" as string]: SHADOW, ...(minLabel != null || maxLabel != null ? { color: labelColor(scheme) } : null), ...style }}
+      style={{ ["--slider-tint" as string]: tint ?? colors.tint, ["--slider-track" as string]: colors.track, ["--slider-tick" as string]: colors.tick, ["--slider-shadow" as string]: SHADOW, color: colors.label, ...style }}
     >
-      {minLabel != null ? <span className="glass-slider__label" aria-hidden="true">{minLabel}</span> : null}
+      {minimumValueLabel != null ? <span className="glass-slider__label">{minimumValueLabel}</span> : null}
       <div
-        {...aria}
         ref={controlRef}
         id={id}
         className="glass-slider__control"
-        onPointerDownCapture={listRow?.claim}
         role="slider"
         tabIndex={disabled ? -1 : 0}
+        aria-label={ariaLabel ?? label}
         aria-valuemin={lo}
         aria-valuemax={hi}
-        aria-valuenow={+(value ?? own).toFixed(6)}
+        aria-valuenow={value ?? own}
+        aria-valuetext={currentValueLabel}
         aria-disabled={disabled || undefined}
         aria-orientation="horizontal"
         {...handlers}
@@ -536,26 +530,14 @@ export function Slider({
         {thumbHidden ? null : (
           <>
             <span ref={lensRef} className="glass-slider__lens" aria-hidden="true" style={{ display: "none", width: SLIDER_LENS_BOX.width, height: SLIDER_LENS_BOX.height, clipPath: LENS_CLIP }} />
-            <span
-              ref={frostRef}
-              className="glass-slider__lens"
-              aria-hidden="true"
-              style={{ display: "none", width: SLIDER_FROST_BOX.width, height: SLIDER_FROST_BOX.height, maskImage: FROST_MASK, WebkitMaskImage: FROST_MASK, maskSize: "100% 100%" }}
-            />
-            <span
-              ref={shadeRef}
-              className="glass-slider__lens"
-              aria-hidden="true"
-              style={{ display: "none", width: SLIDER_SHADE_BOX.width, height: SLIDER_SHADE_BOX.height, backgroundImage: maps ? `url(${maps.shade[scheme]})` : undefined, backgroundSize: "100% 100%" }}
-            />
+            <span ref={frostRef} className="glass-slider__lens" aria-hidden="true" style={{ display: "none", width: SLIDER_FROST_BOX.width, height: SLIDER_FROST_BOX.height, maskImage: FROST_MASK, WebkitMaskImage: FROST_MASK, maskSize: "100% 100%" }} />
+            <span ref={shadeRef} className="glass-slider__lens" aria-hidden="true" style={{ display: "none", width: SLIDER_SHADE_BOX.width, height: SLIDER_SHADE_BOX.height, backgroundImage: maps ? `url(${maps.shade[scheme]})` : undefined, backgroundSize: "100% 100%" }} />
             <span ref={swellRef} className="glass-slider__swell" aria-hidden="true" style={{ display: "none" }} />
-            {render === "frost" ? <span ref={standinRef} className="glass-slider__fill glass-slider__standin" aria-hidden="true" style={{ display: "none", ...fallbackStyle("frost", "clear", scheme, tintAmount, undefined, SLIDER_SIZE.thumbHeight) }} /> : null}
             <span ref={fillRef} className="glass-slider__fill" aria-hidden="true" />
           </>
         )}
       </div>
-      {maxLabel != null ? <span className="glass-slider__label" aria-hidden="true">{maxLabel}</span> : null}
-      {name !== undefined && !disabled ? <input ref={inputRef} type="hidden" name={name} defaultValue={formatValue(value ?? own)} /> : null}
+      {maximumValueLabel != null ? <span className="glass-slider__label">{maximumValueLabel}</span> : null}
     </div>
   );
 }

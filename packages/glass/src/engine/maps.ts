@@ -3,62 +3,81 @@ import { clusters, type DistanceTable, distanceTable, type Scene, type SceneSamp
 import { cornerExtent, edgeDistance, TAIL, TAIL_REACH, type Tail, tailedDistance } from "./shape";
 
 export type ShapeGeometry = {
+  /** Shape size in pt. */
   width: number;
   height: number;
+  /** Corner radius in pt, already clamped to half the smaller side. */
   radius: number;
+  /** SwiftUI `.continuous` corners rather than `.circular`. */
   continuous: boolean;
   /**
-   * The size (smaller side) whose measured tables draw it, default its own. Pressed `.interactive()` glass grows but
-   * keeps the lens and rim of its resting size.
+   * The size (smaller side, pt) whose measured tables draw it; default the shape's own. Pressed
+   * `.interactive()` glass grows but keeps the lens and rim of its resting size, in pt.
    */
   tableSize?: number;
   /**
-   * The size whose frost (blur, glow, chroma kernels) it takes, lens and rim staying its own: a long, thin strip is
-   * frosted by its length, since at its 48 pt height there is no frost at all.
+   * The size whose frost (blur, glow, chroma kernels) it takes, its lens and rim staying its own: the iPhone Duo's tab
+   * strip is frosted as a long shape, not a 48 pt one, which has no frost at all.
    */
   frostSize?: number;
+  /** A popover's tail: drawn as a patch over the shape's own cut maps (shape.ts tailedDistance). */
   tail?: Tail;
-  /** The lens's px per pt, if not LENS_RESOLUTION: fewer bytes per frame for a large panel that moves. */
+  /**
+   * The lens's px per pt, if not LENS_RESOLUTION (fewer bytes per frame, for a large panel that moves).
+   */
   lensGrid?: number;
 };
 
 export type Blurs = { std: number; weight: number }[];
 
 /**
- * lensX, lensY: displacement (0.5 = none, ±scale/2 pt); cover: depth into the shape as a coarse linear ramp (see
- * COVER_REACH), which `coverMatrix` turns into coverage; gain, offset: tone per `coding`; curve: C / 255 + ENCODED_ZERO.
+ * lensX, lensY: displacement (0.5 = none, ±scale/2 pt); cover: depth into the
+ * shape as a coarse linear ramp (see COVER_REACH), which `coverMatrix` turns
+ * into the pixel's coverage; gain, offset: tone per `coding`; curve: C / 255 +
+ * ENCODED_ZERO.
  */
 export const MAP_CHANNELS = ["lensX", "lensY", "cover", "gain", "offset", "curve"] as const;
 export type MapChannel = (typeof MAP_CHANNELS)[number];
 
 export type MaterialMaps<Image = string> = {
+  /** Frost kernel for this size: Gaussian widths (pt) and weights. */
   blur: Blurs;
+  /** Glow kernel for this size: Gaussian widths (pt) and weights. */
   glow: Blurs;
+  /** A panel's lens (ui/material/panel.ts). */
   panel?: PanelLens;
-  /** std 0 is unblurred; the weights sum to the chroma gain. */
+  /** Chroma kernel for this size (std 0 = unblurred); the weights sum to the chroma gain. */
   chroma: Blurs;
+  /** How chroma's gain falls with the backdrop's luma (SizeTables.chromaFall); 0: not at all. */
   chromaFall: number;
   /**
-   * Gray images only: Chrome color-manages feImage inputs from sRGB into the display's space (Display P3 on Macs),
-   * which would rewrite colored data, while a gray stays exactly gray (same white point and transfer curve).
+   * Each channel as gray images (URLs) over constants. Chrome color-manages
+   * feImage inputs from sRGB into the display's space (Display P3 on Macs),
+   * which would rewrite colored data; a gray stays exactly gray under sRGB ↔
+   * P3 (same white point and transfer curve).
    */
   channels: Record<MapChannel, ChannelMap<Image>> & Record<string, ChannelMap<Image>>;
-  /** Number of tint weight channels `tint0`.., used when a container's members' tints differ. */
+  /** Tint weight channels `tint0`.. (containers whose members' tints differ), else 0. */
   tints: number;
   /**
-   * Tint as a filter layer of its own, for glass that redraws every frame: a lerp reads its input twice and Chrome
-   * evaluates what's under it twice, so inside the finish it would cost a second finish.
+   * Tint as a filter layer of its own, for glass that redraws every frame: a lerp reads its input twice, and Chrome
+   * evaluates what's under it twice, so inside the finish it costs a second finish (~40 render passes).
    */
   tintLayer?: boolean;
+  /** feColorMatrix values from the cover ramp to coverage, antialiased over one filter pixel. */
   coverMatrix: string;
+  /** The same coverage in alpha, with color 0. */
   coverAlphaMatrix: string;
+  /** feDisplacementMap scale, in pt. */
   scale: number;
   coding: ToneEncoding;
 };
 
 /**
- * How a material's tone tables fit the 8-bit map: gain as A / gainRange, offset as B / (255 offsetRange) + toneOffset
- * (outlines go below 0). Sized per material so the common case keeps full 1/255 steps.
+ * How a material's tone tables fit the 8-bit map: gain as A / gainRange (clear
+ * glass's rim reaches 1.5), offset as B / (255 offsetRange) + toneOffset
+ * (outlines go below 0; Tint Amount 100% reaches 219). Sized per material so
+ * the common case keeps full 1/255 steps.
  */
 export type ToneEncoding = { gainRange: number; offsetRange: number; toneOffset: number; curveRange?: number };
 
@@ -73,52 +92,77 @@ export function toneEncoding(material: Material): ToneEncoding {
   const gainRange = maxGain > 1.05 ? maxGain * 1.01 : 1;
   return { gainRange, offsetRange, toneOffset: -low / (255 * offsetRange) + 0.005, ...(material.curveRange ? { curveRange: material.curveRange } : null) };
 }
-/** Signed values are stored around 128/255, which is exact in Chrome's 8-bit filter intermediates; 0.5 would round. */
+/**
+ * Signed values (tone curve, chroma) are stored around 128/255, which is exact
+ * in Chrome's 8-bit filter intermediates; 0.5 itself would round.
+ */
 export const ENCODED_ZERO = 128 / 255;
 
 export type Box = { x: number; y: number; width: number; height: number };
 
 /**
- * Chrome re-sends every map pixel to the GPU process with each compositor frame while anything on the page animates,
- * once per use of the map in the filter graph. So a map is cut where it stops changing: corners as images, straight
- * edges as one pixel row or column repeated along the edge, the inside and outside as constants.
+ * A map channel as Chrome gets it. Chrome re-sends every map pixel with each
+ * compositor frame while anything on the page animates (renderer → GPU
+ * process, once per use of the map in the filter graph), so a map is cut
+ * where it stops changing: corners as images, straight edges as one row or
+ * column of pixels repeated along the edge, the inside and outside as
+ * constants. A large panel then costs about what a button does.
  */
 export type ChannelMap<Image = string> = {
+  /** 8-bit level outside every piece and the interior. */
   fill: number;
+  /** Deep inside the shapes the channel is constant: these levels over their boxes (pieces draw over them). */
   interiors: { box: Box; level: number; owner?: number }[];
   pieces: MapPiece<Image>[];
 };
 
-/** With `tile`, `box` is a strip that feTile repeats across `tile` pixel for pixel; without, the image is stretched over `box`. */
+/**
+ * An image drawn into `box` (pt). With `tile`, `box` is one pixel row or
+ * column that feTile repeats across `tile`, pixel for pixel; without, the
+ * image is stretched over `box`.
+ */
 export type MapPiece<Image = string> = {
   image: Image;
   box: Box;
   tile?: Box;
-  /** On a moving container's filter: the member it moves with, or the patch slot it fills. */
+  /** On a moving container's filter (engine/liveFilter.ts): the member it moves with, or the patch slot it is. */
   owner?: number;
   slot?: number;
 };
 
+/**
+ * How far (pt) the filtered layer extends past the shape on each side.
+ */
 export type Margins = { top: number; right: number; bottom: number; left: number };
 
 /**
- * The cover ramp spans depths ±COVER_REACH pt at COVER_RESOLUTION px per pt: linear, so Chrome's bicubic upsampling of
- * it is exact except within two cells of where it clamps, far from the edge.
+ * The cover ramp spans depths ±COVER_REACH pt at COVER_RESOLUTION px per pt:
+ * linear, so Chrome's (bicubic) upsampling of it is exact except within two
+ * cells of where it clamps, far from the edge. 8-bit steps of 0.03 pt.
  */
 const COVER_REACH = 4;
 const COVER_RESOLUTION = 1;
 
 /**
- * Lens maps are capped at this many px per pt and upsampled by the filter: Chrome evaluates the displaced image once
- * per use of everything downstream of it (~16 times a frame), so full-resolution lens maps dominate what is re-sent.
+ * Lens maps are rasterized at most this many px per pt and upsampled by the
+ * filter: they are used ~16 times a frame (Chrome evaluates the displaced
+ * image once per use of everything downstream of it), so they were most of
+ * what the renderer re-sends per frame. Against full-resolution maps: glass
+ * MAE ≤ 0.45 at 2x and 3x, up to 1.1 for clear glass over thin black lines
+ * (web/scripts/glass-static.mjs, tools/static_diff.py).
  */
 const LENS_RESOLUTION = 1.5;
 
+/**
+ * Rasterize the lens and tone maps for a shape drawn `margin` pt inside a
+ * layer, at `resolution` pixels per pt (the lens at up to LENS_RESOLUTION).
+ */
 export function rasterizeMaps(
   material: Material,
   shape: ShapeGeometry,
   margin: Margins,
   resolution: number,
+  /** Cut the maps where they stop changing (glass drawn 1:1); else one image per map. */
   tiled = true,
 ): MaterialMaps<ImageData> {
   const setup = materialSetup(material, shape.tableSize ?? Math.min(shape.width, shape.height), undefined, undefined, shape.frostSize);
@@ -126,17 +170,26 @@ export function rasterizeMaps(
   return assemble(setup, [maps], resolution, 0);
 }
 
+/**
+ * The maps of a glass container (engine/scene.ts) on a layer `layer` pt in
+ * size (the scene's coordinates are the layer's). Members far enough apart
+ * not to blend are cut as single shapes are; each group that blends is drawn
+ * as whole images of its merged field. With `tints` > 0, members' tints are
+ * blended across the shape as weight maps `tint0`.., one per tint.
+ */
 export function rasterizeScene(
   material: Material,
   scene: Scene,
   layer: { width: number; height: number },
   resolution: number,
   tints = 0,
-  /** Cap on merged groups' tone map px per pt (1 for animation frames, where motion hides it). */
+  /** Merged groups' tone maps at this many px per pt at most (frames of an animation: 1, which motion hides). */
   detail = resolution,
 ): MaterialMaps<ImageData> {
-  // Blurs and tone come from the container's overall size, as on iOS (a small dark circle next to a panel takes the
-  // panel's darker curve). Each member keeps its own lens, on a displacement scale they share.
+  // One material for the container, sized by its largest member: its blurs and its tone (a dark 50 pt circle
+  // next to a 120 pt panel takes the panel's darker curve, as iOS draws it: look-dark 4.28 -> 3.34 MAE, on dots
+  // 3.00 -> 1.29). Each member keeps its own lens (a capsule next to a panel still refracts like a capsule), on a
+  // displacement scale they share.
   const sized = (size: number, scale?: number) => materialSetup(material, size, scale);
   const own = scene.shapes.map((shape) => sized(tableSizeOf(shape)));
   const scale = Math.max(...own.map((s) => s.scale), sized(sceneSize(scene.shapes)).scale);
@@ -179,6 +232,7 @@ export function rasterizeScene(
         continue;
       }
     }
+    // One tint (or none) over the whole group: a constant.
     if (tints && shapes[0].tint >= 0) {
       const levels = Array.from({ length: tints }, (_, i) => (i === shapes[0].tint ? 1 : 0));
       tintMaps.push({ interior: { box: grow(bounds, reach), levels }, pieces: [] });
@@ -196,8 +250,9 @@ export function rasterizeScene(
 }
 
 /**
- * Blocks of BLOCK px wholly past a map's reach outside, or past where it stops changing inside, take the value at their
- * center, which is safe because the field changes at most FIELD_LIPSCHITZ pt per pt.
+ * A whole image of a merged field over `region`, each map as far out as it reaches, written straight into the image
+ * (this runs per pixel). Blocks of BLOCK px wholly past a map's reach outside, or past where it stops changing inside,
+ * take the value at their center (the field changes at most FIELD_LIPSCHITZ pt per pt).
  */
 function fieldImage(
   field: (x: number, y: number) => SceneSample,
@@ -256,13 +311,15 @@ const grow = (b: Box, by: number): Box => ({ x: b.x - by, y: b.y - by, width: b.
 
 /**
  * What a moving container shares across frames. A member's maps don't depend on where it is, so they are built once
- * (`rasterizeMember`) and only placed; members interact only where their boxes grown by `reach` overlap, so only those
- * regions need the merged field each frame (`rasterizePatch`).
+ * (`rasterizeMember`, boxes relative to its top-left) and only placed; two members interact only where boxes grown by
+ * `patchReach` overlap, so only those regions need the merged field each frame (`rasterizePatch`).
  */
 export type LiveScene = {
   scale: number;
   toneSize: number;
+  /** How far past a shape its tone reaches (pt). */
   reach: number;
+  /** Everything but the map pieces: kernels, coding, coverage matrices. */
   base: MaterialMaps<ImageData>;
 };
 
@@ -276,7 +333,7 @@ export function liveScene(material: Material, shapes: SceneShape[], resolution: 
 
 export type MemberMapRequest = { width: number; height: number; radius: number; continuous: boolean; tableSize: number; toneSize: number; scale: number };
 
-/** Boxes are relative to the member's top-left corner. */
+/** One member's maps: pieces and interiors in pt from its top-left corner. */
 export function rasterizeMember(material: Material, member: MemberMapRequest, resolution: number): MaterialMaps<ImageData> {
   const setup = materialSetup(material, member.tableSize, member.scale, member.toneSize);
   const pad = Math.ceil(Math.max(setup.toneReach, COVER_REACH)) + 4;
@@ -289,18 +346,19 @@ export function rasterizeMember(material: Material, member: MemberMapRequest, re
       if (piece.tile) piece.tile = shifted(piece.tile, -pad);
     }
   }
-  // Not coverage: at 1 px per pt it has few pixels to lose, and every piece is one more filter primitive.
+  // (Not coverage: at 1 px per pt it has few pixels to lose, and every piece is a primitive more.)
   for (const name of ["lensX", "lensY", "gain", "offset", "curve"] as const) cullConstants(maps.channels[name], member.width, member.height);
   return maps;
 }
 
+/** Culled images are cut into blocks of this many px. */
 const CULL_BLOCK = 32;
 
 /**
- * Chrome re-sends every map pixel of every filter with each compositor frame, which (not the GPU) limits a drag with
- * other glass on screen. Most of a round corner image is the outside's level or the shape's, so blocks at those levels
- * are dropped and the shape's level lies under the rest as a constant. Exact: pixels go only where the same level shows
- * through.
+ * Chrome re-sends every map pixel of every filter on the page with each compositor frame (~2.5 ns per px, per use), and
+ * that, not the GPU, kept a drag with other glass on screen from 120 Hz. Most of a corner image of round glass is a
+ * constant: the outside's level or, deep inside, the shape's. So blocks at those levels go, leaving the rest as runs of
+ * blocks, and the shape's level lies under them all as a constant. Exact: pixels only go where the same level shows through.
  */
 function cullConstants(channel: ChannelMap<ImageData>, width: number, height: number) {
   const whole = channel.pieces.filter((piece) => !piece.tile);
@@ -359,9 +417,11 @@ function cullConstants(channel: ChannelMap<ImageData>, width: number, height: nu
 
 const shifted = (box: Box, by: number): Box => ({ ...box, x: box.x + by, y: box.y + by });
 
+/** In a worker: members' distance tables, for the frames of a drag (a member's own doesn't change as it moves). */
 const distanceTables = new Map<string, DistanceTable>();
 
 export type PatchRequest = {
+  /** The members that reach `region`, in the container's order, on the layer's coordinates. */
   shapes: SceneShape[];
   smoothness: number;
   region: Box;
@@ -372,6 +432,7 @@ export type PatchRequest = {
   detail: number;
 };
 
+/** The merged field over `region`, as map pieces in layer pt. */
 export function rasterizePatch(material: Material, patch: PatchRequest, resolution: number): MaterialMaps<ImageData> {
   const own = patch.shapes.map((shape) => materialSetup(material, tableSizeOf(shape), patch.scale, patch.toneSize));
   const field = sceneField(patch.shapes, patch.smoothness, own.map((m) => m.tables.pull), patch.tints, (shape) => {
@@ -387,7 +448,7 @@ export function rasterizePatch(material: Material, patch: PatchRequest, resoluti
     fieldImage(field, patch.layer, res, patch.region, count, outside, inside, value);
   const toneReach = Math.max(...own.map((m) => m.toneReach));
   const part: TiledMaps = {
-    // Moving merges draw at `detail`; full detail returns once at rest.
+    // A moving merge: the lens at 1 px per pt, tone at `detail` (it shows at full detail once at rest).
     lens: image(Math.min(resolution, LENS_RESOLUTION, patch.detail), 2, 0, Math.max(...own.map((m) => m.lensDepth)), (f, out) => {
       const depth = depthOf(f);
       for (let i = 0; i < f.members.length; i += 1) if (f.members[i] > 1e-4) own[i].lensAdd(depth, f.lx, f.ly, f.members[i], out);
@@ -408,13 +469,20 @@ export function rasterizePatch(material: Material, patch: PatchRequest, resoluti
   return maps;
 }
 
+/** Merged images are filled in blocks of this many px where a map is constant over them. */
 const BLOCK = 8;
-/** A smooth minimum of distances moves no faster than they do, but its width varies with the normals' angle. */
+/**
+ * How fast (pt per pt) a merged field can change: a smooth minimum of
+ * distances moves no faster than they do, but its width varies with the
+ * normals' angle; with room for that.
+ */
 const FIELD_LIPSCHITZ = 1.5;
 
 /**
- * The field over its gradient's length, the first-order distance to the outline. Where two shapes' gradients cancel
- * (the middle of a bridge) the raw field is only a little below 0, which would put rim light all through the neck.
+ * Distance for the lens and tone in a merged group: the field over its
+ * gradient's length, the first-order distance to the outline. Where two
+ * shapes' gradients cancel (the middle of a bridge) the field itself is only
+ * a little below 0, which would put rim light all through the neck.
  */
 const depthOf = (f: SceneSample) => (f.distance < 0 ? f.distance / Math.max(f.g, 0.05) : f.distance);
 
@@ -426,7 +494,8 @@ const boundsOf = (shapes: { x: number; y: number; width: number; height: number 
 
 type MaterialSetup = ReturnType<typeof materialSetup>;
 
-/** `toneSize`: take the tone tables of another size (a container member: the container's); the lens keeps `size`. */
+/** A material's tables for a size, and the lens and tone maps as functions of depth and direction. */
+/** `toneSize`: take the tone tables of another size (a container member: the container's), the lens keeps `size`. */
 function materialSetup(material: Material, size: number, sharedScale?: number, toneSize = size, frostSize?: number) {
   const frost = frostSize === undefined ? null : tablesForSize(material, frostSize);
   const lensTables = tablesForSize(material, size);
@@ -437,11 +506,13 @@ function materialSetup(material: Material, size: number, sharedScale?: number, t
   const curveRange = coding.curveRange ?? 1;
   const { depthStep, outside, anglePower } = material;
 
+  // Lens: displacement along the sampling direction (none outside the shape).
   const lensAt = (distance: number, dx: number, dy: number): number[] => {
     const depth = -distance;
     const magnitude = depth > -(tables.panel?.bleed ?? 0) ? sample(tables.displacement, depth / depthStep - 0.5) : 0;
     return [0.5 + dx * (magnitude / scale), 0.5 + dy * (magnitude / scale)];
   };
+  // Tone, neutral `outside` pt out (and as far in as the tables stay at their first value).
   const toneAt = (distance: number, ny: number): number[] => {
     const depth = -distance;
     let gain = 1;
@@ -464,12 +535,14 @@ function materialSetup(material: Material, size: number, sharedScale?: number, t
     tables.A0[0] === tables.A1[0] && tables.B0[0] === tables.B1[0] && tables.C0[0] === tables.C1[0] && firstValues.every((v, i) => encode(v) === neutral[i]);
   const toneReach = startsNeutral && Number.isFinite(firstChange) ? outside - (firstChange - 0.5) * depthStep : outside;
 
+  // Where each map stops changing, inward: the lens past its table; tone where every table has reached a
+  // last value they share (else nowhere).
   const lensDepth = tables.displacement.length * depthStep + 1;
   const tails = toneTables.map((table) => table[table.length - 1]);
   const toneSettles = tails[0] === tails[1] && tails[2] === tails[3] && tails[4] === tails[5];
   const lastChange = Math.max(...toneTables.map((table) => table.findLastIndex((value, i) => i > 0 && value !== table[i - 1])));
   const toneDepth = toneSettles ? (lastChange + 1) * depthStep - outside + 1 : Infinity;
-  // Per-pixel variants for merged groups: accumulate into `out` without allocating.
+  // The same, `weight` of it added into `out` (merged groups, per pixel: no arrays made).
   const lensAdd = (distance: number, dx: number, dy: number, weight: number, out: Float64Array) => {
     const depth = -distance;
     const magnitude = depth > 0 ? sample(tables.displacement, depth / depthStep - 0.5) / scale : 0;
@@ -498,6 +571,7 @@ function materialSetup(material: Material, size: number, sharedScale?: number, t
 
 type TiledMaps = { lens: TiledMap; cover: TiledMap; tone: TiledMap };
 
+/** The lens, cover, and tone maps of one shape drawn `margin` pt inside a layer. */
 function shapeMaps(setup: MaterialSetup, shape: ShapeGeometry, margin: Margins, resolution: number, tiled: boolean): TiledMaps {
   const { tables, lensAt, toneAt, toneReach, lensDepth, toneDepth } = setup;
   const halfWidth = shape.width / 2;
@@ -520,9 +594,9 @@ function shapeMaps(setup: MaterialSetup, shape: ShapeGeometry, margin: Margins, 
   const lens = lensOf(distanceTo);
   const tone = toneOf(distanceTo);
   const lensResolution = Math.min(resolution, shape.lensGrid ?? LENS_RESOLUTION);
-  // With a pull toward the center the lens turns along each edge, so it is sampled every LENS_ALONG pt there.
-  // Deep inside, the lens leaves about an 8-bit step of displacement, taken as none: drawing it over the
-  // inside cost more GPU time than all the rest of the lens.
+  // With a pull toward the center, the lens turns along each edge: sample it every LENS_ALONG pt there.
+  // Deep inside, the lens leaves a remainder of a few hundredths of a pt (an 8-bit step or so): taken as
+  // none. Drawing a coarse image of it over the inside cost more GPU time than all the rest of the lens.
   const maps = {
     lens: rasterizeTiled(shape, margin, lensResolution, 0, tiled ? lensDepth : Infinity, lens, {
       along: tables.pull > 0 ? LENS_ALONG : Infinity,
@@ -534,8 +608,8 @@ function shapeMaps(setup: MaterialSetup, shape: ShapeGeometry, margin: Margins, 
     tone: rasterizeTiled(shape, margin, resolution, toneReach + 1 / resolution, tiled ? toneDepth : Infinity, tone, { along: Infinity, tile: true }),
   };
   if (shape.tail) {
-    // The cut maps ignore the tail (a straight edge is sampled at its middle, where a tail would be), so the tail is
-    // its own patch over them.
+    // The cut maps are the shape's alone (a straight edge is sampled at its middle: where a tail would be); the tail's its own
+    // patch over them, as far in as each map stops changing, as far out as it reaches.
     const tailed = tailedDistance(outline, shape.tail);
     maps.lens.pieces.push(tailPatch(shape, margin, lensResolution, 0, Math.min(lensDepth, TAIL_REACH, shape.width, shape.height), lensOf(tailed)));
     maps.cover.pieces.push(tailPatch(shape, margin, COVER_RESOLUTION, COVER_REACH + 2, COVER_REACH + 2, coverOf(tailed)));
@@ -544,6 +618,7 @@ function shapeMaps(setup: MaterialSetup, shape: ShapeGeometry, margin: Margins, 
   return maps;
 }
 
+/** A whole image of `map` around the tail, on the layer's pixel grid. */
 function tailPatch(shape: ShapeGeometry, margin: Margins, resolution: number, reach: number, depth: number, map: (x: number, y: number) => number[]): TiledMap["pieces"][number] {
   const { side, at } = shape.tail!;
   const across = TAIL.halfBase + TAIL.fillet + reach + 2;
@@ -563,6 +638,7 @@ function tailPatch(shape: ShapeGeometry, margin: Margins, resolution: number, re
   return { images, box: { x: left / resolution, y: top / resolution, width: (right - left) / resolution, height: (bottom - top) / resolution } };
 }
 
+/** Maps from the pieces of one or more shapes (or merged groups) on the same layer. */
 function assemble(setup: MaterialSetup, parts: TiledMaps[], resolution: number, tints: number): MaterialMaps<ImageData> {
   const { material, tables, scale, coding, neutral } = setup;
   const kernel = (sigmas: number[], weights: number[]) =>
@@ -602,8 +678,10 @@ function assemble(setup: MaterialSetup, parts: TiledMaps[], resolution: number, 
   };
 }
 
+/** Lens maps sample a straight edge every this many pt along it (where the lens turns along it). */
 const LENS_ALONG = 4;
 
+/** Pixels in a tiled strip's source run. */
 const TILE_RUN = 16;
 
 type TiledMap = {
@@ -611,11 +689,13 @@ type TiledMap = {
   pieces: { images: ImageData[]; box: Box; tile?: Box }[];
 };
 
+/** A span of layer pixels: at a shape's edge (`middle` false), or between its corners (`middle` true). */
 type Span = { start: number; end: number; middle: boolean };
 
 /**
- * Cut one axis of the layer around the shape's extent [lo, hi] px: `reach` pt out, and `inset` pt in from each side to
- * where the map stops changing. No middle span if the two meet.
+ * Cut one axis of the layer (`size` px) around the shape's extent [lo, hi]
+ * (px): `reach` pt out, and `inset` pt in from each side to where the map
+ * stops changing along this axis. No middle span if the two meet.
  */
 function spans(lo: number, hi: number, size: number, reach: number, inset: number, resolution: number): Span[] {
   const start = Math.max(0, Math.floor(lo - reach * resolution) - 2);
@@ -631,8 +711,12 @@ function spans(lo: number, hi: number, size: number, reach: number, inset: numbe
 }
 
 /**
- * `map` takes shape-centered pt. It must not change deeper than `depth` pt inside the shape (or is taken as `interior`
- * there), nor along a straight edge (except every `along` pt, when finite): there it is cut into constants and strips.
+ * Gray images of `map` (values per pixel center, shape-centered pt) on the
+ * layer's pixel grid at `resolution`, `reach` pt past the shape plus a 2 px
+ * apron of the constant value outside it. The map must not change deeper
+ * than `depth` pt inside the shape (or is taken as `interior` there), nor
+ * along a straight edge (except every `along` pt, when finite): there it is
+ * cut into constants and strips.
  */
 function rasterizeTiled(
   shape: ShapeGeometry,
@@ -648,6 +732,7 @@ function rasterizeTiled(
   const extent = cornerExtent({ halfWidth: shape.width / 2, halfHeight: shape.height / 2, radius: shape.radius, continuous: shape.continuous });
   const columns = spans(margin.left * resolution, (margin.left + shape.width) * resolution, pixelWidth, reach, Math.max(extent.x, depth), resolution);
   const rows = spans(margin.top * resolution, (margin.top + shape.height) * resolution, pixelHeight, reach, Math.max(extent.y, depth), resolution);
+  // Value at a point of the layer in px.
   const at = (px: number, py: number) => map(px / resolution - margin.left - shape.width / 2, py / resolution - margin.top - shape.height / 2);
   const box = (x0: number, y0: number, x1: number, y1: number): Box => ({
     x: x0 / resolution,
@@ -667,12 +752,13 @@ function rasterizeTiled(
         const levels = (options.interior ?? at((column.start + column.end) / 2, (row.start + row.end) / 2)).map(encode);
         result.interior = { box: full, levels };
       } else if (column.middle || row.middle) {
+        // A straight edge: the map varies across it only (or slowly along it, every `along` pt).
         const length = column.middle ? width : height;
         const samples = Number.isFinite(options.along) ? Math.max(1, Math.ceil(length / resolution / options.along)) : 1;
         const along = (k: number) => (column.middle ? column.start : row.start) + ((k + 0.5) * length) / samples;
         if (options.tile && samples === 1) {
-          // A run of identical pixel columns (rows) repeated by feTile is exact where stretching would resample.
-          // Not a single pixel: under a scale transform Chrome rounds a one-pixel tile away.
+          // A few identical pixel columns (rows), repeated by feTile: exact, where stretching would resample
+          // them. Not a single one: under a scale transform Chrome rounds a one-pixel tile away.
           const run = Math.min(length, TILE_RUN);
           const images = column.middle
             ? draw(run, height, (_, j) => at(along(0), row.start + j + 0.5))
@@ -693,6 +779,7 @@ function rasterizeTiled(
   return result;
 }
 
+/** Gray images of `width` × `height` px, one per value `value(i, j)` returns. */
 function drawImages(width: number, height: number, value: (i: number, j: number) => number[]): ImageData[] {
   const images: ImageData[] = [];
   for (let j = 0; j < height; j += 1) {
@@ -711,6 +798,7 @@ function drawImages(width: number, height: number, value: (i: number, j: number)
   return images;
 }
 
+/** Interpolate the measured tables between the two nearest sizes. */
 function tablesForSize(material: Material, size: number): SizeTables {
   const sizes = Object.keys(material.sizes)
     .map(Number)
@@ -741,9 +829,9 @@ function tablesForSize(material: Material, size: number): SizeTables {
 }
 
 /**
- * Tone past this far outside (pt) goes neutral, fading over to `FAR_TONE[1]`: the measured tables stop 8 pt out, in the
- * middle of the glass's shadow, which would leave a hard-edged band around large glass. The shadow is drawn as its own
- * layer, and less tone to draw makes every map smaller.
+ * Tables past this far outside (pt) go neutral (fading in to `FAR_TONE[1]`), leaving the outline: the fit's window
+ * stopped 8 pt out in the middle of the glass's shadow, a hard-edged band around large glass. The shadow is its own
+ * layer (container/motion.ts glassShadow), soft to ~40 pt as on iOS, and less tone to draw makes every map smaller.
  */
 const FAR_TONE = [1.25, 0.25];
 
@@ -764,6 +852,7 @@ function nearEdgeTone(material: Material, tables: SizeTables): SizeTables {
 
 const nearEdgeCache = new WeakMap<Material, WeakMap<SizeTables, SizeTables>>();
 
+/** Linear sample at fractional index, clamped to the table's ends. */
 function sample(table: number[], index: number): number {
   if (index <= 0) return table[0];
   if (index >= table.length - 1) return table[table.length - 1];

@@ -1,33 +1,33 @@
 "use client";
 
-import { type AriaAttributes, type CSSProperties, type ReactNode, useId, useLayoutEffect, useRef } from "react";
-import { useListRow } from "../list/row-context";
-import { useReducedMotion } from "../internal/media";
-import { labelColor } from "../internal/primitive";
-import { useGlassSettings } from "../internal/settings";
+import { type CSSProperties, type ReactNode, useLayoutEffect, useRef } from "react";
+import { useGlassSettings } from "../GlassProvider";
 import { CONTROL_COLORS, GAUGE, GAUGE_SPRING, springLeft } from "./metrics";
-import { ProgressBar } from "./ProgressView";
+import { ProgressView } from "./ProgressView";
+import "./controls.css";
 
-export type GaugeVariant = "automatic" | "linearCapacity" | "accessoryLinear" | "accessoryLinearCapacity" | "accessoryCircular" | "accessoryCircularCapacity";
+export type GaugeStyle = "automatic" | "linearCapacity" | "accessoryLinear" | "accessoryLinearCapacity" | "accessoryCircular" | "accessoryCircularCapacity";
 
-export type GaugeProps = AriaAttributes & {
+export type GaugeProps = {
   value: number;
-  /** The value is clamped to min..max. */
-  min?: number;
-  max?: number;
-  /** "automatic" is "linearCapacity". */
-  variant?: GaugeVariant;
-  label?: ReactNode;
+  /** `in:`. The value's clamped to it. */
+  in?: readonly [number, number];
+  /** The label: over the bar, centered; in a corner or a ring as the style has it. */
+  children?: ReactNode;
   currentValueLabel?: ReactNode;
   minimumValueLabel?: ReactNode;
   maximumValueLabel?: ReactNode;
-  /** A colour, or a gradient's colours (its stops span the whole bar, whatever the value). */
+  /** `.gaugeStyle(_:)`. `automatic` is `linearCapacity`. */
+  gaugeStyle?: GaugeStyle;
+  /** `.tint(_:)`: a color, or `.tint(Gradient(colors:))` as an array (its stops span the whole bar, whatever the value). */
   tint?: string | readonly string[];
-  /** Value changes ease on a critically damped spring instead of stepping. */
+  /** A value change under `withAnimation`. Without it, it's a step. */
   animated?: boolean;
-  id?: string;
+  /** `.disabled` doesn't change a Gauge. */
+  disabled?: boolean;
   className?: string;
   style?: CSSProperties;
+  "aria-label"?: string;
 };
 
 const frames = (from: number, to: number, spec: (v: number) => Keyframe) => {
@@ -37,7 +37,7 @@ const frames = (from: number, to: number, spec: (v: number) => Keyframe) => {
   return out;
 };
 
-/** A track, and a full-width fill inside a capsule that slides to the value, so a gradient stays put. Animated on the compositor. */
+/** The default style's bar: a track, and a full-width fill inside a capsule that slides to the value, so a gradient stays put. On the compositor when it animates. */
 function GaugeBar({ fraction, tint, animated, track, accent }: { fraction: number; tint?: GaugeProps["tint"]; animated: boolean; track: string; accent: string }) {
   const slider = useRef<HTMLSpanElement>(null);
   const fill = useRef<HTMLSpanElement>(null);
@@ -53,7 +53,7 @@ function GaugeBar({ fraction, tint, animated, track, accent }: { fraction: numbe
       b.cancel();
     };
   }, [fraction, animated]);
-  // iOS mixes a gradient's stops in linear light, which puts a stop halfway between each pair.
+  // (SwiftUI mixes a gradient's stops in linear light, putting a stop halfway.)
   const background = Array.isArray(tint) ? `linear-gradient(to right, ${tint.flatMap((c, i) => (i ? [`color-mix(in srgb-linear, ${tint[i - 1]}, ${c})`, c] : [c])).join(", ")})` : ((tint as string | undefined) ?? accent);
   return (
     <span className="glass-gauge__track" style={{ height: GAUGE.height, background: track }}>
@@ -76,18 +76,14 @@ const arc = (from: number, to: number) => {
   return `M${a.x} ${a.y}A${RING.r} ${RING.r} 0 ${Math.abs(to - from) > 180 ? 1 : 0} 1 ${b.x} ${b.y}`;
 };
 
-/** A capacity ring's center text scales down to fit inside the ring. */
+/** A capacity ring's center: as SwiftUI does, the text scales down to fit inside the ring. */
 function FitLabel({ children }: { children?: ReactNode }) {
   const el = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const span = el.current!;
-    let live = true;
-    const fit = () => live && span.style.setProperty("--glass-gauge-fit", String(Math.min(1, RING.inner / (span.offsetWidth || 1))));
+    const fit = () => span.style.setProperty("--fit", String(Math.min(1, RING.inner / (span.offsetWidth || 1))));
     fit();
     void document.fonts?.ready.then(fit);
-    return () => {
-      live = false;
-    };
   }, [children]);
   return (
     <span ref={el} className="glass-gauge-ring__center">
@@ -96,108 +92,64 @@ function FitLabel({ children }: { children?: ReactNode }) {
   );
 }
 
-const has = (node: ReactNode) => node != null && node !== false;
-
-/** iOS's gauge. The default variant is a thick bar; the accessory ones are what iOS draws in a widget. A `role="meter"`. */
-export function Gauge({ value, min = 0, max = 1, variant = "automatic", label, currentValueLabel, minimumValueLabel, maximumValueLabel, tint, animated = false, id, className, style, ...aria }: GaugeProps) {
-  const listRow = useListRow();
+/** SwiftUI's `Gauge`. Its default style is a thick bar; the accessory ones are what iOS draws in a widget. */
+export function Gauge({ value, in: range = [0, 1], children, currentValueLabel, minimumValueLabel, maximumValueLabel, gaugeStyle = "automatic", tint, animated = false, className, style, "aria-label": ariaLabel }: GaugeProps) {
   const { scheme } = useGlassSettings();
-  const still = useReducedMotion();
   const colors = CONTROL_COLORS[scheme];
-  const labelId = useId();
-  const maskId = `glass-gauge-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const fraction = Math.min(1, Math.max(0, (value - min) / (max - min || 1)));
-  const named = aria["aria-label"] != null || aria["aria-labelledby"] != null;
-  const shared = {
-    ...aria,
-    id,
-    role: "meter",
-    "aria-valuemin": min,
-    "aria-valuemax": max,
-    "aria-valuenow": Math.min(max, Math.max(min, value)),
-    "aria-labelledby": aria["aria-labelledby"] ?? (!named && has(label) ? labelId : undefined),
-    "data-scheme": scheme,
-  } as const;
+  const fraction = Math.min(1, Math.max(0, (value - range[0]) / (range[1] - range[0] || 1)));
+  const shared = { role: "meter", "aria-valuemin": range[0], "aria-valuemax": range[1], "aria-valuenow": value, "aria-label": ariaLabel ?? (typeof children === "string" ? children : undefined) } as const;
   const solid = typeof tint === "string" ? tint : undefined;
   const ink = solid ?? colors.label;
-  const cls = (name: string) => `${name}${className ? ` ${className}` : ""}`;
-  if (variant === "accessoryLinearCapacity") {
-    return <ProgressBar {...aria} role="meter" aria-valuemin={min} aria-valuemax={max} aria-valuenow={shared["aria-valuenow"]} fraction={fraction} tint={solid} label={label} currentValueLabel={currentValueLabel} id={id} className={className} style={style} />;
+  if (gaugeStyle === "accessoryLinearCapacity") {
+    return <ProgressView value={fraction} tint={solid} currentValueLabel={currentValueLabel} className={className} style={style} aria-label={shared["aria-label"]}>{children}</ProgressView>;
   }
-  if (variant === "accessoryLinear") {
-    const at = `calc(4px + (100% - 8px) * ${fraction})`;
+  if (gaugeStyle === "accessoryLinear") {
     return (
-      <div {...shared} className={cls("glass-gauge-al")} style={{ color: labelColor(scheme), ...style }}>
-        {has(label) ? (
-          <span id={labelId} className="glass-visually-hidden">
-            {label}
-          </span>
-        ) : null}
-        {has(minimumValueLabel) ? <span className="glass-gauge__side">{minimumValueLabel}</span> : null}
+      <div {...shared} className={`glass-gauge-al${className ? ` ${className}` : ""}`} style={style}>
+        {minimumValueLabel != null ? <span className="glass-gauge__side">{minimumValueLabel}</span> : null}
         <span className="glass-gauge-al__track">
-          <span className="glass-gauge-al__line" style={{ background: ink, ["--glass-gauge-at" as string]: at }} />
-          <span className="glass-gauge-al__dot" style={{ background: ink, left: at }} />
+          <span className="glass-gauge-al__line" style={{ background: ink, ["--at" as string]: `calc(4px + (100% - 8px) * ${fraction})` }} />
+          <span className="glass-gauge-al__dot" style={{ background: ink, left: `calc(4px + (100% - 8px) * ${fraction})` }} />
         </span>
-        {has(maximumValueLabel) ? <span className="glass-gauge__side">{maximumValueLabel}</span> : null}
+        {maximumValueLabel != null ? <span className="glass-gauge__side">{maximumValueLabel}</span> : null}
       </div>
     );
   }
-  if (variant === "accessoryCircular") {
-    const dot = polar(RING.from + RING.sweep * fraction);
+  if (gaugeStyle === "accessoryCircular") {
+    const at = RING.from + RING.sweep * fraction;
+    const dot = polar(at);
     return (
-      <div {...shared} className={cls("glass-gauge-ring")} style={{ width: RING.size, height: RING.size, color: colors.label, ...style }}>
+      <div {...shared} className={`glass-gauge-ring${className ? ` ${className}` : ""}`} style={{ width: RING.size, height: RING.size, color: colors.label, ...style }}>
         <svg width={RING.size} height={RING.size} viewBox={`0 0 ${RING.size} ${RING.size}`} aria-hidden="true">
-          <mask id={maskId}>
+          <mask id={`ring-${Math.round(fraction * 1000)}`}>
             <rect width={RING.size} height={RING.size} fill="#fff" />
             <circle cx={dot.x} cy={dot.y} r={RING.gap / 2} fill="#000" />
           </mask>
-          <path d={arc(RING.from, RING.from + RING.sweep)} fill="none" stroke={ink} strokeWidth={RING.stroke} strokeLinecap="round" mask={`url(#${maskId})`} />
+          <path d={arc(RING.from, RING.from + RING.sweep)} fill="none" stroke={ink} strokeWidth={RING.stroke} strokeLinecap="round" mask={`url(#ring-${Math.round(fraction * 1000)})`} />
           <circle cx={dot.x} cy={dot.y} r={RING.dot / 2} fill={ink} />
         </svg>
-        {has(currentValueLabel) ? (
-          <>
-            <span className="glass-gauge-ring__value">{currentValueLabel}</span>
-            {has(label) ? (
-              <span id={labelId} className="glass-visually-hidden">
-                {label}
-              </span>
-            ) : null}
-          </>
-        ) : (
-          <span id={labelId} className="glass-gauge-ring__label">
-            {label}
-          </span>
-        )}
-        {has(minimumValueLabel) ? <span className="glass-gauge-ring__min">{minimumValueLabel}</span> : null}
-        {has(maximumValueLabel) ? <span className="glass-gauge-ring__max">{maximumValueLabel}</span> : null}
+        {currentValueLabel != null ? <span className="glass-gauge-ring__value">{currentValueLabel}</span> : <span className="glass-gauge-ring__label">{children}</span>}
+        {minimumValueLabel != null ? <span className="glass-gauge-ring__min">{minimumValueLabel}</span> : null}
+        {maximumValueLabel != null ? <span className="glass-gauge-ring__max">{maximumValueLabel}</span> : null}
       </div>
     );
   }
-  if (variant === "accessoryCircularCapacity") {
+  if (gaugeStyle === "accessoryCircularCapacity") {
     return (
-      <div {...shared} className={cls("glass-gauge-ring")} style={{ width: RING.size, height: RING.size, color: colors.label, ...style }}>
+      <div {...shared} className={`glass-gauge-ring${className ? ` ${className}` : ""}`} style={{ width: RING.size, height: RING.size, color: colors.label, ...style }}>
         <svg width={RING.size} height={RING.size} viewBox={`0 0 ${RING.size} ${RING.size}`} aria-hidden="true">
           <circle cx={RING.size / 2} cy={RING.size / 2} r={RING.r} fill="none" stroke={colors.capacityTrack} strokeWidth={RING.stroke} />
           {fraction > 0 ? <path d={fraction >= 1 ? `M${RING.size / 2} ${RING.size / 2 - RING.r}a${RING.r} ${RING.r} 0 1 1 -.01 0` : arc(0, 360 * fraction)} fill="none" stroke={ink} strokeWidth={RING.stroke} strokeLinecap="round" /> : null}
         </svg>
-        <FitLabel>{has(currentValueLabel) ? currentValueLabel : label}</FitLabel>
-        {has(currentValueLabel) && has(label) ? (
-          <span id={labelId} className="glass-visually-hidden">
-            {label}
-          </span>
-        ) : null}
+        <FitLabel>{currentValueLabel ?? children}</FitLabel>
       </div>
     );
   }
-  const bar = <GaugeBar fraction={fraction} tint={tint} animated={animated && !still} track={colors.gaugeTrack} accent={colors.accent} />;
+  const bar = <GaugeBar fraction={fraction} tint={tint} animated={animated} track={colors.gaugeTrack} accent={colors.accent} />;
   return (
-    <div {...shared} className={cls("glass-gauge")} style={{ color: labelColor(scheme), ...style }}>
-      {has(label) ? (
-        <span ref={listRow?.separatorAnchor} id={labelId} className="glass-gauge__label">
-          {label}
-        </span>
-      ) : null}
-      {has(minimumValueLabel) || has(maximumValueLabel) ? (
+    <div {...shared} className={`glass-gauge${className ? ` ${className}` : ""}`} style={style}>
+      {children != null ? <span className="glass-gauge__label">{children}</span> : null}
+      {minimumValueLabel != null || maximumValueLabel != null ? (
         <span className="glass-gauge__row">
           <span className="glass-gauge__side">{minimumValueLabel}</span>
           {bar}
@@ -206,7 +158,7 @@ export function Gauge({ value, min = 0, max = 1, variant = "automatic", label, c
       ) : (
         bar
       )}
-      {has(currentValueLabel) ? <span className="glass-gauge__value">{currentValueLabel}</span> : null}
+      {currentValueLabel != null ? <span className="glass-gauge__value">{currentValueLabel}</span> : null}
     </div>
   );
 }

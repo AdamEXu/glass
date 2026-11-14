@@ -1,12 +1,15 @@
-import { runJob } from "../engine/pool";
 import { encodePng, thumbGainImage, thumbShadeImage } from "../engine/thumbLens";
 import field from "./lens-field.json";
 import { SLIDER_SIZE } from "./physics";
 
 /**
- * The Slider's lifted thumb, measured on iOS, in pt of the lifted lens. Unlike the Toggle's, its field is the rim alone: a
- * mirror inward, -7 pt at the edge, gone ~6 pt in, nothing over the middle, and it stays that way while the lens grows and
- * shrinks. `gain` and `shade` work as on the Toggle.
+ * The Slider's lifted thumb: the same `_UILiquidLensView` as the Toggle's but with other optics, measured on the iOS 27.2 simulator with
+ * its track hidden (tools/slider/stills.py, gain.py, fit_shade.py, swell_field.py), a pt of the lifted lens (57.35 x 37.2):
+ * - the field (lens-field.json, the sim's own per pixel): nothing over the flat middle, a strong mirror around the rim: inward, -7 pt at
+ *   the edge, tapering to nothing at ~6 pt in. Lines curl up around the rim instead of bulging across the lens as on the Toggle.
+ * - while it grows and shrinks the field stays the rim alone (rel-pressfield, rel-field: nothing around the axis at any moment; an earlier second map, "outward over the body", split the bar).
+ * - `gain`: per 0.5 pt of depth, as on the Toggle, with a stronger rim.
+ * - `shade`: the same shadow as the Toggle's, a soft ring around a capsule below the lens.
  */
 export const SLIDER_OPTICS = {
   gain: [76, 62, 36.5, 34.5, 32, 31, 29.5, 28.7, 27.8, 27.4, 26.8, 26.4, 26.3, 26, 25],
@@ -29,6 +32,7 @@ export const MAP_SCALE = field.scale;
 export type SliderMaps = { mapX: string; mapY: string; gain: string; shade: { light: string; dark: string } };
 export type SliderMapRequest = { optics: SliderOptics };
 
+/** In the worker (lens.worker.ts). */
 export async function encodeSliderMaps(optics: SliderOptics): Promise<SliderMaps> {
   const { liftedWidth: width, liftedHeight: height } = SLIDER_SIZE;
   const shade = (scheme: "light" | "dark") => thumbShadeImage(width, height, SLIDER_SHADE_MARGIN, optics.shade[scheme], optics.outline);
@@ -38,8 +42,20 @@ export async function encodeSliderMaps(optics: SliderOptics): Promise<SliderMaps
 
 let maps: Promise<SliderMaps> | null = null;
 
+/** The maps, drawn once for the page, in a worker. */
 export function sliderMaps(optics: SliderOptics = SLIDER_OPTICS): Promise<SliderMaps> {
-  maps ??= runJob("sliderLens", { optics }, { urgent: true }).result;
+  if (maps) return maps;
+  maps = new Promise((resolve, reject) => {
+    if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined") return reject(new Error("no worker"));
+    const worker = new Worker(new URL("./lens.worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (event: MessageEvent<{ maps?: SliderMaps; error?: string }>) => {
+      worker.terminate();
+      if (event.data.maps) resolve(event.data.maps);
+      else reject(new Error(event.data.error));
+    };
+    worker.onerror = () => reject(new Error("slider lens worker failed"));
+    worker.postMessage({ optics } satisfies SliderMapRequest);
+  });
   return maps;
 }
 

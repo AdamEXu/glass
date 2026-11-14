@@ -1,0 +1,101 @@
+/* SwiftUI Button (ui/button/Button.tsx): layout only; sizes and colors come from metrics.ts. */
+
+.glass-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  font-family: "Inter", sans-serif;
+  font-weight: 400;
+}
+
+.glass-button__glass {
+  flex: none;
+}
+
+.glass-button__glass > .glass-effect__content {
+  font: inherit;
+  overflow: visible;
+}
+
+.glass-button__control {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.glass-button__control:disabled {
+  cursor: default;
+}
+
+/* Keyboard focus: the system focus ring (iPadOS draws the accent ring 3.5 pt out with a hardware keyboard). */
+.glass-button__control:focus-visible {
+  box-shadow: 0 0 0 3.5px var(--glass-button-focus, rgb(0, 136, 255));
+}
+
+.glass-button[data-scheme="dark"] .glass-button__control:focus-visible {
+  --glass-button-focus: rgb(0, 145, 255);
+}
+
+.glass-button__label {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  font-weight: 400;
+}
+
+/* Flat styles fade back over ~0.3 s on release, at once on press (as UIKit's highlight). */
+.glass-button[data-style="plain"] .glass-button__label,
+.glass-button[data-style="borderless"] .glass-button__label,
+.glass-button[data-style="bordered"] .glass-button__label,
+.glass-button[data-style="borderedProminent"] .glass-button__label,
+.glass-button__fill {
+  transition: color 0.25s ease-in-out 0.08s, background-color 0.25s ease-in-out 0.08s;
+}
+
+.glass-button__control[data-pressed] .glass-button__label {
+  transition: none;
+}
+
+.glass-button:has(.glass-button__control[data-pressed]) .glass-button__fill {
+  transition: none;
+}
+
+.glass-button__icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.glass-button__icon > svg {
+  display: block;
+}
+
+.glass-button__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+
+.glass-button__measure {
+  position: absolute;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+  left: 0;
+  top: 0;
+}

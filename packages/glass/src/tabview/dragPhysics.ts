@@ -1,38 +1,69 @@
 import type { Rect } from "./tapAnimation";
 
-/** The tab bar under a finger, fit to iOS. Lengths in pt, times in ms, springs as SwiftUI's response (s) and damping fraction. */
+/**
+ * The tab bar under a finger, fit to iOS 27.2 (GlassDemo `-fixture tabbar
+ * -trace`, 23 scripted press / drag / hold / swing gestures replayed by
+ * GlassDemoUITests/GestureRunner.m on the iPhone 18 Pro; tools/fit_tab_drag.py,
+ * which simulates this same model step for step). Lengths in pt, times in ms,
+ * springs as SwiftUI's response (s) / damping fraction. Measured on the
+ * 4-tab stacked bar: 95 × 54 buttons in a 360 × 62 platter.
+ */
 export const DRAG = {
-  /** iOS shows a touch's effect this long after it receives it. */
+  /** iOS shows a touch's effect this long after UIWindow receives it. */
   latency: 30.41,
 
+  /** The lens center follows finger + grab offset on this spring (overdamped: ~55 ms behind a steady finger, after the latency). */
   followResponse: 0.1138,
   followDamping: 1.535,
-  /** A touch that lands off the lens seeks the finger on this slower spring, blending into the follow spring over `seekDistance` pt of travel, or over `seekBlend` ms if `seekDistance` is 0. */
+  /**
+   * A touch that lands off the lens: the lens seeks the finger on this
+   * slower spring (the same path a tap takes), blending into the follow
+   * spring as the finger travels `seekDistance` pt (held still, it keeps
+   * seeking and overshoots a little, as on iOS), or over `seekBlend` ms if
+   * `seekDistance` is 0.
+   */
   seekResponse: 0.3652,
   seekDamping: 0.8845,
   seekBlend: 301.4,
   seekDistance: 0.473,
+  /** After lift-off the lens springs to the tab nearest its target. */
   releaseResponse: 0.306,
   releaseDamping: 1.13,
-  /** Past the end tabs the lens's own travel is rubber-banded to `rubberLength`: most of the visible overdrag is the platter. */
+  /**
+   * Past the first or last tab center the lens's own travel is rubber-banded
+   * to at most `rubberLength` (most of the ~16 pt overdrag you see is the
+   * platter stretching and shifting with the finger).
+   */
   rubberLength: 5.02,
   rubberStiffness: 4.57,
 
+  /** Pressed, the lens lifts from the button size to this (pt, for a 95 × 54 button). */
   liftWidth: 114.63,
   liftHeight: 72.63,
-  /** iPad: the lift also grows with the cell's width, and the lens takes a new cell's width on this spring. */
+  /** iPad: the lift also grows with the cell (of its width), and the lens takes a new cell's width on this spring. */
   liftWidthScale: 0,
   widthResponse: 0.2608,
   widthDamping: 1.0104,
   liftResponse: 0.2909,
   liftDamping: 0.8446,
-  /** Moving stretches the lens up to `deformMax` wider and `deformSquash` times that shorter, saturating with speed in pt/s, and rebounds when it stops. */
+  /**
+   * Moving, it stretches: up to `deformMax` wider (and `deformSquash` times
+   * that shorter), saturating with speed (pt/s), through an underdamped spring
+   * that rebounds (taller, narrower) when it stops.
+   */
   deformMax: 1.44,
   deformSpeed: 341.9,
   deformSquash: 0.972,
   deformResponse: 0.659,
   deformDamping: 0.2115,
-  /** It also pulses with changes of speed: the speed `pulseDelay` ms ago, saturating at `pulseSpeed`, less its running mean over `pulseMean` ms, times `pulseMax`. */
+  /**
+   * And it pulses with changes of speed: wider as the lens speeds up,
+   * narrower and taller as it slows (fast swings: wide passing the middle,
+   * narrow at the turns). The lens's speed `pulseDelay` ms ago, saturating
+   * at `pulseSpeed` pt/s, less its running mean over `pulseMean` ms, times
+   * `pulseMax`, through a spring; squashed like the stretch. (Fit to the
+   * 2-3 Hz swings: width error 6.3 -> 2.7 pt.)
+   */
   pulseMax: 135.1,
   pulseSpeed: 876.9,
   pulseDelay: 80,
@@ -40,12 +71,20 @@ export const DRAG = {
   pulseResponse: 0.6147,
   pulseDamping: 0.771,
 
-  /** The selection fill fades out while pressed and back in after lift-off, but not before `fadeMin` ms after touch-down. */
+  /**
+   * The gray selection fill fades out while pressed (critically damped) and
+   * back in after lift-off, but not before `fadeMin` ms after touch-down.
+   */
   fadeOutResponse: 0.25,
   fadeInResponse: 0.403,
   fadeMin: 245.4,
 
-  /** Pressed, the platter swells by growW x growH and is pulled by the finger's displacement from touch-down. */
+  /**
+   * Pressed, the platter swells by growW × growH, and is pulled by the
+   * finger's displacement (dx, dy) from touch-down: wider and shifted with
+   * |dx|, narrower and taller with |dy|. The lens is drawn in the platter's
+   * frame, so it scales and shifts with it.
+   */
   platterResponse: 0.331,
   platterDamping: 0.698,
   platterGrowW: 14.38,
@@ -54,15 +93,24 @@ export const DRAG = {
   platterNarrowY: 0.0344,
   platterFlattenX: 0.00207,
   platterTallerY: 0.00592,
+  // Was 0.0175: 1.6x too far (+4.6 vs iOS +2.8 pt while dragging, the audit's traces).
   platterShiftX: 0.0107,
   platterShiftY: 0.00629,
 };
 
 export type DragParams = typeof DRAG & {
-  /** Rates per pt past the pressed bar's sides, and of the travel inside, replacing the linear ones: the platter follows where the finger is, not how far it has come. */
+  /** The platter by where the finger is, not how far it's come: rates per pt past the pressed bar's sides, and of its travel inside. Replaces the linear rates. */
   platterPast?: { shiftX: number; shiftY: number; widen: number; narrow: number; travelShift: number };
 };
 
+/**
+ * The iPad top bar (tools/fit_pad_drag.py: 12 scripted drags and swings on
+ * a 13" iPad, iPadOS 27.2; lens x within 2.5 pt rms, width 4.9, height 2.2; its motion refit by
+ * web/scripts/pad-fit.mjs on 3 filmed drags, replaying the touches iOS really got: all 4.7 -> 2.9 pt rms).
+ * Its lens takes the width of the cell under it, lifts by `liftWidth` ×
+ * `liftHeight` pt (absolute, not scaled from the iPhone's button), and a
+ * touch that lands off it sends it to the touched cell (see `DragGeometry.widths`).
+ */
 export const PAD_DRAG: DragParams = {
   ...DRAG,
   latency: 33.838,
@@ -89,6 +137,7 @@ export const PAD_DRAG: DragParams = {
   deformDamping: 0.0211,
   platterResponse: 0.3525,
   platterDamping: 0.7143,
+  // A finger walked off in holds, tools/surfaces/walks/pad3.txt (the labels and the edge the lens isn't at, from 200 to 1350 pt off). The old linear fit had seen short drags only: 1/3 of the shift at the screen's edge, 3x the height.
   platterPast: { shiftX: 0.065, shiftY: 0.0093, widen: 0.95, narrow: 0.061, travelShift: 0.0155 },
   platterGrowW: 16,
   platterGrowH: 2.05,
@@ -106,9 +155,13 @@ export const PAD_DRAG: DragParams = {
   releaseDamping: 1.0766,
 };
 
-/** A quick tap on the iPad's top bar: the drag's lens with far less pulse. */
+/**
+ * A quick tap on the iPad's top bar: the same lens with far less of the drags' pulse, which flattened it: web/scripts/pad-tap-fit.mjs, on the
+ * lens's frame as traced (it has its transform in it: multiplied again, these targets ran 5-15% high). 4.1 pt rms, held out.
+ */
 export const PAD_TAP = {
   ...PAD_DRAG,
+  // Its own fit (to the frame, a tap's bounds not separated): the drag's stretch as it was then.
   liftWidthScale: 0,
   deformMax: 0.2156,
   deformSpeed: 22.7688,
@@ -135,14 +188,21 @@ export const PAD_TAP = {
   tapBumpNarrow: 0.5,
 };
 
-/** A tap's rebound past the drag springs: once there the lens goes tall and narrow for a moment, later and more the farther it came. A bell on `t`, ms from touch-down. */
+/**
+ * A tap's rebound, past what the drag's springs do: once there the lens goes tall and narrow for a moment, later and more the farther it came.
+ * iOS's peak: 47-61 pt, median 53, at ~180 ms for the next cell and up to ~450 ms across the bar; identical taps vary by ~8 pt, so this only
+ * brings the typical peak (48 without it) up to it (fit unchanged). `tapBump*`, a bell on `t`, ms from touch-down.
+ */
 export function padTapBump(t: number, travel: number, p: { tapBumpSize: number; tapBumpGrow: number; tapBumpAt: number; tapBumpLate: number; tapBumpWidth: number; tapBumpNarrow: number }) {
   const u = (t - (p.tapBumpAt + p.tapBumpLate * travel)) / p.tapBumpWidth;
   const taller = (p.tapBumpSize + p.tapBumpGrow * travel) * Math.exp(-0.5 * u * u);
   return { taller, narrower: taller * p.tapBumpNarrow };
 }
 
-/** The iPhone Duo's vertical strip: the same model with x and y swapped, so a lens's width is its height on screen. */
+/**
+ * The iPhone Duo's vertical strip: the same model with x and y swapped (a lens's "width" is its height on screen),
+ * fit by web/scripts/duo-fit.mjs. It lifts far more across the strip than along it (44 x 58 -> ~89 x 85 pt).
+ */
 export const DUO_DRAG: DragParams = {
   ...PAD_DRAG,
   liftWidthScale: 0,
@@ -164,8 +224,10 @@ export const DUO_DRAG: DragParams = {
   pulseMax: 152.0477,
   pulseResponse: 0.6719,
   pulseDamping: 0.6843,
+  // The strip's first swell, from touch-down (212 -> ~229 pt along itself, a little across); then it widens (STRIP_EXPAND).
   platterGrowW: 17.9886,
   platterGrowH: 4.7408,
+  // tools/surfaces/walks/duo1.txt: icons along the strip for a finger 428 pt past its top (-6.8 center, +5% spread), and 340 pt off its side (-2.7 across).
   platterPast: { shiftX: 0.0234, shiftY: 0.0078, widen: 0.87, narrow: 0.018, travelShift: 0 },
   releaseResponse: 0.2814,
   releaseDamping: 1.9878,
@@ -178,21 +240,28 @@ export const DUO_DRAG: DragParams = {
   seekBlend: 496,
 };
 
-// The fit integrated at this step (ms).
+/** Integration step (ms), as in the fit. */
 const STEP = 2;
-// The button the lift sizes were measured on.
+/** The button the lift sizes were measured on. */
 const MEASURED = { width: 95, height: 54 };
 
 export type DragGeometry = {
+  /** Tab centers (x), left to right. */
   tabs: number[];
+  /** Resting lens (button) size and center y. */
   button: { width: number; height: number; cy: number };
   platter: { cx: number; cy: number; width: number; height: number };
-  /** iPad top bar: each cell's width. The lens takes the width of the cell under the finger, not under the lens, in steps of ~260 ms whatever the speed. */
+  /**
+   * The iPad top bar: each cell's width. The lens's bounds take the width of the cell under the FINGER (by the cells' edges,
+   * wherever the lens is), in steps of the same ~260 ms whatever the speed (tools/scratch/ls_steps.py); the lift and stretch are absolute, and a touch off the lens sends it to the touched cell,
+   * keeping that cell's offset from the finger.
+   */
   widths?: number[];
 };
 
 export type DragFrame = {
   lens: Rect;
+  /** The lens's capsule before its stretch (with `widths`). */
   shape?: { width: number; height: number };
   pillAlpha: number;
   platter: { dw: number; dh: number; dx: number; dy: number };
@@ -200,6 +269,7 @@ export type DragFrame = {
 
 type Phase = "began" | "moved" | "ended" | "cancelled";
 
+/** A spring value and its velocity (per second). */
 type Spring = { x: number; v: number };
 
 function step(s: Spring, target: number, response: number, damping: number, dt: number) {
@@ -216,14 +286,21 @@ function rubber(x: number, lo: number, hi: number, params: DragParams) {
   return x;
 }
 
+/**
+ * The lens, fill and platter driven by one touch at a time; `advance` to
+ * each animation frame. Touches take effect `DRAG.latency` ms after their
+ * timestamps, as on iOS.
+ */
 export class DragPhysics {
   private queue: { time: number; x: number; y: number; phase: Phase }[] = [];
   private time: number;
   private u: Spring;
   private lift: Spring = { x: 0, v: 0 };
+  /** The cell's width the lens has taken (iPad). */
   private cellWidth: Spring = { x: 0, v: 0 };
   private deform: Spring = { x: 0, v: 0 };
   private pulse: Spring = { x: 0, v: 0 };
+  /** The lens's speed every step (for the pulse's delay), and the pulse's running mean of its drive. */
   private speeds: number[] = [];
   private meanDrive = 0;
   private fade: Spring = { x: 0, v: 0 };
@@ -241,10 +318,12 @@ export class DragPhysics {
   private downAt = -Infinity;
   private rest: number;
   private before: number;
+  /** The tab the lens was sent to by the last lift-off, until read by `takeRelease`. */
   private released: number | null = null;
 
   constructor(
     private geometry: DragGeometry,
+    /** Lens center x now, and the selected tab it rests on. */
     lensX: number,
     selected: number,
     now: number,
@@ -257,6 +336,7 @@ export class DragPhysics {
     this.time = now;
   }
 
+  /** From now on, these (the finger's lifted, and it was a tap). */
   use(params: DragParams) {
     this.params = params;
   }
@@ -265,11 +345,12 @@ export class DragPhysics {
     this.queue.push({ time: time + this.params.latency, x, y, phase });
   }
 
-  /** The tab a lift-off at `x` will choose, before that input has reached the lens through the latency. */
+  /** The tab a lift-off at `x` will choose, ahead of the lift-off's input reaching the lens (latency, a short touch held up). */
   chosenBy(x: number): number {
     return this.nearest(this.queue.some((e) => e.phase === "began") ? x : x + this.offset);
   }
 
+  /** The tab chosen by a lift-off, once (null if none since the last call). */
   takeRelease(): number | null {
     const index = this.released;
     this.released = null;
@@ -280,6 +361,7 @@ export class DragPhysics {
     return this.pressed || this.queue.length > 0;
   }
 
+  /** At rest on a tab, nothing pending: the bar can drop back to its static rendering. */
   get settled() {
     const g = this.geometry;
     return (
@@ -311,6 +393,7 @@ export class DragPhysics {
     return best;
   }
 
+  /** The cell the finger is on, by the cells' edges (past the ends, the end's). */
   private under(x: number) {
     const { tabs, widths } = this.geometry;
     for (let i = 0; i < tabs.length - 1; i++) if (x < tabs[i] + widths![i] / 2) return i;
@@ -390,6 +473,7 @@ export class DragPhysics {
       ty = D.platterShiftY * (this.fy - this.y0);
       const past = D.platterPast;
       if (past) {
+        // By how far the finger is past the pressed bar's sides, plus a little for its travel to them.
         const { platter } = this.geometry;
         const halfW = (platter.width + D.platterGrowW) / 2;
         const halfH = (platter.height + D.platterGrowH) / 2;
@@ -437,6 +521,7 @@ export class DragPhysics {
   }
 }
 
+/** Piecewise-linear `ys` over ascending `xs`, held flat past either end. */
 function interpolate(x: number, xs: number[], ys: number[]) {
   if (x <= xs[0]) return ys[0];
   for (let i = 1; i < xs.length; i++) {

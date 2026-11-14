@@ -1,7 +1,0 @@
-.glass-fallback {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: var(--glass-alpha, 1);
-}

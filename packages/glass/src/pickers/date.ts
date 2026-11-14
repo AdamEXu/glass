@@ -1,3 +1,5 @@
+/** Dates through Intl: names, first weekday, order of a wheel's columns, 12 or 24 hours. */
+
 export const addMonths = (y: number, m: number, n: number) => {
   const t = y * 12 + m + n;
   return [Math.floor(t / 12), ((t % 12) + 12) % 12] as const;
@@ -28,7 +30,7 @@ export const firstWeekday = memo((locale) => {
   return (info?.firstDay ?? 7) % 7;
 });
 
-/** Upper-case short names, Sunday first. */
+/** Upper-case short names, Sunday first; a new formatter per call is the slow part of Intl. */
 export const weekdayNames = memo((locale) => {
   const f = new Intl.DateTimeFormat(locale, { weekday: "short" });
   return Array.from({ length: 7 }, (_, i) => f.format(new Date(2023, 0, 1 + i)).toLocaleUpperCase(locale));
@@ -56,20 +58,19 @@ const monthTitle = memo((locale) => new Intl.DateTimeFormat(locale, { month: "lo
 export const titleOf = (locale: string, y: number, m: number) => monthTitle(locale).format(new Date(y, m, 1));
 const fullDay = memo((locale) => new Intl.DateTimeFormat(locale, { dateStyle: "full" }));
 export const spokenDay = (locale: string, d: Date) => fullDay(locale).format(d);
-const fullTime = memo((locale) => new Intl.DateTimeFormat(locale, { timeStyle: "short" }));
-export const spokenTime = (locale: string, d: Date) => fullTime(locale).format(d);
 
 const pillDate = memo((locale) => new Intl.DateTimeFormat(locale, { dateStyle: "medium" }));
 const pillTime = memo((locale) => new Intl.DateTimeFormat(locale, { timeStyle: "short" }));
+/** What the pills read: "Nov 12, 2026", "9:41 AM" (a thin space before AM, 63.3 wide as iOS's; Chrome's Intl gives a plain one). */
 export const pillDateText = (locale: string, d: Date) => pillDate(locale).format(d);
-/** iOS puts a thin space before the day period ("9:41 AM", 63.3 wide); Chrome's Intl gives a plain or narrow no-break one. */
-export const pillTimeText = (locale: string, d: Date) => pillTime(locale).format(d).replace(/[   ](?=[^\d\s]+$)/, " ");
+export const pillTimeText = (locale: string, d: Date) => pillTime(locale).format(d).replace(/[\u202f\u00a0 ](?=[^\d\s]+$)/, "\u2009");
 
 const wheelDay = memo((locale) => new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }));
 const wheelWeekday = memo((locale) => new Intl.DateTimeFormat(locale, { weekday: "short" }));
 export const wheelDayText = (locale: string, d: Date) => wheelDay(locale).format(d);
 export const wheelWeekdayText = (locale: string, d: Date) => wheelWeekday(locale).format(d);
 
+/** The order of month, day and year in the locale. */
 export const dateOrder = memo((locale) =>
   new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", day: "numeric" })
     .formatToParts(new Date(2023, 5, 15))
@@ -78,22 +79,10 @@ export const dateOrder = memo((locale) =>
 );
 
 let measurer: CanvasRenderingContext2D | null = null;
-const FAMILY = "Inter, system-ui, sans-serif";
-
-/** Columns are laid out by their widest text: its width in the text font at a size. Client only. */
+/** Width in Inter at a size: columns are laid out by their widest text. */
 export const textWidth = (text: string, size: number) => {
-  if (typeof document === "undefined") return text.length * size * 0.55;
   measurer ??= document.createElement("canvas").getContext("2d");
   if (!measurer) return text.length * size * 0.55;
-  const family = getComputedStyle(document.documentElement).getPropertyValue("--glass-font").trim() || FAMILY;
-  measurer.font = `400 ${size}px ${family}`;
+  measurer.font = `400 ${size}px Inter, sans-serif`;
   return measurer.measureText(text).width;
 };
-
-/** ISO 8601 in local time, as a form submits a `datetime-local`, `date` or `time` input. */
-export function isoValue(d: Date, components: "date" | "hourAndMinute" | "dateAndTime") {
-  const p = (n: number, w = 2) => String(n).padStart(w, "0");
-  const date = `${p(d.getFullYear(), 4)}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-  const time = `${p(d.getHours())}:${p(d.getMinutes())}`;
-  return components === "date" ? date : components === "hourAndMinute" ? time : `${date}T${time}`;
-}

@@ -1,10 +1,15 @@
-import { runJob } from "../engine/pool";
 import { edgeDistance } from "../engine/shape";
 import lift from "./lens-lift.json";
 
 /**
- * The tab bar's lens: clear glass that refracts everything under it, with a magnified copy of the tab buttons in it.
- * Its strength follows one "lift" (0 at rest, 1 lifted), measured on iOS as the copy's scale.
+ * The tab bar's liquid lens (UIKit `_UILiquidLensView`): clear glass over the
+ * bar that refracts everything under it, the bar's own glass, its rims, the
+ * bare backdrop past them, and the glyphs, with no frost, and a copy of the
+ * tab buttons magnified in it. How strong it is follows one "lift" (0 at rest,
+ * 1 lifted), measured on iOS 27.2 as the magnified copy's scale (1 → 1.16):
+ * rising over ~330 ms from touch-down, falling over ~250 ms from lift-off; a
+ * tap rises the same way and starts falling ~305 ms after touch-down
+ * (tools/tabfix/lift_curves.py over the audit's traces).
  */
 export const LENS_MAGNIFY = 0.16;
 
@@ -15,33 +20,77 @@ const read = (values: number[], at: number) => {
   return values[i] + (values[next] - values[i]) * Math.min(1, x - i);
 };
 
+/** When a tap's lift peaks (ms after touch-down): it falls from there. */
 export const TAP_LIFT_PEAK = lift.tap.indexOf(Math.max(...lift.tap)) * lift.step;
 
-// Measured on iOS: the lens's glass comes up behind the lift and is gone before the lift falls, so the gray fill
-// shows while the copy is still magnified.
+/**
+ * How much of the lens's glass shows (its refraction, rim and shadow), at
+ * `lift`, `rising` or falling: iOS's glass comes up behind the lift (frame
+ * by frame, tools/lensfix/swell_strip.py: still the gray pill at 66 ms, faint
+ * at 99, all of it by 132: lift 0.35 → 0.7) and is gone before it falls:
+ * a tap's within ~100 ms of its peak (lift 0.87 → 0.72), a press's ~120 ms
+ * after lift-off (lift 0.65 → 0.35; still up 87 ms after a 50 ms touch's
+ * lift-off, gone at 120), the gray fill showing while the copy is still
+ * magnified.
+ */
 export function lensGlass(value: number, rising: boolean, tap = false): number {
   const u = rising ? (value - 0.35) / 0.35 : tap ? (value - 0.72) / 0.15 : (value - 0.35) / 0.3;
   const v = Math.min(1, Math.max(0, u));
   return v * v * (3 - 2 * v);
 }
 
+/** A tap's lift, `elapsed` ms after its touch-down. */
 export const tapLift = (elapsed: number) => read(lift.tap, elapsed);
+/** A press's lift `elapsed` ms after touch-down. */
 export const pressLift = (elapsed: number) => read(lift.press, elapsed);
+/** After lift-off at `from`, `elapsed` ms on. */
 export const releaseLift = (from: number, elapsed: number) => from * read(lift.release, elapsed);
+/** When a tap's lift has fallen to nothing (ms after touch-down). */
 export const TAP_LIFT_DURATION = lift.tap.length * lift.step;
 export const RELEASE_LIFT_DURATION = lift.release.length * lift.step;
 
 /**
- * Measured on iOS by phase shifting, in pt of the lifted lens:
- * - `profile` (along the axes) and `profileDiagonal` (the 45° corners, blended by sin²2θ of the rim's direction): how far
- *   outward the lens samples, every `profileStep` pt in from the rim, for a lens `profileHeight` pt tall. Fit so Chrome's
- *   result matches iOS's, not to the raw field: Chrome's displacement comes out short near the rim.
- * - `copySource`: the depth the glyph copy shows at each step. The copy is drawn over the glass, not refracted by it.
- * - `dispersionAlong`, `dispersionAcross`: red's offset from green along the normal with its components swapped, blue's
- *   the opposite.
- * - `outlineGray`: the rim line is a difference blend against this gray, not an overlay. `film`: the thin-film ring inside it.
- * - `topShade`, `sideShade`: black laid over what the lens shows, down from the top edge and in from the ends.
- * - `softness`: iOS samples the magnified rim smoothly, Chrome's displacement takes the nearest pixel, so the lens is blurred.
+ * The refraction, measured on the iOS 27.2 simulator by phase shifting
+ * (tools/lensfix: bulge_specs.py, field.py, profile.py; frames/progress/lens-bulge-*.png):
+ * sinusoids of 40 pt in x and in y, four phases a quarter apart, behind a
+ * still lifted lens and at rest; the phase at every pixel says where it
+ * samples from, the rest field (the platter's own refraction) taken off.
+ * - `profile` (along the axes) and `profileDiagonal` (the 45° corners, weaker and
+ *   without the fold; between them by sin²2θ of the rim's direction): how far outward the lens samples (pt), along the normal from
+ *   the capsule's spine, every `profileStep` pt of depth in from the rim (of a
+ *   lens `profileHeight` pt tall; scaled with it). In the outer ~1.7 pt it
+ *   samples inward (−3.2 pt at 0.5 pt in: a thin mirrored strip, which turns
+ *   the page past the platter into near-vertical rainbow smears; band_profile.py,
+ *   six shots), then a steep rise (a thin strip 1-3 pt in is magnified many
+ *   times: what crosses the rim curls around it), the most ~6 pt in (3.9 pt), then a long taper to
+ *   nothing at the middle: the ends of the lens shrink what they show ~14%,
+ *   the middle shows it 1:1. Fit so Chrome's result matches iOS's (it comes out
+ *   short of the map near the rim): mean error 0.05 pt, worst 0.2 (refit.py);
+ * - the glyph copy has a field of its own (it is drawn over the glass, not
+ *   refracted by it): `copySource`, the depth it shows `profileStep` · i pt in from
+ *   the rim: a strip ~8.9 pt in across the outer ~7 pt, magnified hard toward
+ *   the rim, easing into 1:1 by ~13 pt. Fit to where iOS's copy glyphs land
+ *   (copy_spline.py, four runs: the radio icon's dot dragged out to the rim, the
+ *   book strokes merged into a blob);
+ * - the colours part along (n_y, n_x), the normal with its components swapped
+ *   (per-channel phase, dispersion_field.py): red samples `dispersionAlong` · n_y
+ *   in x and `dispersionAcross` · n_x in y from green, blue the opposite, each by
+ *   depth (every 1 pt from 0.5 pt in; nothing past 14). Along the rim at the top
+ *   and bottom (edges in the band split sideways into a rainbow, and over
+ *   black the band stays black) and at the ends, but along the normal on the 45°
+ *   corners: the separate green, red and blue arcs there, even over plain backdrops;
+ * - a thin rim line, `outlineWidth` pt inside the edge: iOS's is no overlay but |under − `outlineGray`| (black 0 → 53; gray 122 → 59;
+ *   white 254 → 191; pink 254,143,171 → 186,78,101: it lights black and darkens the rest), a difference blend; and inside
+ *   it a thin-film ring (`film`: colours at an alpha by depth, pt): over white
+ *   iOS's rim goes magenta (G −19) just inside the outline, then yellow
+ *   (B −24) by ~1.7 pt, gone by ~2.7; over gray it lightens in those colours;
+ * - two shades, measured as ratios against the web's own: darker by `topShade` down from the top edge (over white and gray alike, none at the
+ *   bottom), and by `sideShade` in from the ends (black over the refraction, in the film's image);
+ * - the whole lens blurred by `softness` pt (across, down): iOS samples the
+ *   magnified rim smoothly and its spectrum is continuous, Chrome's
+ *   displacement takes the nearest pixel of three samples; the copy's band by
+ *   `copySoftness` out to `softWidth`, fading by `softFade`.
+ * In pt of the lifted lens.
  */
 export const LENS_OPTICS = {
   profile: [
@@ -90,13 +139,18 @@ export const LENS_OPTICS = {
 };
 export type LensOptics = typeof LENS_OPTICS;
 
-// iOS's field doesn't scale with the lens's height, so the iPad's lens is fit at its own size, not the phone's scaled down.
+/**
+ * The iPad's lens, fit at its real size (tools/lensfix/pad_specs.py, LENS_PAD=1 field.py, profile.py, refit.py --pad). iOS's field doesn't scale with
+ * the lens's height, so the phone's table scaled down fell short by a third (4.5 pt most against 3.0) with too deep an inward dip at the rim.
+ */
 export const PAD_LENS_OPTICS: LensOptics = {
   ...LENS_OPTICS,
   profileHeight: 54,
   topShadeHeight: 54,
+  // Measured over white here: it peaks and ends sooner than the phone's.
   topShade: [0.015, 0.035, 0.043, 0.055, 0.063, 0.063, 0.047, 0.028, 0.012, 0.004, 0],
   copyDensity: 1.5,
+  // Not the phone's strip: here the rim shows only ~3 pt in, 8 by 6 pt in (tools/scratch/copy_fit.py; its table laid one column of a title across the outer 6 pt, a black blob).
   copySource: [2.97, 3.31, 3.65, 4.06, 4.47, 5.12, 5.77, 6.31, 6.86, 7.30, 7.75, 7.96, 8.18, 8.20, 8.21, 8.55, 8.89, 9.20, 9.50, 9.80, 10.11, 10.53, 10.95, 11.36, 11.78, 12.33, 12.89, 13.45, 14.00, 14.50, 15.01, 15.51, 16.01, 16.52, 17.02, 17.52, 18.03, 18.53, 19.04, 19.54, 20.04, 20.55, 21.05, 21.50, 21.94, 22.39, 22.83, 23.28, 23.72, 24.16, 24.61, 25.05, 25.50],
   flatEase: [0.7, 6],
   profile: [
@@ -113,6 +167,7 @@ export const PAD_LENS_OPTICS: LensOptics = {
   ],
 };
 
+/** How much black the lens lays over what it shows at the ends `depth` pt in from the rim (`sideShade`, every 1 pt from 1 pt). */
 function lensSideShade(depth: number, optics: LensOptics, height: number) {
   const x = (depth * optics.topShadeHeight) / height - 1;
   const table = optics.sideShade;
@@ -122,6 +177,7 @@ function lensSideShade(depth: number, optics: LensOptics, height: number) {
   return table[i] + (table[i + 1] - table[i]) * (x - i);
 }
 
+/** How much black the lens lays over what it shows `y` pt below its top edge (`topShade`, every `topShadeStep` pt from 1 pt, ×0.94 at its most). */
 function lensTopShade(y: number, optics: LensOptics, height: number) {
   const x = ((y * optics.topShadeHeight) / height - 1) / optics.topShadeStep;
   if (x <= 0) return optics.topShade[0];
@@ -131,6 +187,7 @@ function lensTopShade(y: number, optics: LensOptics, height: number) {
   return table[i] + (table[i + 1] - table[i]) * (x - i);
 }
 
+/** How far outward the lens samples (green) `t` pt in from its rim, for a lens `height` pt tall (pt). */
 export function lensDisplacement(t: number, optics: LensOptics = LENS_OPTICS, height = optics.profileHeight, diagonal = 0): number {
   if (t <= 0) return 0;
   const k = height / optics.profileHeight;
@@ -143,6 +200,7 @@ export function lensDisplacement(t: number, optics: LensOptics = LENS_OPTICS, he
   return k * (a[i] + (a[i + 1] - a[i]) * u + diagonal * (b[i] + (b[i + 1] - b[i]) * u - a[i] - (a[i + 1] - a[i]) * u));
 }
 
+/** How far outward the glyph copy samples `t` pt in from the rim, for a lens `height` pt tall (pt; negative: inward). */
 export function lensCopyDisplacement(t: number, optics: LensOptics = LENS_OPTICS, height = optics.profileHeight): number {
   if (t <= 0) return 0;
   const k = height / optics.profileHeight;
@@ -153,6 +211,7 @@ export function lensCopyDisplacement(t: number, optics: LensOptics = LENS_OPTICS
   return k * (x * optics.profileStep - (table[i] + (table[i + 1] - table[i]) * (x - i)));
 }
 
+/** A dispersion table's value `t` pt in from the rim, for a lens `height` pt tall (pt). */
 export function lensDispersion(t: number, table: number[], optics: LensOptics = LENS_OPTICS, height = optics.profileHeight): number {
   if (t <= 0) return 0;
   const k = height / optics.profileHeight;
@@ -163,6 +222,7 @@ export function lensDispersion(t: number, table: number[], optics: LensOptics = 
   return k * (table[i] + (table[i + 1] - table[i]) * (x - i));
 }
 
+/** The thin-film ring's colour and alpha `t` pt in from the rim. */
 function filmAt(t: number, optics: LensOptics): [number, number, number, number] {
   const stops = optics.film;
   if (t <= stops[0].at || t >= stops[stops.length - 1].at) return [0, 0, 0, 0];
@@ -175,8 +235,10 @@ function filmAt(t: number, optics: LensOptics): [number, number, number, number]
   return [lerp(a.color[0], b.color[0]), lerp(a.color[1], b.color[1]), lerp(a.color[2], b.color[2]), lerp(a.alpha, b.alpha)];
 }
 
-// How far from 0.5 a map level goes at the field's reach. The P3 display's inverse clips a level pair on a diagonal past
-// about this.
+/**
+ * How far from 0.5 a map's level goes at the field's reach. The P3 display's inverse (TabBar.tsx) clips a level pair past about
+ * this, on a diagonal: 0.316 and 0.684 just stay in gamut. At lens sizes a level is about 0.12 pt.
+ */
 const MAP_SPAN = 0.26;
 
 /** The lens's box reaches this far (pt) past its shape: nothing it shows comes from farther out. */
@@ -184,6 +246,7 @@ export const LENS_MARGIN = 8;
 /** The maps reach this far (pt) past the lens's box: its edge pixels are the maps' own, not blended with transparent. */
 export const LENS_BLEED = 2;
 
+/** Red's map (x, y) and blue's (green is the mean of the two), the rim's images, and the glyph copy's map (± copyScale / 2 pt). */
 export type LensMaps = {
   redX: string;
   redY: string;
@@ -204,12 +267,17 @@ export type LensMaps = {
 
 const cache = new Map<string, Promise<LensMaps>>();
 
+/**
+ * The maps of a lens `width` × `height` (pt) at `dsf` (lensImages), drawn in
+ * a worker (a few tens of ms of pixels and PNG encoding: on the main thread a
+ * resize to a new button size dropped the frame the platter's new glass
+ * arrives in); here if workers can't run.
+ */
 export function lensMaps(width: number, height: number, dsf: number, optics: LensOptics = LENS_OPTICS): Promise<LensMaps> {
   const key = JSON.stringify([width, height, dsf, optics]);
   let maps = cache.get(key);
   if (!maps) {
-    maps = runJob("tabLens", { width, height, dsf, optics }, { urgent: true }).result;
-    maps.catch(() => cache.delete(key));
+    maps = buildInWorker({ width, height, dsf, optics }).catch(() => encodeHere(lensImages(width, height, dsf, optics)));
     cache.set(key, maps);
   }
   return maps;
@@ -218,36 +286,76 @@ export function lensMaps(width: number, height: number, dsf: number, optics: Len
 export type LensRequest = { width: number; height: number; dsf: number; optics: LensOptics };
 export type LensImages = { images: ImageData[]; width: number; height: number; scale: number; copyScale: number };
 
-export const encodeLensMaps = (request: LensRequest) => encodeLensImages(lensImages(request.width, request.height, request.dsf, request.optics));
+let worker: Worker | null | undefined;
+let nextJob = 1;
+const pending = new Map<number, { resolve: (maps: LensMaps) => void; reject: (error: Error) => void }>();
 
-// A backdrop filter's images are serialized into every compositor frame whether the filter changed or not, so the maps
-// stay below the device's density. The fields are smooth; the rim line keeps every pixel.
+function buildInWorker(request: LensRequest): Promise<LensMaps> {
+  if (worker === undefined) {
+    try {
+      worker = typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined" ? null : new Worker(new URL("./lens.worker.ts", import.meta.url), { type: "module" });
+    } catch {
+      worker = null;
+    }
+    if (worker) {
+      worker.onmessage = (event: MessageEvent<{ id: number; maps?: LensMaps; error?: string }>) => {
+        const job = pending.get(event.data.id);
+        pending.delete(event.data.id);
+        if (event.data.maps) job?.resolve(event.data.maps);
+        else job?.reject(new Error(event.data.error));
+      };
+      worker.onerror = () => {
+        worker = null;
+        for (const job of pending.values()) job.reject(new Error("lens worker failed"));
+        pending.clear();
+      };
+    }
+  }
+  if (!worker) return Promise.reject(new Error("no worker"));
+  const id = nextJob++;
+  const reply = new Promise<LensMaps>((resolve, reject) => pending.set(id, { resolve, reject }));
+  worker.postMessage({ id, request });
+  return reply;
+}
+
+/**
+ * The maps' pixels per point, at most. A backdrop filter's images are serialized, pixels and all, into every compositor frame
+ * (renderer's compositor thread), whether the filter changed or not: at the device's 3x they doubled 29-54 of a drag's frames
+ * (tools/scratch/copy_variant.py; these: 2-9, as few as without the copy). The fields are smooth; the rim line keeps every pixel.
+ */
 const LENS_MAP_DENSITY = 1.5;
 
 const MAP_NAMES = ["redX", "redY", "blueX", "blueY", "outline", "band", "copyX", "copyY", "greenX", "greenY", "ring"] as const;
 
-async function encodeLensImages({ images, width, height, scale, copyScale }: LensImages): Promise<LensMaps> {
-  const urls = await Promise.all(images.map(pngDataUrl));
-  return { ...(Object.fromEntries(MAP_NAMES.map((name, k) => [name, urls[k]])) as Record<(typeof MAP_NAMES)[number], string>), width, height, scale, copyScale };
-}
-
-async function pngDataUrl(image: ImageData): Promise<string> {
-  if (typeof OffscreenCanvas === "undefined") {
+/** The images as data URLs, on the main thread. */
+function encodeHere({ images, width, height, scale, copyScale }: LensImages): LensMaps {
+  const urls = images.map((image) => {
     const canvas = document.createElement("canvas");
     canvas.width = image.width;
     canvas.height = image.height;
     canvas.getContext("2d")!.putImageData(image, 0, 0);
     return canvas.toDataURL("image/png");
-  }
-  const canvas = new OffscreenCanvas(image.width, image.height);
-  canvas.getContext("2d")!.putImageData(image, 0, 0);
-  const blob = await canvas.convertToBlob({ type: "image/png" });
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return `data:image/png;base64,${btoa(binary)}`;
+  });
+  return { ...(Object.fromEntries(MAP_NAMES.map((name, k) => [name, urls[k]])) as Record<(typeof MAP_NAMES)[number], string>), width, height, scale, copyScale };
 }
 
+/** The same, in a worker (lens.worker.ts). */
+export async function encodeInWorker({ images, width, height, scale, copyScale }: LensImages): Promise<LensMaps> {
+  const urls = await Promise.all(
+    images.map(async (image) => {
+      const canvas = new OffscreenCanvas(image.width, image.height);
+      canvas.getContext("2d")!.putImageData(image, 0, 0);
+      const blob = await canvas.convertToBlob({ type: "image/png" });
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return `data:image/png;base64,${btoa(binary)}`;
+    }),
+  );
+  return { ...(Object.fromEntries(MAP_NAMES.map((name, k) => [name, urls[k]])) as Record<(typeof MAP_NAMES)[number], string>), width, height, scale, copyScale };
+}
+
+/** `image` `by` times smaller, each pixel the mean of what it covers (feImage stretches it back to its box). */
 function shrunk(image: ImageData, by: number) {
   if (by === 1) return image;
   const width = Math.round(image.width / by);
@@ -270,8 +378,13 @@ function shrunk(image: ImageData, by: number) {
   return out;
 }
 
-// Gray images only: Chrome colour-manages feImage inputs and only grays survive unchanged. 0.5 is no displacement,
-// the extremes ± scale/2 pt.
+/**
+ * The displacement maps of a capsule `width` × `height` (pt) at `dsf`, LENS_MARGIN
+ * past it (the lens's box; and LENS_BLEED more), red's and blue's: gray
+ * images (Chrome leaves gray untouched by color management), x in one and y
+ * in another, 0.5 = none, ± scale/2 pt; the outline's and its thin-film
+ * ring's (colours at an alpha); and the band to soften (white, its alpha).
+ */
 export function lensImages(width: number, height: number, dsf: number, optics: LensOptics = LENS_OPTICS): LensImages {
   const W = width + 2 * LENS_MARGIN;
   const H = height + 2 * LENS_MARGIN;
@@ -291,17 +404,20 @@ export function lensImages(width: number, height: number, dsf: number, optics: L
       const x = (i + 0.5) / dsf - LENS_BLEED - LENS_MARGIN - halfWidth;
       const { distance, nx, ny } = distanceTo(x, y);
       const depth = -distance;
+      // Outward along the normal (nx, ny point out of the shape).
       // sin²(2θ) of the rim's direction: 0 along the axes, 1 on the 45° diagonals.
-      // The flat top and bottom sample less far than the ends.
+      // The flat top and bottom sample less far than the ends (0.6 pt; on iPad, where it decides what a band past the platter shows).
       const d = lensDisplacement(depth, optics, height, (2 * nx * ny) ** 2) - (depth < optics.flatEase[1] ? ny ** 4 * optics.flatEase[0] * Math.min(1, depth) : 0);
       const along = lensDispersion(depth, optics.dispersionAlong, optics, height);
       const across = lensDispersion(depth, optics.dispersionAcross, optics, height);
       const o = 4 * (j * pw + i);
-      // Opaque, as the difference blend needs.
+      // The rim line: a band `outlineWidth` in from the edge, its coverage of this pixel (antialiased both sides); opaque, as the
+      // difference blend wants it.
       const cover = Math.max(0, Math.min(depth + half, optics.outlineWidth) - Math.max(depth - half, 0)) * dsf;
       const ring = Math.round((optics.outlineGray + (optics.outlineGrayFlat - optics.outlineGray) * ny * ny) * Math.min(1, cover));
       data[10].data[o] = data[10].data[o + 1] = data[10].data[o + 2] = ring;
       data[10].data[o + 3] = 255;
+      // Red's offset from green: (n_y, n_x), scaled.
       const tx = along * ny;
       const ty = across * nx;
       const levels = [d * nx + tx, d * ny + ty, d * nx - tx, d * ny - ty].map((v) => Math.round(255 * (0.5 + v / scale)));
@@ -309,6 +425,7 @@ export function lensImages(width: number, height: number, dsf: number, optics: L
         data[k].data[o] = data[k].data[o + 1] = data[k].data[o + 2] = levels[k];
         data[k].data[o + 3] = 255;
       }
+      // The film ring over the top shade (black), straight alpha out.
       const [fr, fg, fb, fa] = filmAt(depth, optics);
       const shade = depth > 0 ? 1 - (1 - lensTopShade(y + halfHeight, optics, height)) * (1 - nx * nx * lensSideShade(depth, optics, height)) : 0;
       const a = fa + shade * (1 - fa);
@@ -317,9 +434,11 @@ export function lensImages(width: number, height: number, dsf: number, optics: L
       data[4].data[o + 1] = mix(fg);
       data[4].data[o + 2] = mix(fb);
       data[4].data[o + 3] = Math.round(255 * a);
+      // The band to soften (white, its alpha how much).
       const band = depth <= 0 ? 0 : depth <= optics.softWidth ? 1 : depth >= optics.softFade ? 0 : 1 - (depth - optics.softWidth) / (optics.softFade - optics.softWidth);
       data[5].data[o] = data[5].data[o + 1] = data[5].data[o + 2] = 255;
       data[5].data[o + 3] = Math.round(255 * band);
+      // The glyph copy's own field.
       const c = lensCopyDisplacement(depth, optics, height);
       const copy = [c * nx, c * ny].map((v) => Math.round(255 * (0.5 + v / copyScale)));
       for (let k = 0; k < 2; k++) {

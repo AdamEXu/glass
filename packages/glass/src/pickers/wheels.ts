@@ -2,9 +2,10 @@ import { dateOrder, dayNumber, dayPeriods, fromDayNumber, monthNames, numeral, n
 import { WHEEL } from "./metrics";
 import type { WheelColumn } from "./Wheel";
 
-/** Every column is centered in the picker: an `x` here is measured in a 320 wide one. */
+/** What each wheel's columns are: their rows and where their text sits, in the sim's layout rules. All are centered in the picker: `at` is measured from a 320 wide one. */
 const { side: S, band: B } = WHEEL.font;
 const offsetOf = (width: number) => (width - 320) / 2;
+/** A number column: the box of two digits, right-aligned, starting at x. */
 const numberBox = (x: number): Pick<WheelColumn, "x" | "width" | "align"> => ({ x: [x, x], width: [26.7, 29.67], align: "right" });
 const centered = (center: number, wide: number[]): Pick<WheelColumn, "x" | "width" | "align"> => ({ x: [center - wide[0] / 2, center - wide[1] / 2], width: [wide[0], wide[1]], align: "center" });
 
@@ -34,16 +35,19 @@ const periodColumn = (locale: string, center: number): WheelColumn => {
   return { id: "period", ...centered(center, [60, 60]), min: 0, max: 1, label: "AM or PM", text: (i) => names[i] ?? "", valueText: (i) => names[i] ?? "" };
 };
 
+/** `[.hourAndMinute]`, in a picker `width` wide. */
 export function timeColumns(locale: string, width: number): WheelColumn[] {
   const o = offsetOf(width);
-  if (!uses12Hours(locale)) return [hourColumn(locale, 95 + o), minuteColumn(locale, 180.17 + o)];
+  const h12 = uses12Hours(locale);
+  if (!h12) return [hourColumn(locale, 95 + o), minuteColumn(locale, 180.17 + o)];
   return [hourColumn(locale, 70 + o), minuteColumn(locale, 155.17 + o), periodColumn(locale, 217.5 + o)];
 }
 
-/** One column of days (index = the day's number), then the time's. */
+/** `[.date, .hourAndMinute]`: one column of days (index = the day's number). */
 export function dateTimeColumns(locale: string, width: number, today: Date, min?: Date, max?: Date): WheelColumn[] {
   const o = offsetOf(width);
   const end = 141.33 + o;
+  // The box a date's text starts in: as wide as a two-digit date.
   const sample = wheelDayText(locale, new Date(2026, 10, 12));
   const box = [textWidth(sample, S) || 67.33, textWidth(sample, B) || 75.33];
   const days: WheelColumn = {
@@ -59,10 +63,11 @@ export function dateTimeColumns(locale: string, width: number, today: Date, min?
     text: (i) => (sameDay(fromDayNumber(i), today) ? "" : wheelDayText(locale, fromDayNumber(i))),
     valueText: (i) => fromDayNumber(i).toLocaleDateString(locale, { dateStyle: "full" }),
   };
-  return uses12Hours(locale) ? [days, hourColumn(locale, 152 + o), minuteColumn(locale, 227.17 + o), periodColumn(locale, 282.5 + o)] : [days, hourColumn(locale, 170 + o), minuteColumn(locale, 250 + o)];
+  const h12 = uses12Hours(locale);
+  return h12 ? [days, hourColumn(locale, 152 + o), minuteColumn(locale, 227.17 + o), periodColumn(locale, 282.5 + o)] : [days, hourColumn(locale, 170 + o), minuteColumn(locale, 250 + o)];
 }
 
-/** Month, day and year in the locale's order. `days`: the selected month's length; later days read gray. */
+/** `[.date]`: three columns, in the locale's order. `days`: the selected month's length, later days read gray. */
 export function dateColumns(locale: string, width: number, days: number): WheelColumn[] {
   const o = offsetOf(width);
   const months = monthNames(locale);
@@ -70,21 +75,22 @@ export function dateColumns(locale: string, width: number, days: number): WheelC
   const center = 87.5 + o;
   const parts: Record<string, WheelColumn> = {
     month: { id: "month", loop: 12, x: [center - wide[0] / 2, center - wide[1] / 2], width: wide as [number, number], align: "left", label: "Month", text: (i) => months[((i % 12) + 12) % 12], valueText: (i) => months[((i % 12) + 12) % 12] },
-    day: { id: "day", loop: 31, ...numberBox(165 + o), label: "Day", text: (i) => numeral(locale, (((i % 31) + 31) % 31) + 1), enabled: (i) => ((i % 31) + 31) % 31 < days, valueText: (i) => numeral(locale, (((i % 31) + 31) % 31) + 1) },
+    day: { id: "day", loop: 31, ...numberBox(165 + o), label: "Day", text: (i) => numeral(locale, ((i % 31) + 31) % 31 + 1), enabled: (i) => ((i % 31) + 31) % 31 < days, valueText: (i) => numeral(locale, ((i % 31) + 31) % 31 + 1) },
     year: { id: "year", ...centered(256.5 + o, [64, 64]), label: "Year", min: 1, max: 9999, text: (i) => numeral(locale, i), valueText: (i) => numeral(locale, i) },
   };
   const slots = [parts.month, parts.day, parts.year];
   const order = dateOrder(locale);
-  const natural = order.join() === "month,day,year";
+  const anchors = slots.map((s) => s);
   return order.map((name, k) => {
     const c = parts[name];
-    if (natural) return c;
-    const shift = slots[k].x[1] + slots[k].width[1] / 2 - (c.x[1] + c.width[1] / 2);
+    if (order.join() === "month,day,year") return c;
+    // Another order: the same three places, each column in the place of its turn.
+    const shift = anchors[k].x[1] + anchors[k].width[1] / 2 - (c.x[1] + c.width[1] / 2);
     return { ...c, x: [c.x[0] + shift, c.x[1] + shift] as [number, number] };
   });
 }
 
-/** The calendar title's: months since year 0, and the year. */
+/** The calendar title's: month and year (indices: months since year 0, and the year). */
 export function monthYearColumns(locale: string, width: number): WheelColumn[] {
   const o = (width - 314) / 2;
   const months = monthNames(locale);
@@ -94,3 +100,4 @@ export function monthYearColumns(locale: string, width: number): WheelColumn[] {
     { id: "year", ...centered(226.7 + o, [64, 64]), label: "Year", min: 1, max: 9999, text: (i) => numeral(locale, i), valueText: (i) => numeral(locale, i) },
   ];
 }
+

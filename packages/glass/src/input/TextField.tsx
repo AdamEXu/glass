@@ -1,107 +1,105 @@
 "use client";
 
-import { type ChangeEvent, type CSSProperties, type FocusEvent, type InputHTMLAttributes, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type SyntheticEvent, type TextareaHTMLAttributes, type UIEvent, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { ChevronRight, ClipboardPaste, Copy, Info, Keyboard, Languages, Scissors, Search, Share } from "lucide-react";
+import { type ChangeEvent, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePixelScale } from "../button/Button";
-import { useGlassSettings } from "../internal/settings";
-import { now } from "../internal/testing";
-import { useTextHost } from "../internal/text-host";
-import { FieldEditMenu, type MenuAt, watchClipboard } from "./EditMenu";
+import { GlassEffect } from "../GlassEffect";
+import { useGlassSettings } from "../GlassProvider";
+import { EDIT_SPRING, EditSurface } from "../menu/EditSurface";
+import { MenuAnchor, type MenuNode } from "../menu/Menu";
+import { BULLET, CARD, CARET, COLORS, EDITOR, FIELD, LINE, MENU, REVEAL_MS, ROUNDED, SELECTION, selectionFill } from "./metrics";
 import { useKeyboardInset } from "./keyboard";
-import { BULLET, CARET, COLORS, EDITOR, FIELD, LINE, MENU, REVEAL_MS, ROUNDED, SELECTION, selectionFill } from "./metrics";
+import "./input.css";
 
-type FieldElement = HTMLInputElement | HTMLTextAreaElement;
-
-export type TextFieldVariant = "automatic" | "plain" | "roundedBorder";
-
-type Owned = "value" | "defaultValue" | "type" | "placeholder" | "className" | "style" | "children" | "onSubmit" | "size" | "autoCorrect";
-
-type NotText = "height" | "width" | "src" | "alt" | "accept" | "capture" | "checked" | "defaultChecked" | "formAction" | "formEncType" | "formMethod" | "formNoValidate" | "formTarget" | "list" | "max" | "min" | "multiple" | "step";
+export type TextFieldStyle = "automatic" | "plain" | "roundedBorder";
 
 type Shared = {
-  value?: string;
+  /** `text:` binding, controlled. Leave it out and the field keeps its own, from `defaultValue`. */
+  text?: string;
   defaultValue?: string;
-  onValueChange?: (value: string) => void;
-  /** Return in a one-line field: it also ends editing. A vertical field and an editor take Return as a new line. */
-  onSubmit?: (value: string) => void;
+  onTextChange?: (text: string) => void;
+  /** `.disabled(_:)`: looks the same, takes no touches. */
+  disabled?: boolean;
+  /** `.tint(_:)`: caret, handles, selection. */
   tint?: string;
+  /** `.textContentType(_:)`, as the browser's autofill names it. */
+  autoComplete?: string;
+  /** `.keyboardType(_:)`, as the browser's on-screen keyboards name it. */
+  inputMode?: "text" | "email" | "url" | "numeric" | "decimal" | "tel" | "search";
+  /** `.textInputAutocapitalization(_:)`. */
+  autoCapitalize?: "none" | "sentences" | "words" | "characters";
   autoCorrect?: boolean;
+  /** `.onSubmit`: Return, which also ends editing (a vertical field and an editor take it as a new line). */
+  onSubmit?: () => void;
+  /** Off (default on): the glass text-edit menu after a selection is made. The browser's own context menu stays on a secondary click. */
   editMenu?: boolean;
+  name?: string;
+  id?: string;
+  autoFocus?: boolean;
+  onFocus?: () => void;
+  onBlur?: () => void;
+  "aria-label"?: string;
   className?: string;
   style?: CSSProperties;
-  ref?: Ref<FieldElement>;
 };
 
-type Labeled = {
-  placeholder?: string;
+export type TextFieldProps = Shared & {
+  /** The title: the placeholder, unless `prompt` is given, and what's spoken. */
+  title?: string;
+  prompt?: string;
+  /** `axis: .vertical`: grows with its text. */
+  axis?: "horizontal" | "vertical";
+  /** `.lineLimit(n)`, or `.lineLimit(a...b)` as `[a, b]`. */
+  lineLimit?: number | readonly [number, number];
+  textFieldStyle?: TextFieldStyle;
+  /** `LabeledContent(label) { TextField }`: the label, the field beside it. */
   label?: ReactNode;
-  variant?: TextFieldVariant;
 };
 
-export type TextFieldProps = Shared &
-  Labeled &
-  Omit<InputHTMLAttributes<FieldElement>, Owned | NotText> & {
-    axis?: "horizontal" | "vertical";
-    lineLimit?: number | readonly [number, number];
-  };
+export type SecureFieldProps = Shared & Pick<TextFieldProps, "title" | "prompt" | "textFieldStyle" | "label">;
 
-export type SecureFieldProps = Shared & Labeled & Omit<InputHTMLAttributes<HTMLInputElement>, Owned | NotText | "ref">;
+export type TextEditorProps = Shared & {
+  /** `.frame(minHeight:)`. It grows with its text from there, unless `height` fixes it. */
+  minHeight?: number;
+  /** `.frame(height:)`: scrolls inside. */
+  height?: number;
+};
 
-export type TextEditorProps = Omit<Shared, "onSubmit"> &
-  Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, Owned | "ref" | "rows" | "cols"> & {
-    minHeight?: number;
-    height?: number;
-  };
-
-/** How far past the field the handles' clip reaches above and to the sides: only its bottom clips. */
+/** How far outside the field the handles' clip reaches, above and to the sides: only its bottom clips. */
 const CLIP = { top: 60, side: 60 };
 
 type Kind = "field" | "secure" | "multi" | "editor";
 
-type EngineProps = Shared &
-  Labeled &
-  Omit<InputHTMLAttributes<FieldElement>, Owned | NotText> & {
-    kind: Kind;
-    axisLines?: readonly [number, number];
-    minHeight?: number;
-    height?: number;
-  };
-
-function setRef<T>(ref: Ref<T> | undefined, value: T | null) {
-  if (typeof ref === "function") ref(value);
-  else if (ref) (ref as { current: T | null }).current = value;
-}
-
-function Engine(props: EngineProps) {
-  const { kind, placeholder: placeholderProp, axisLines, variant = "automatic", label, value: given, defaultValue = "", onValueChange, onSubmit, tint, autoCorrect, editMenu = true, minHeight, height, className, style, ref: outerRef, onFocus, onBlur, onKeyDown, onChange, onScroll, onPointerDown, onPointerUp, onSelect, readOnly, spellCheck, ...native } = props;
+function Engine({ kind, title, prompt, axisLines, textFieldStyle = "automatic", label, text, defaultValue = "", onTextChange, disabled = false, tint, autoComplete, inputMode, autoCapitalize, autoCorrect, onSubmit, editMenu = true, name, id, autoFocus, onFocus, onBlur, minHeight, height, "aria-label": ariaLabel, className, style }: Shared & { kind: Kind; title?: string; prompt?: string; axisLines?: readonly [number, number]; textFieldStyle?: TextFieldStyle; label?: ReactNode; minHeight?: number; height?: number }) {
   const { scheme } = useGlassSettings();
-  const host = useTextHost();
   const pixel = usePixelScale();
   const colors = COLORS[scheme];
   const [own, setOwn] = useState(defaultValue);
-  const value = given ?? own;
+  const value = text ?? own;
   const root = useRef<HTMLSpanElement>(null);
-  const input = useRef<(HTMLInputElement & HTMLTextAreaElement) | null>(null);
+  const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const caret = useRef<HTMLSpanElement>(null);
+  const clip = useRef<HTMLSpanElement>(null);
   const handleStart = useRef<HTMLSpanElement>(null);
   const handleEnd = useRef<HTMLSpanElement>(null);
   const mirror = useRef<HTMLSpanElement>(null);
-  const discs = useRef<HTMLSpanElement>(null);
   const fill = useRef<HTMLSpanElement>(null);
   const [focused, setFocused] = useState(false);
   const [reveal, setReveal] = useState<number | null>(null);
-  const [menu, setMenu] = useState<MenuAt | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; kind: "selection" | "caret"; below?: boolean } | null>(null);
+  // Its glass is ready from the field's first focus (EditSurface).
   const [armed, setArmed] = useState(false);
   const shownAt = useRef(0);
   const edited = useRef(false);
   const pressed = useRef<{ was: number } | null>(null);
   const last = useRef({ start: -1, end: -1, x: -1, y: -1, value: "" });
-  const labelId = useId();
-  const rounded = variant === "roundedBorder";
+  const rounded = textFieldStyle === "roundedBorder";
   const secure = kind === "secure";
   const vertical = kind === "multi";
   const blocky = vertical || kind === "editor";
-  const placeholder = kind === "editor" ? undefined : (placeholderProp ?? "");
+  const placeholder = prompt ?? title ?? "";
 
+  // (Secure) What's drawn: a disc per character, the revealed one as itself. Its pieces are also where the caret is measured.
   const nodes = useRef<{ pre: Text; a: HTMLElement; mid: Text; b: HTMLElement; post: Text } | null>(null);
 
   const measure = useCallback((start: number, end: number, v: string) => {
@@ -120,7 +118,7 @@ function Engine(props: EngineProps) {
     const n = nodes.current;
     n.pre.data = v.slice(0, start);
     n.mid.data = v.slice(start, end);
-    // A trailing new line needs something on its line to have a place.
+    // (A trailing new line needs something on its line to have a place.)
     n.post.data = `${v.slice(end)}​`;
     const box = m.getBoundingClientRect();
     const ra = n.a.getBoundingClientRect();
@@ -128,86 +126,87 @@ function Engine(props: EngineProps) {
     return { start: { x: ra.left - box.left, y: ra.top - box.top }, end: { x: rb.left - box.left, y: rb.top - box.top }, height: box.height };
   }, []);
 
+  /** The secure field's positions come from its discs, not the mirror. */
   const secureAt = useCallback((i: number) => {
-    const el = discs.current;
-    if (!el) return 0;
-    const child = el.children[i - 1] as HTMLElement | undefined;
+    const host = root.current?.querySelector<HTMLElement>(".glass-input__secure");
+    if (!host) return 0;
+    const child = host.children[i - 1] as HTMLElement | undefined;
     if (!child) return 0;
-    return child.getBoundingClientRect().right - el.getBoundingClientRect().left;
+    return child.getBoundingClientRect().right - host.getBoundingClientRect().left;
   }, []);
 
-  const sync = useCallback(
-    (restart: boolean) => {
-      const el = input.current;
-      const bar = caret.current;
-      const hs = handleStart.current;
-      const he = handleEnd.current;
-      if (!el || !bar || !hs || !he) return;
-      const live = document.activeElement === el;
-      const start = el.selectionStart ?? 0;
-      const end = el.selectionEnd ?? 0;
-      const collapsed = start === end;
-      if (!live) {
-        bar.hidden = true;
-        hs.hidden = he.hidden = true;
-        fill.current?.replaceChildren();
-        last.current.start = -1;
-        return;
+  const sync = useCallback((restart: boolean) => {
+    const el = input.current;
+    const bar = caret.current;
+    if (!el || !bar) return;
+    const live = document.activeElement === el;
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const collapsed = start === end;
+    const hs = handleStart.current!;
+    const he = handleEnd.current!;
+    if (!live) {
+      bar.hidden = true;
+      hs.hidden = he.hidden = true;
+      fill.current?.replaceChildren();
+      last.current.start = -1;
+      return;
+    }
+    const v = el.value;
+    const at = secure
+      ? { start: { x: secureAt(start), y: 0 }, end: { x: secureAt(end), y: 0 } }
+      : measure(start, end, v);
+    if (!at) return;
+    const left = (rounded ? ROUNDED.padX : 0) + (kind === "editor" ? EDITOR.insetX : 0);
+    const topInset = kind === "editor" ? EDITOR.insetY : rounded ? (ROUNDED.height - 22.33) / 2 : 0;
+    const sx = blocky ? 0 : el.scrollLeft;
+    const sy = blocky ? el.scrollTop : 0;
+    const snap = (x: number) => Math.round(x / CARET.snap) * CARET.snap;
+    // UIKit's caret stands 1 pt before the character's edge, no further left than the text view's bounds. (A one-line field's line is the bar's own.)
+    const place = (p: { x: number; y: number }) => [snap(Math.max(p.x + left - sx - CARET.back, kind === "editor" ? left - CARET.back : left)), (blocky ? p.y - CARET.lineAbove - sy : 0) + topInset] as const;
+    if (collapsed) {
+      const [x, y] = place(at.start);
+      bar.style.transform = `translate(${x}px, ${y}px)`;
+      const moved = last.current.start !== start || last.current.value !== v || last.current.x !== x || last.current.y !== y;
+      // Only the first time it's shown waits; afterwards it goes where the text goes, that frame.
+      if (bar.hidden && performance.now() >= shownAt.current) bar.hidden = false;
+      if ((moved || restart) && !bar.hidden) {
+        const blink = bar.getAnimations()[0];
+        if (blink) blink.currentTime = 0;
       }
-      const v = el.value;
-      const at = secure ? { start: { x: secureAt(start), y: 0 }, end: { x: secureAt(end), y: 0 } } : measure(start, end, v);
-      if (!at) return;
-      const left = (rounded ? ROUNDED.padX : 0) + (kind === "editor" ? EDITOR.insetX : 0);
-      const topInset = kind === "editor" ? EDITOR.insetY : rounded ? (ROUNDED.height - 22.33) / 2 : 0;
-      const sx = blocky ? 0 : el.scrollLeft;
-      const sy = blocky ? el.scrollTop : 0;
-      const snap = (x: number) => Math.round(x / CARET.snap) * CARET.snap;
-      // The caret stands 1 pt before the character's edge, no further left than the text view's bounds.
-      const place = (p: { x: number; y: number }) => [snap(Math.max(p.x + left - sx - CARET.back, kind === "editor" ? left - CARET.back : left)), (blocky ? p.y - CARET.lineAbove - sy : 0) + topInset] as const;
-      if (collapsed) {
-        const [x, y] = place(at.start);
-        bar.style.transform = `translate(${x}px, ${y}px)`;
-        const moved = last.current.start !== start || last.current.value !== v || last.current.x !== x || last.current.y !== y;
-        if (bar.hidden && !readOnly && now() >= shownAt.current) bar.hidden = false;
-        if ((moved || restart) && !bar.hidden) {
-          const blink = bar.getAnimations?.()[0];
-          if (blink) blink.currentTime = 0;
-        }
-        last.current.x = x;
-        last.current.y = y;
-        hs.hidden = he.hidden = true;
-      } else {
-        bar.hidden = true;
-        hs.hidden = he.hidden = false;
-        const [x0, y0] = place(at.start);
-        const [x1, y1] = place(at.end);
-        hs.style.transform = `translate(${x0 + CLIP.side}px, ${y0 + CLIP.top}px)`;
-        he.style.transform = `translate(${x1 + CLIP.side}px, ${y1 + CLIP.top}px)`;
-        hs.style.height = he.style.height = `${SELECTION.height}px`;
-        // Drawn: the browser's own selection is the font's height, not the line's, and stops at a line's last glyph.
-        const box = fill.current!;
-        const lines = Math.round((y1 - y0) / LINE) + 1;
-        const right = el.clientWidth - (kind === "editor" ? EDITOR.insetX : rounded ? ROUNDED.padX : 0);
-        while (box.children.length < lines) box.append(document.createElement("span"));
-        while (box.children.length > lines) box.lastChild!.remove();
-        for (let i = 0; i < lines; i++) {
-          const span = box.children[i] as HTMLElement;
-          const a = i === 0 ? x0 : left;
-          const b = i === lines - 1 ? x1 : right;
-          span.style.transform = `translate(${a}px, ${y0 + i * LINE}px)`;
-          span.style.width = `${Math.max(0, b - a)}px`;
-          span.style.height = `${i === lines - 1 ? SELECTION.height : LINE}px`;
-        }
+      last.current.x = x;
+      last.current.y = y;
+      hs.hidden = he.hidden = true;
+    } else {
+      bar.hidden = true;
+      hs.hidden = he.hidden = false;
+      const [x0, y0] = place(at.start);
+      const [x1, y1] = place(at.end);
+      // Handles' clip starts where the field does, so they keep its coordinates.
+      hs.style.transform = `translate(${x0 + CLIP.side}px, ${y0 + CLIP.top}px)`;
+      he.style.transform = `translate(${x1 + CLIP.side}px, ${y1 + CLIP.top}px)`;
+      hs.style.height = he.style.height = `${SELECTION.height}px`;
+      // The fill's ours too: Chrome's `::selection` is the font's height, not the line's, and stops at the last glyph of a line.
+      const host = fill.current!;
+      const lines = Math.round((y1 - y0) / LINE) + 1;
+      const right = el.clientWidth - (kind === "editor" ? EDITOR.insetX : rounded ? ROUNDED.padX : 0);
+      while (host.children.length < lines) host.append(document.createElement("span"));
+      while (host.children.length > lines) host.lastChild!.remove();
+      for (let i = 0; i < lines; i++) {
+        const span = host.children[i] as HTMLElement;
+        const a = i === 0 ? x0 : left, b = i === lines - 1 ? x1 : right;
+        span.style.transform = `translate(${a}px, ${y0 + i * LINE}px)`;
+        span.style.width = `${Math.max(0, b - a)}px`;
+        span.style.height = `${i === lines - 1 ? SELECTION.height : LINE}px`;
       }
-      if (collapsed) fill.current?.replaceChildren();
-      last.current.start = start;
-      last.current.end = end;
-      last.current.value = v;
-    },
-    [blocky, kind, measure, readOnly, rounded, secure, secureAt],
-  );
+    }
+    if (collapsed) fill.current!.replaceChildren();
+    last.current.start = start;
+    last.current.end = end;
+    last.current.value = v;
+  }, [blocky, kind, measure, rounded, secure, secureAt]);
 
-  // A block's height follows its lines at once: rows jump.
+  // A block's height goes with its lines, at once: a row jumps (no animation on iOS).
   const fit = useCallback(() => {
     const el = input.current;
     if (!el || !blocky) return;
@@ -220,7 +219,7 @@ function Engine(props: EngineProps) {
     const n = Math.max(1, Math.round(m.getBoundingClientRect().height / LINE));
     const [low, high] = axisLines ?? [1, Infinity];
     if (kind === "editor") {
-      // Text an editor mounts with lays out at about two thirds of its lines until the first edit, as SwiftUI's first estimate does.
+      // (Text it's mounted with lays out against SwiftUI's first estimate: two thirds of its lines, on 4 sizes tried. The first edit makes it true.)
       const text = edited.current ? n * LINE : (Math.round((n * 2) / 3) * 62) / 3;
       el.style.height = !el.value && minHeight == null ? `${FIELD.empty}px` : `${Math.max(minHeight ?? 0, Math.ceil(text + EDITOR.insetY * 2 - 0.05))}px`;
     } else {
@@ -231,26 +230,27 @@ function Engine(props: EngineProps) {
   useLayoutEffect(() => {
     const el = root.current!;
     if (secure) el.style.setProperty("--input-bullet-spacing", `${bulletSpacing()}px`);
-    el.style.setProperty("--input-selection", selectionFill(tint, scheme, host.surface ?? COLORS[scheme].surface));
+    // The fill is opaque, over what's behind: a row's card, else the page.
+    el.style.setProperty("--input-selection", selectionFill(tint, scheme, el.closest(".list-row") ? CARD[scheme] : COLORS[scheme].surface));
   });
   useLayoutEffect(() => {
     fit();
     sync(false);
+    // The caret stays put when the text is taken away from under it.
   }, [value, fit, sync, reveal, focused]);
 
-  const change = (e: ChangeEvent<FieldElement>) => {
+  const onChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const next = e.target.value;
     edited.current = true;
     if (secure) {
       const ev = e.nativeEvent as InputEvent;
-      const typed = ev.inputType === "insertText" && !ev.isComposing && next.length === value.length + 1;
-      // The first character into an empty field isn't shown; later ones are, for a while.
+      const typed = ev.inputType === "insertText" && next.length === value.length + 1;
+      // The first into an empty field goes at once, the rest show for a while.
       if (typed && value.length > 0) setReveal(e.target.selectionStart != null ? e.target.selectionStart - 1 : null);
       else setReveal(null);
     }
-    if (given === undefined) setOwn(next);
-    onChange?.(e as ChangeEvent<HTMLInputElement & HTMLTextAreaElement>);
-    onValueChange?.(next);
+    if (text === undefined) setOwn(next);
+    onTextChange?.(next);
   };
   useEffect(() => {
     if (reveal == null) return;
@@ -258,85 +258,75 @@ function Engine(props: EngineProps) {
     return () => clearTimeout(t);
   }, [reveal, value]);
 
-  const keepFocus = host.keepFocus;
   useEffect(() => {
     if (!focused) return;
-    const selection = () => {
+    const change = () => {
       if (document.activeElement === input.current) sync(false);
     };
-    document.addEventListener("selectionchange", selection);
-    // On iOS only another field or the end of editing takes the focus: a press on the host's rows, page or bars keeps it.
+    document.addEventListener("selectionchange", change);
+    // A touch outside any field keeps the focus: on iOS only another field or the end of editing takes it.
     const keep = (e: MouseEvent) => {
       const target = e.target as Element;
-      if (!keepFocus.length || root.current?.contains(target)) return;
+      if (target === input.current || target.closest?.(".glass-input-menu, .menu-layer")) return;
       if (target.closest?.("input, textarea, select, [contenteditable]")) return;
-      if (keepFocus.some((r) => r.current?.contains(target))) e.preventDefault();
+      if (target.closest?.(".list, .nav-bar, .nav-page")) e.preventDefault();
     };
     document.addEventListener("mousedown", keep, true);
     return () => {
-      document.removeEventListener("selectionchange", selection);
+      document.removeEventListener("selectionchange", change);
       document.removeEventListener("mousedown", keep, true);
     };
-  }, [focused, sync, keepFocus]);
+  }, [focused, sync]);
 
-  useKeyboardInset(focused, host.scroller);
+  useKeyboardInset(focused, root);
 
-  const focus = (e: FocusEvent<FieldElement>) => {
-    watchClipboard();
+  const focus = () => {
     setArmed(true);
-    shownAt.current = now() + CARET.appearAfter;
+    shownAt.current = performance.now() + CARET.appearAfter;
     setFocused(true);
-    onFocus?.(e as FocusEvent<HTMLInputElement & HTMLTextAreaElement>);
+    onFocus?.();
     setTimeout(() => sync(true), CARET.appearAfter);
   };
-  const blur = (e: FocusEvent<FieldElement>) => {
+  const blur = () => {
     setFocused(false);
     setMenu(null);
     setReveal(null);
-    onBlur?.(e as FocusEvent<HTMLInputElement & HTMLTextAreaElement>);
+    onBlur?.();
     sync(false);
   };
-  const keyDown = (e: KeyboardEvent<FieldElement>) => {
-    onKeyDown?.(e as KeyboardEvent<HTMLInputElement & HTMLTextAreaElement>);
+  const keyDown = (e: KeyboardEvent) => {
     setMenu(null);
     root.current?.removeAttribute("data-touched");
-    if (e.defaultPrevented || e.key !== "Enter" || blocky || e.nativeEvent.isComposing || e.keyCode === 229) return;
-    const el = input.current!;
-    onSubmit?.(el.value);
-    // In a form, Return still submits it (the browser's implicit submission runs after this event), then editing ends.
-    if (el.form) setTimeout(() => el.blur(), 0);
-    else {
+    if (e.key === "Enter" && !blocky && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      el.blur();
+      onSubmit?.();
+      input.current?.blur();
     }
   };
 
   const openMenu = useCallback(() => {
     const el = input.current;
     if (!editMenu || !el || secure) return;
-    const start = el.selectionStart ?? 0;
-    const end = el.selectionEnd ?? 0;
+    const start = el.selectionStart ?? 0, end = el.selectionEnd ?? 0;
     const collapsed = start === end;
-    // A press on the caret where it already was opens its short menu; any other press only moves it.
+    // A press on the caret where it already is opens its own short menu; any other press only moves it.
     if (collapsed && !(pressed.current && pressed.current.was === start)) return;
     const at = measure(start, end, el.value);
     if (!at) return;
+    const page = root.current!.closest<HTMLElement>(".nav-page__scroller, .list[data-standalone]");
     const box = root.current!.getBoundingClientRect();
-    const pageTop = host.scroller?.current?.getBoundingClientRect().top ?? 0;
+    const pageTop = page?.getBoundingClientRect().top ?? 0;
     const sy = blocky ? el.scrollTop : 0;
-    const startY = at.start.y - sy;
-    const endY = at.end.y - sy;
+    const startY = at.start.y - sy, endY = at.end.y - sy;
     const gap = collapsed ? MENU.aboveCaret : MENU.above;
     const above = box.top + startY - pageTop - gap - MENU.height >= MENU.aboveFrom;
     const y = above ? startY - gap - MENU.height : endY + (blocky ? LINE : 22) + MENU.below;
     setMenu({ x: (at.start.x + at.end.x) / 2, y, kind: collapsed ? "caret" : "selection", below: !above });
-  }, [blocky, editMenu, host.scroller, measure, secure]);
+  }, [blocky, editMenu, measure, secure]);
 
-  const scrolled = (e: UIEvent<FieldElement>) => {
-    onScroll?.(e as UIEvent<HTMLInputElement & HTMLTextAreaElement>);
-    sync(false);
-  };
+  const scrolled = () => sync(false);
 
+  // The handles move the selection's ends (the browser's own drag does the rest).
   const dragHandle = (e: ReactPointerEvent<HTMLElement>) => {
     const el = input.current;
     if (!el) return;
@@ -344,17 +334,14 @@ function Engine(props: EngineProps) {
     e.preventDefault();
     e.stopPropagation();
     setMenu(null);
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {}
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
       const p = document.caretPositionFromPoint?.(ev.clientX, ev.clientY);
       if (!p) return;
-      const node = p.offsetNode as Node;
-      if (node !== el && !el.contains(node)) return;
+      const shadowHost = p.offsetNode as Node;
+      if (shadowHost !== el && !el.contains(shadowHost)) return;
       const i = p.offset;
-      const s = el.selectionStart ?? 0;
-      const t = el.selectionEnd ?? 0;
+      const s = el.selectionStart ?? 0, t = el.selectionEnd ?? 0;
       if (which === "start" && i < t) el.setSelectionRange(i, t);
       else if (which === "end" && i > s) el.setSelectionRange(s, i);
       sync(false);
@@ -368,28 +355,19 @@ function Engine(props: EngineProps) {
     window.addEventListener("pointerup", up);
   };
 
-  const pointerDown = (e: ReactPointerEvent<FieldElement>) => {
-    onPointerDown?.(e as ReactPointerEvent<HTMLInputElement & HTMLTextAreaElement>);
+  const pointerDown = () => {
     const el = input.current!;
     setMenu(null);
     pressed.current = document.activeElement === el && el.selectionStart === el.selectionEnd ? { was: el.selectionStart ?? 0 } : null;
   };
-  const pointerUp = (e: ReactPointerEvent<FieldElement>) => {
-    onPointerUp?.(e as ReactPointerEvent<HTMLInputElement & HTMLTextAreaElement>);
+  const pointerUp = () => {
     requestAnimationFrame(() => {
       const el = input.current;
-      // A selection made by touch stands its handles on the window's layer; one made otherwise is clipped by the field.
+      // Handles of a selection made by touch stand on a soft shadow; one made otherwise doesn't.
       if (el && root.current) root.current.toggleAttribute("data-touched", el.selectionStart !== el.selectionEnd);
       openMenu();
     });
   };
-
-  const outerRefLatest = useRef(outerRef);
-  outerRefLatest.current = outerRef;
-  const bindInput = useCallback((el: FieldElement | null) => {
-    input.current = el as HTMLInputElement & HTMLTextAreaElement;
-    setRef(outerRefLatest.current, el);
-  }, []);
 
   const line = kind === "field" ? (value ? FIELD.filled : FIELD.empty) : secure ? (value ? (reveal != null ? FIELD.secureRevealed : FIELD.secureBullets) : FIELD.secureEmpty) : LINE;
   const vars = {
@@ -398,6 +376,7 @@ function Engine(props: EngineProps) {
     "--input-border": colors.border,
     "--input-field": colors.field,
     "--input-hairline": `${1 / pixel}px`,
+    "--input-surface-color": `rgb(${COLORS[scheme].surface.join(",")})`,
     "--input-line": `${blocky ? LINE : line}px`,
     "--input-caret": tint ?? CARET.colorDefault,
     "--input-caret-height": `${secure && reveal == null ? CARET.secureHeight : CARET.height}px`,
@@ -406,56 +385,50 @@ function Engine(props: EngineProps) {
     "--input-menu-sep": scheme === "light" ? "rgba(60, 60, 67, 0.2)" : "rgba(235, 235, 245, 0.2)",
     "--input-menu-disabled": scheme === "light" ? "rgba(60, 60, 67, 0.3)" : "rgba(235, 235, 245, 0.3)",
     "--input-menu-more": scheme === "light" ? "rgba(120, 120, 128, 0.09)" : "rgba(120, 120, 128, 0.24)",
+    ...style,
   } as CSSProperties;
-  const ariaNamed = native["aria-label"] != null || native["aria-labelledby"] != null;
   const fieldProps = {
-    ...native,
-    ref: bindInput,
+    ref: input,
     className: "glass-input__field",
     value,
-    onChange: change,
+    onChange,
     placeholder,
-    readOnly,
+    disabled,
+    name,
+    id,
+    autoFocus,
+    autoComplete,
+    inputMode,
+    autoCapitalize,
     autoCorrect: autoCorrect === false ? "off" : undefined,
-    spellCheck: spellCheck ?? (autoCorrect === false ? false : undefined),
-    "aria-labelledby": label != null && !ariaNamed ? labelId : native["aria-labelledby"],
+    spellCheck: autoCorrect === false ? false : undefined,
+    "aria-label": ariaLabel ?? title,
     onFocus: focus,
     onBlur: blur,
     onKeyDown: keyDown,
     onScroll: scrolled,
     onPointerDown: pointerDown,
     onPointerUp: pointerUp,
-    onSelect: (e: SyntheticEvent<FieldElement>) => {
-      e.stopPropagation();
-      onSelect?.(e as SyntheticEvent<HTMLInputElement & HTMLTextAreaElement>);
-    },
+    onSelect: (e: FormEvent) => e.stopPropagation(),
   };
   const fieldHeight = !blocky ? (rounded ? ROUNDED.height : line) : undefined;
-  const outer = label == null;
+  const padY = rounded && !blocky ? 0 : undefined;
   const body = (
-    <span ref={root} data-kind={kind} data-axis={vertical ? "vertical" : undefined} data-variant={variant} data-focused={focused ? "" : undefined} className={`glass-input${outer && className ? ` ${className}` : ""}`} style={{ ...vars, padding: rounded && vertical ? `${ROUNDED.multiPadY}px ${ROUNDED.multiPadX}px` : undefined, ...(outer ? style : null) }}>
+    <span ref={root} data-kind={kind} data-axis={vertical ? "vertical" : undefined} data-style={textFieldStyle} data-focused={focused ? "" : undefined} data-input="field" className={`glass-input${className ? ` ${className}` : ""}`} style={{ ...vars, padding: rounded && vertical ? `${ROUNDED.multiPadY}px ${ROUNDED.multiPadX}px` : undefined }}>
       <span ref={fill} className="glass-input__fill" aria-hidden="true" />
       {blocky ? (
-        <textarea {...(fieldProps as TextareaHTMLAttributes<HTMLTextAreaElement>)} ref={fieldProps.ref} rows={1} style={kind === "editor" ? { padding: `${EDITOR.insetY}px ${EDITOR.insetX}px`, height: height ?? minHeight } : undefined} />
+        <textarea {...fieldProps} rows={1} style={kind === "editor" ? { padding: `${EDITOR.insetY}px ${EDITOR.insetX}px`, height: height ?? minHeight } : undefined} />
       ) : (
-        <input {...(fieldProps as InputHTMLAttributes<HTMLInputElement>)} ref={fieldProps.ref} type={secure ? "password" : "text"} style={{ height: fieldHeight, lineHeight: rounded ? `${ROUNDED.height}px` : undefined, padding: rounded ? 0 : undefined }} />
+        <input {...fieldProps} type={secure ? "password" : "text"} style={{ height: fieldHeight, lineHeight: rounded ? `${ROUNDED.height}px` : undefined, padding: padY }} />
       )}
       {secure ? (
-        <span ref={discs} className="glass-input__secure" aria-hidden="true" style={{ left: rounded ? ROUNDED.padX : 0, right: rounded ? ROUNDED.padX : 0, lineHeight: rounded ? `${ROUNDED.height}px` : undefined }}>
-          {Array.from(value, (c, i) =>
-            i === reveal ? (
-              <span key={i} className="glass-input__revealed">
-                {c}
-              </span>
-            ) : (
-              <span key={i} className="glass-input__bullet" />
-            ),
-          )}
+        <span className="glass-input__secure" aria-hidden="true" style={{ left: rounded ? ROUNDED.padX : 0, right: rounded ? ROUNDED.padX : 0, lineHeight: rounded ? `${ROUNDED.height}px` : undefined }}>
+          {Array.from(value, (c, i) => (i === reveal ? <span key={i} className="glass-input__revealed">{c}</span> : <span key={i} className="glass-input__bullet" />))}
         </span>
       ) : (
         <span ref={mirror} className="glass-input__mirror" aria-hidden="true" style={kind === "editor" ? { paddingRight: EDITOR.insetX * 2 } : undefined} />
       )}
-      <span className="glass-input__clip" aria-hidden="true" style={{ overflow: blocky ? "hidden" : "visible" }}>
+      <span ref={clip} className="glass-input__clip" aria-hidden="true" style={{ overflow: blocky ? "hidden" : "visible" }}>
         <span ref={caret} className="glass-input__caret" hidden style={{ left: 1, top: 2 }} />
       </span>
       <span className="glass-input__handles" aria-hidden="true" style={{ top: -CLIP.top, left: -CLIP.side, right: -CLIP.side }}>
@@ -464,50 +437,192 @@ function Engine(props: EngineProps) {
       </span>
       {armed && !secure && editMenu ? (
         <>
-          <FieldEditMenu kind="selection" at={menu?.kind === "selection" ? menu : null} input={input} close={() => setMenu(null)} host={root} scroller={host.scroller} readOnly={!!readOnly} />
-          <FieldEditMenu kind="caret" at={menu?.kind === "caret" ? menu : null} input={input} close={() => setMenu(null)} host={root} scroller={host.scroller} readOnly={!!readOnly} />
+          <EditMenu kind="selection" at={menu?.kind === "selection" ? menu : null} input={input} close={() => setMenu(null)} host={root} />
+          <EditMenu kind="caret" at={menu?.kind === "caret" ? menu : null} input={input} close={() => setMenu(null)} host={root} />
         </>
       ) : null}
     </span>
   );
-  if (outer) return body;
+  if (label == null) return body;
   return (
-    <span className={`glass-input-labeled${className ? ` ${className}` : ""}`} style={style}>
-      <span id={labelId} className="glass-input-labeled__label">
-        {label}
-      </span>
+    <span className="glass-input-labeled">
+      <span className="list-text">{label}</span>
       {body}
     </span>
   );
 }
 
-let spacing: number | null = null;
 /** What brings the browser's own password dots to the drawn ones' advance, so a selection and a click agree with what's seen. */
+let spacing: number | null = null;
 const bulletSpacing = () => {
   if (spacing != null || typeof document === "undefined" || !document.fonts?.check("17px Inter")) return spacing ?? 0;
-  const g = document.createElement("canvas").getContext("2d");
-  if (!g) return 0;
+  const g = document.createElement("canvas").getContext("2d")!;
   g.font = "17px Inter";
-  spacing = BULLET.advance - g.measureText("•").width;
+  spacing = BULLET.advance - g.measureText("\u2022").width;
   return spacing;
 };
 
-const linesOf = (lineLimit: TextFieldProps["lineLimit"]): readonly [number, number] | undefined => (lineLimit == null ? undefined : typeof lineLimit === "number" ? [1, lineLimit] : lineLimit);
+/** Text a Cut or Copy on this page put on the clipboard: iOS shows Paste when there's something to paste; the web can only ask (a prompt) unless already allowed. */
+let clipboardFilled = false;
+/** Its text, for Paste where the page can't read the clipboard: no navigator.clipboard outside a secure context (plain http on a LAN address), or the read refused. */
+let clipboardText: string | null = null;
+if (typeof document !== "undefined") {
+  const filled = () => {
+    clipboardFilled = true;
+    const el = document.activeElement;
+    clipboardText = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
+      ? el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0)
+      : String(document.getSelection());
+  };
+  document.addEventListener("copy", filled);
+  document.addEventListener("cut", filled);
+}
+
+/** Touch-down on the chevron to its panel setting off (filmed, the real field). */
+const MORE_OPENS_AFTER = 420;
 
 /**
- * SwiftUI `TextField`: a real `<input>` (a `<textarea>` with `axis="vertical"`), so typing, IME, autofill, undo, forms
- * and selection are the browser's; the caret, the selection and its handles are drawn as iOS draws them.
+ * The text-edit menu: a real glass capsule, its size and place as on iOS, and its chevron's panel: iOS 27.2's chevron has no second row, it morphs the capsule into a menu (Cut, Copy, Paste; AutoFill; Look Up, Translate, Search Web; Share),
+ * gone by a fade on a tap outside, with the selection kept and no capsule back. Cut, Copy, Paste, Select, Select All act on the field. Look Up, Translate and Search Web open the page that does it, in a new tab; Share is the browser's share sheet, off where there is none.
+ * AutoFill is off: a page can't call up the browser's autofill. iOS's Replace needs its speller: not shown, as iOS doesn't when there's nothing to replace with.
  */
+function EditMenu({ kind, at: given, input, close, host }: { kind: "selection" | "caret"; at: { x: number; y: number; kind: "selection" | "caret"; below?: boolean } | null; input: { current: HTMLInputElement | HTMLTextAreaElement | null }; close: () => void; host: { current: HTMLElement | null } }) {
+  const menu = useRef<HTMLDivElement>(null);
+  const [canPaste, setCanPaste] = useState(false);
+  const [gone, setGone] = useState(false);
+  // (A wider capsule by one more item.)
+  const width = kind === "selection" ? MENU.widthSelection : MENU.widthCaret + (canPaste ? MENU.pasteItem : 0);
+  // Going, it stays where it was.
+  const last = useRef(given);
+  if (given) last.current = given;
+  const at = last.current;
+  const [originX, setOriginX] = useState(width / 2);
+  useEffect(() => {
+    if (!given) return;
+    setGone(false);
+    setCanPaste(clipboardFilled);
+    let live = true;
+    void navigator.permissions?.query({ name: "clipboard-read" as PermissionName }).then(async (state) => {
+      if (state.state !== "granted") return;
+      const text = await navigator.clipboard.readText();
+      if (live && text) setCanPaste(true);
+    }).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [given]);
+  useLayoutEffect(() => {
+    if (!given) return;
+    const box = host.current!.getBoundingClientRect();
+    const frame = host.current!.closest<HTMLElement>(".nav-page__scroller, .list[data-standalone]")?.getBoundingClientRect() ?? { left: 0, right: window.innerWidth };
+    const wanted = box.left + given.x - width / 2;
+    const x = Math.max(frame.left + MENU.margin, Math.min(frame.right - MENU.margin - width, wanted)) - box.left;
+    menu.current!.style.transform = `translate(${x}px, ${given.y}px)`;
+    setOriginX(given.x - x);
+  }, [given, host, width]);
+  const act = (what?: () => void) => () => {
+    what?.();
+    close();
+  };
+  const command = (name: "cut" | "copy") => () => {
+    input.current?.focus();
+    document.execCommand(name);
+  };
+  const paste = () => {
+    const insert = (text: string | null) => {
+      if (text === null) return;
+      input.current?.focus();
+      document.execCommand("insertText", false, text);
+    };
+    if (!navigator.clipboard) return insert(clipboardText);
+    void navigator.clipboard.readText().then(insert, () => insert(clipboardText));
+  };
+  const selectAll = () => input.current?.select();
+  const selectWord = () => {
+    const el = input.current!;
+    const v = el.value, i = el.selectionStart ?? 0;
+    const isWord = (c?: string) => !!c && /\S/.test(c);
+    let a = i, b = i;
+    while (isWord(v[a - 1])) a -= 1;
+    while (isWord(v[b])) b += 1;
+    el.setSelectionRange(a, b);
+  };
+  const selected = () => {
+    const el = input.current;
+    return el ? el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0) : "";
+  };
+  const open = (url: (text: string) => string) => () => void window.open(url(encodeURIComponent(selected())), "_blank", "noopener");
+  const lookUp = open((text) => `https://www.google.com/search?q=define+${text}`);
+  const translate = open((text) => `https://translate.google.com/?sl=auto&op=translate&text=${text}`);
+  const searchWeb = open((text) => `https://www.google.com/search?q=${text}`);
+  const share = () => void navigator.share?.({ text: selected() }).catch(() => {});
+  const canShare = typeof navigator !== "undefined" && !!navigator.share;
+  // (A null action: drawn off, takes no tap.)
+  const items: [string, (() => void) | null][] = kind === "selection"
+    ? canPaste
+      ? [["Cut", command("cut")], ["Copy", command("copy")], ["Paste", paste], ["AutoFill", null]]
+      : [["Cut", command("cut")], ["Copy", command("copy")], ["AutoFill", null], ["Look Up", lookUp]]
+    : [["Select", selectWord], ["Select All", selectAll], ...(canPaste ? ([["Paste", paste]] as [string, () => void][]) : []), ["AutoFill", null]];
+  const more: MenuNode[] = [
+    { kind: "group", size: "medium", items: [
+      { kind: "button", title: "Cut", icon: <Scissors size={24} strokeWidth={1.75} />, action: command("cut") },
+      { kind: "button", title: "Copy", icon: <Copy size={24} strokeWidth={1.75} />, action: command("copy") },
+      ...(canPaste ? [{ kind: "button" as const, title: "Paste", icon: <ClipboardPaste size={24} strokeWidth={1.75} />, action: paste }] : []),
+    ] },
+    { kind: "button", title: "AutoFill", icon: <Keyboard size={24} strokeWidth={1.75} />, disabled: true },
+    { kind: "divider" },
+    { kind: "button", title: "Look Up", icon: <Info size={24} strokeWidth={1.75} />, action: lookUp },
+    { kind: "button", title: "Translate", icon: <Languages size={24} strokeWidth={1.75} />, action: translate },
+    { kind: "button", title: "Search Web", icon: <Search size={24} strokeWidth={1.75} />, action: searchWeb },
+    { kind: "divider" },
+    { kind: "button", title: "Share...", icon: <Share size={24} strokeWidth={1.75} />, disabled: !canShare, action: share },
+  ];
+  return (
+    <div ref={menu} className="glass-input-menu" role={given ? "menu" : undefined} aria-hidden={given ? undefined : true} onMouseDown={(e) => e.preventDefault()}>
+      <EditSurface open={!!given} gone={gone} width={width} origin={{ x: originX, y: at?.below === false ? MENU.height : 0 }} after={kind === "caret" ? EDIT_SPRING.caretAfter : 0}>
+        <div className="glass-input-menu__items">
+          {items.map(([label, action], i) => (
+            <span key={label} style={{ display: "contents" }}>
+              {i ? <span className="glass-input-menu__sep" /> : null}
+              <button className="glass-input-menu__item" role="menuitem" aria-disabled={action ? undefined : true} tabIndex={given && action ? 0 : -1} onClick={action ? act(action) : undefined}>{label}</button>
+            </span>
+          ))}
+          {kind === "selection" ? (
+            <>
+              <span style={{ flex: 1 }} />
+              <MenuAnchor items={more} align="trailing" anchor={menu} openAfter={MORE_OPENS_AFTER} keepFocus fadeOut aria-label="More" onMorph={() => {
+                setGone(true);
+                close();
+              }}>
+                {(source) => (
+                  <button {...source} type="button" className="glass-input-menu__more" role="menuitem" aria-label="More" tabIndex={given ? 0 : -1}>
+                    <ChevronRight size={22} />
+                  </button>
+                )}
+              </MenuAnchor>
+            </>
+          ) : null}
+        </div>
+      </EditSurface>
+    </div>
+  );
+}
+
+const linesOf = (lineLimit: TextFieldProps["lineLimit"]): readonly [number, number] | undefined => (lineLimit == null ? undefined : typeof lineLimit === "number" ? [1, lineLimit] : lineLimit);
+
+/** SwiftUI's `TextField`: a real `<input>` (or a `<textarea>`, `axis: "vertical"`), so typing, IME, autofill, undo and selection are the browser's; the caret and the handles are drawn. */
 export function TextField({ axis, lineLimit, ...props }: TextFieldProps) {
   return axis === "vertical" ? <Engine {...props} kind="multi" axisLines={linesOf(lineLimit)} /> : <Engine {...props} kind="field" />;
 }
 
-/** SwiftUI `SecureField`: a real password input for the password manager; discs and the last character typed are drawn over it. */
+/** SwiftUI's `SecureField`: a real password input, for its password manager and its protections; discs and the last character typed are drawn over it. */
 export function SecureField(props: SecureFieldProps) {
-  return <Engine autoCorrect={false} {...(props as EngineProps)} kind="secure" />;
+  return <Engine autoCorrect={false} {...props} kind="secure" />;
 }
 
-/** SwiftUI `TextEditor`: a real `<textarea>` with the text view's insets. */
+/** SwiftUI's `TextEditor`: a real `<textarea>` with UITextView's insets. */
 export function TextEditor({ minHeight, height, ...props }: TextEditorProps) {
-  return <Engine {...(props as EngineProps)} kind="editor" minHeight={minHeight} height={height} />;
+  return <Engine {...props} kind="editor" minHeight={minHeight} height={height} />;
 }
+
+export { useKeyboardInset };

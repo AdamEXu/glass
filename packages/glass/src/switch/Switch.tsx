@@ -1,33 +1,36 @@
 "use client";
 
-import { type AriaAttributes, type CSSProperties, type PointerEvent, type ReactNode, useCallback, useId, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type PointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { setThumbField, thumbFilter } from "../engine/thumbLens";
 import { type Rehearsal, rehearse, touched, WARM } from "../engine/warmup";
-import { globalId } from "../internal/ids";
-import { useListRow } from "../list/row-context";
-import { labelColor } from "../internal/primitive";
-import { fallbackStyle } from "../internal/fallback";
-import { useReducedMotion } from "../internal/media";
-import { useGlassRender, useGlassSettings, useIdiom } from "../internal/settings";
-import { now } from "../internal/testing";
+import { useGlassSettings } from "../GlassProvider";
 import { GAIN_SCALE, MAP_SCALE, SWITCH_FROST_BOX, SWITCH_FROST_PAD, SWITCH_LENS_BOX, SWITCH_LENS_PAD, SWITCH_OPTICS, SWITCH_SHADE_BOX, switchMaps, type SwitchMaps } from "./lens";
 import { PAD_SWITCH_PHYSICS, SWITCH_PHYSICS, SWITCH_SIZE, SWITCH_TRAVEL, type SwitchFrame, SwitchPhysics } from "./physics";
+import "./switch.css";
 
+/** UISwitch's colours: its on green per scheme (a `.tint` replaces it), its off fill. */
 export const SWITCH_COLORS = {
-  light: { on: "rgb(52, 199, 89)", off: "rgba(60, 60, 67, 0.3)" },
-  dark: { on: "rgb(48, 209, 88)", off: "rgba(235, 235, 245, 0.3)" },
+  light: { on: "rgb(52, 199, 89)", off: "rgba(60, 60, 67, 0.3)", label: "#000" },
+  dark: { on: "rgb(48, 209, 88)", off: "rgba(235, 235, 245, 0.3)", label: "#fff" },
 };
 
-export type SwitchProps = AriaAttributes & {
-  checked?: boolean;
-  defaultChecked?: boolean;
-  /** Runs when the finger lifts, never during a drag. */
-  onCheckedChange?: (checked: boolean) => void;
+export type ToggleProps = {
+  /** SwiftUI `isOn`: a controlled value. Leave it out and the switch keeps its own, from `defaultOn`. */
+  isOn?: boolean;
+  defaultOn?: boolean;
+  /** Runs on release, like `Binding.set`: never during a drag. */
+  onChange?: (isOn: boolean) => void;
+  /** SwiftUI `.tint(_:)`: any CSS colour, for the on state. */
   tint?: string;
+  /** SwiftUI `.disabled(_:)`. */
   disabled?: boolean;
-  name?: string;
-  /** A label before the switch: the two spread across the row, as in a list. */
+  /** The label (SwiftUI's), drawn at the leading edge with the switch at the trailing one. */
   children?: ReactNode;
+  /** SwiftUI `.labelsHidden()`: the label is only spoken. */
+  labelsHidden?: boolean;
+  /** The device whose feel to match: the look is the same on all, but an iPad's pan has a gate (physics.ts). */
+  idiom?: "phone" | "pad" | "duo";
+  "aria-label"?: string;
   id?: string;
   className?: string;
   style?: CSSProperties;
@@ -40,42 +43,34 @@ const FROST_MASK = `url("data:image/svg+xml,${encodeURIComponent(
 
 const LENS_CLIP = `inset(${SWITCH_LENS_PAD}px round ${SWITCH_SIZE.liftedHeight / 2}px)`;
 
-/** Past this a reduced-motion press is a swipe to that side, not a toggle. */
-const STILL_SWIPE = 10;
-
 const trackX = (track: number) => -567 * (1 - track);
 
-/** Chrome draws a scaled-down layer's displacement weaker than its scale accounts for, by about scale^1.8. */
+/** See paint: how much more than its scale Chrome weakens a shrunk lens's displacement. */
 const CHROME_SHRINK = 1.8;
 
-type Layers = { on: HTMLElement | null; fill: HTMLElement | null; lens: HTMLElement | null; frost: HTMLElement | null; shade: HTMLElement | null; standin?: HTMLElement | null };
+/** The switch's layers. */
+type Layers = { on: HTMLElement | null; fill: HTMLElement | null; lens: HTMLElement | null; frost: HTMLElement | null; shade: HTMLElement | null };
 
-function paint(frame: SwitchFrame, { on, fill, lens, frost, shade, standin }: Layers, filterUrl: string | null) {
+/** The switch's look at a frame of its physics, written straight to its layers (no React in the loop). */
+function paint(frame: SwitchFrame, { on, fill, lens, frost, shade }: Layers, filterUrl: string | null) {
   const { thumbWidth, thumbHeight, inset, height: H, liftedWidth, liftedHeight } = SWITCH_SIZE;
   const cx = inset + thumbWidth / 2 + frame.x;
   const cy = H / 2;
   if (on) on.style.transform = `translateX(${trackX(frame.track).toFixed(3)}px)`;
   const up = frame.glass > 0 && !!filterUrl;
-  const frosted = frame.glass > 0 && !filterUrl && !!standin;
-  const thumb = `translate(${(cx - thumbWidth / 2).toFixed(3)}px, ${(cy - thumbHeight / 2).toFixed(3)}px) scale(${(frame.width / thumbWidth).toFixed(4)}, ${(frame.height / thumbHeight).toFixed(4)})`;
   if (fill) {
-    fill.style.transform = thumb;
-    // Until the lens's maps arrive the thumb stays solid: it never shows a raw backdrop.
-    fill.style.opacity = up || frosted ? String(Math.min(1, Math.max(0, 1 - frame.glass))) : "1";
+    fill.style.transform = `translate(${(cx - thumbWidth / 2).toFixed(3)}px, ${(cy - thumbHeight / 2).toFixed(3)}px) scale(${(frame.width / thumbWidth).toFixed(4)}, ${(frame.height / thumbHeight).toFixed(4)})`;
+    // No lens yet (its maps on their way): the thumb stays solid, it never shows a raw backdrop.
+    fill.style.opacity = up ? String(Math.min(1, Math.max(0, 1 - frame.glass))) : "1";
   }
-  if (standin) {
-    standin.style.display = frosted ? "" : "none";
-    if (frosted) {
-      standin.style.transform = thumb;
-      standin.style.opacity = String(Math.min(1, Math.max(0, frame.glass)));
-    }
-  }
-  // The lens's frame sits on iOS's pixel grid: a sixth of a pt up and left of the thumb's center at 3x, down at 2x.
+  // The lens's frame sits on the pixel grid: a sixth of a pt up and left of the thumb's center on @3x, down on @2x.
   const three = typeof window !== "undefined" && window.devicePixelRatio >= 2.5;
   const lx = cx - (three ? 0.17 : 0);
   const ly = cy + (three ? -0.16 : 0.17);
   const sx = (frame.width / liftedWidth).toFixed(4);
   const sy = (frame.height / liftedHeight).toFixed(4);
+  // Chrome draws a scaled-down layer's displacement weaker than its scale accounts for: ~scale^1.8 of the map's pt at .62-.88 (swl-field-settle-off, -press-off:
+  // the same small map read back .81 at .87, .66 at .78, .5 at .70; iOS's field keeps its pt). Hence the strength.
   const scale = (frame.width / liftedWidth + frame.height / liftedHeight) / 2;
   if (up) setThumbField(filterUrl!, MAP_SCALE, scale ** -CHROME_SHRINK, frame.overshoot, frame.width / liftedWidth, frame.height / liftedHeight, frame.small);
   if (lens) {
@@ -90,7 +85,7 @@ function paint(frame: SwitchFrame, { on, fill, lens, frost, shade, standin }: La
     }
   }
   if (frost) {
-    // The layer's scale scales its backdrop blur too, and iOS's radius is in screen pt.
+    // The layer's scale scales its backdrop blur too: iOS's radius is on the screen (as the Slider's).
     const sigma = (frame.frost * SWITCH_PHYSICS.frostSigma * 2 * liftedWidth * liftedHeight) / (frame.width * liftedHeight + frame.height * liftedWidth);
     if (!up || sigma < 0.05) {
       frost.style.display = "none";
@@ -113,13 +108,16 @@ function paint(frame: SwitchFrame, { on, fill, lens, frost, shade, standin }: La
   }
 }
 
+/** The one filter every switch's lens uses, per scheme and display space. */
 function sharedFilter(maps: SwitchMaps, scheme: "light" | "dark"): string {
   const { width, height, bleed } = SWITCH_LENS_BOX;
-  return thumbFilter({ id: globalId(`glass-switch-lens-${scheme}`), defsClass: "glass-switch__defs", width, height, bleed, maps, mapScale: MAP_SCALE, gainScale: GAIN_SCALE, soft: SWITCH_OPTICS.soft });
+  return thumbFilter({ id: `glass-switch-lens-${scheme}`, defsClass: "glass-switch__defs", width, height, bleed, maps, mapScale: MAP_SCALE, gainScale: GAIN_SCALE, soft: SWITCH_OPTICS.soft });
 }
 
+/** A switch nobody sees, through a touch (engine/warmup.ts). */
+
 function warmFrame(u: number): SwitchFrame {
-  // Four phases: lifting in place; moving across, stretched and off the pixel grid; held lifted; letting go and frosting.
+  // u 0..1: lifting in place; moving across, stretched and off the grid; held exactly lifted; letting go and frosting.
   const phase = Math.min(3, Math.floor(u * 4));
   const t = u * 4 - phase;
   const { thumbWidth, thumbHeight, liftedWidth, liftedHeight } = SWITCH_SIZE;
@@ -169,21 +167,15 @@ function rehearsal(url: string, shade: string): Rehearsal {
 }
 
 /**
- * iOS's switch (the same size on every device and control size), as a `<button role="switch">`. Under a finger the thumb is a
- * clear glass droplet that refracts the track and whatever is behind it; the value changes when the finger lifts.
+ * Replica of SwiftUI's `Toggle` in the default switch style on iOS 27.2 (a `UISwitch`: same size on every device and at
+ * every control size), as a real `<button role="switch">`. Under a finger the thumb is a clear glass droplet that refracts the
+ * track and whatever is behind it; the value changes on release (physics.ts).
  */
-export function Switch({ checked, defaultChecked = false, onCheckedChange, tint, disabled = false, name, children, id, className, style, ...aria }: SwitchProps) {
-  const labelId = useId();
-  const listRow = useListRow();
-  const labelled = children != null;
-  const { scheme, tintAmount } = useGlassSettings();
-  const idiom = useIdiom();
-  const render = useGlassRender();
-  const live = render === "glass";
-  const still = useReducedMotion();
+export function Toggle({ isOn, defaultOn = false, onChange, tint, disabled = false, children, labelsHidden = false, idiom = "phone", className, style, id, "aria-label": ariaLabel }: ToggleProps) {
+  const { scheme } = useGlassSettings();
   const colors = SWITCH_COLORS[scheme];
-  const [own, setOwn] = useState(defaultChecked);
-  const value = checked ?? own;
+  const [own, setOwn] = useState(defaultOn);
+  const value = isOn ?? own;
 
   const physics = useRef<SwitchPhysics | null>(null);
   const onRef = useRef<HTMLSpanElement>(null);
@@ -191,45 +183,42 @@ export function Switch({ checked, defaultChecked = false, onCheckedChange, tint,
   const lensRef = useRef<HTMLSpanElement>(null);
   const frostRef = useRef<HTMLSpanElement>(null);
   const shadeRef = useRef<HTMLSpanElement>(null);
-  const standinRef = useRef<HTMLSpanElement>(null);
-  const layers = (): Layers => ({ on: onRef.current, fill: fillRef.current, lens: lensRef.current, frost: frostRef.current, shade: shadeRef.current, standin: standinRef.current });
+  const layers = (): Layers => ({ on: onRef.current, fill: fillRef.current, lens: lensRef.current, frost: frostRef.current, shade: shadeRef.current });
   const frameRef = useRef(0);
-  const [loaded, setMaps] = useState<SwitchMaps | null>(null);
-  const maps = live ? loaded : null;
+  const [maps, setMaps] = useState<SwitchMaps | null>(null);
   const filterUrlRef = useRef<string | null>(null);
   useLayoutEffect(() => {
     filterUrlRef.current = maps ? sharedFilter(maps, scheme) : null;
     if (maps && !disabled && filterUrlRef.current) rehearse(rehearsal(filterUrlRef.current, maps.shade[scheme]));
   }, [maps, scheme, disabled]);
-  const changeRef = useRef(onCheckedChange);
+  const changeRef = useRef(onChange);
   const valueRef = useRef(value);
   useLayoutEffect(() => {
-    changeRef.current = onCheckedChange;
+    changeRef.current = onChange;
     valueRef.current = value;
   });
   const pointer = useRef<number | null>(null);
-  /** What the finger chose, until the value says so: a controlled `checked` that refuses it sends the thumb back. */
+  /** What the finger chose, until the value says so (a controlled `isOn` that refuses leaves it: then the thumb goes back). */
   const chosenRef = useRef<boolean | null>(null);
   const params = idiom === "pad" ? PAD_SWITCH_PHYSICS : SWITCH_PHYSICS;
 
   useEffect(() => {
-    if (!live) return;
-    let mounted = true;
+    let live = true;
     switchMaps().then(
-      (next) => mounted && setMaps(next),
+      (next) => live && setMaps(next),
       () => undefined,
     );
     return () => {
-      mounted = false;
+      live = false;
     };
-  }, [live]);
+  }, []);
 
   const drive = useCallback(() => {
     if (frameRef.current) return;
-    const tick = (time: number) => {
+    const tick = (now: number) => {
       const sim = physics.current;
       if (!sim) return;
-      const frame = sim.advance(time);
+      const frame = sim.advance(now);
       const chosen = sim.takeChoice();
       if (chosen !== null) {
         chosenRef.current = chosen;
@@ -237,7 +226,8 @@ export function Switch({ checked, defaultChecked = false, onCheckedChange, tint,
         changeRef.current?.(chosen);
       }
       paint(frame, layers(), filterUrlRef.current);
-      if (sim.settled && sim.value !== valueRef.current) sim.setState(valueRef.current, time);
+      // A controlled `isOn` that refused the finger's choice: it slides back.
+      if (sim.settled && sim.value !== valueRef.current) sim.setState(valueRef.current, now);
       else if (sim.settled) {
         frameRef.current = 0;
         physics.current = null;
@@ -257,148 +247,122 @@ export function Switch({ checked, defaultChecked = false, onCheckedChange, tint,
   );
 
   const ensure = useCallback(() => {
-    if (!physics.current) physics.current = new SwitchPhysics(value, now(), params);
+    if (!physics.current) physics.current = new SwitchPhysics(value, performance.now(), params);
     return physics.current;
   }, [value, params]);
 
-  // A value that changed with no finger (the keyboard, `checked` from outside) slides there.
+  // The value changed with no finger (the keyboard, `isOn` from code): it slides there.
   const shown = useRef(value);
   useLayoutEffect(() => {
     if (shown.current === value) return;
     shown.current = value;
-    if (still) {
-      chosenRef.current = null;
-      cancelAnimationFrame(frameRef.current);
-      frameRef.current = 0;
-      physics.current = null;
-      return;
-    }
     if (chosenRef.current === value) {
       chosenRef.current = null;
       return;
     }
-    const time = now();
-    (physics.current ??= new SwitchPhysics(!value, time, params)).setState(value, time);
+    const now = performance.now();
+    (physics.current ??= new SwitchPhysics(!value, now, params)).setState(value, now);
     drive();
-  }, [value, drive, params, still]);
+  }, [value, drive, params]);
 
+  // Rest: the layers as the value says, whenever nothing is moving them.
   const rest: SwitchFrame = { x: value ? SWITCH_TRAVEL : 0, width: SWITCH_SIZE.thumbWidth, height: SWITCH_SIZE.thumbHeight, glass: 0, frost: 0, overshoot: 0, small: 0, track: value ? 1 : 0 };
   useLayoutEffect(() => {
     if (!physics.current) paint(rest, layers(), null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
-  const startX = useRef(0);
   const handlers = disabled
     ? {}
-    : still
-      ? {
-          onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
-            if (event.button !== 0 || pointer.current !== null) return;
-            pointer.current = event.pointerId;
-            startX.current = event.clientX;
-            try {
-              event.currentTarget.setPointerCapture(event.pointerId);
-            } catch {
-              // Synthetic events have no pointer to capture.
-            }
-          },
-          onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
-            if (event.pointerId !== pointer.current) return;
-            pointer.current = null;
-            const dx = event.clientX - startX.current;
-            const next = Math.abs(dx) > STILL_SWIPE ? dx > 0 : !valueRef.current;
-            if (next === valueRef.current) return;
-            setOwn(next);
-            changeRef.current?.(next);
-          },
-          onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => {
-            if (event.pointerId === pointer.current) pointer.current = null;
-          },
-        }
-      : {
-          onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
-            if (event.button !== 0 || pointer.current !== null) return;
-            pointer.current = event.pointerId;
-            touched();
-            try {
-              event.currentTarget.setPointerCapture(event.pointerId);
-            } catch {
-              // Synthetic events have no pointer to capture.
-            }
-            ensure().input(event.timeStamp, event.clientX, "began");
-            drive();
-          },
-          onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
-            if (event.pointerId !== pointer.current) return;
-            physics.current?.input(event.timeStamp, event.clientX, "moved");
-          },
-          onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
-            if (event.pointerId !== pointer.current) return;
-            pointer.current = null;
-            physics.current?.input(event.timeStamp, event.clientX, "ended");
-          },
-          onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => {
-            if (event.pointerId !== pointer.current) return;
-            pointer.current = null;
-            physics.current?.input(event.timeStamp, event.clientX, "cancelled");
-          },
-        };
+    : {
+        onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
+          if (event.button !== 0 || pointer.current !== null) return;
+          pointer.current = event.pointerId;
+          touched();
+          try {
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } catch {
+            // Synthetic events have no pointer to capture.
+          }
+          ensure().input(event.timeStamp, event.clientX, "began");
+          drive();
+        },
+        onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
+          if (event.pointerId !== pointer.current) return;
+          physics.current?.input(event.timeStamp, event.clientX, "moved");
+        },
+        onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
+          if (event.pointerId !== pointer.current) return;
+          pointer.current = null;
+          physics.current?.input(event.timeStamp, event.clientX, "ended");
+        },
+        onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => {
+          if (event.pointerId !== pointer.current) return;
+          pointer.current = null;
+          physics.current?.input(event.timeStamp, event.clientX, "cancelled");
+        },
+      };
 
+  const initial = (
+    <>
+      <span className="glass-switch__track" aria-hidden="true">
+        <span className="glass-switch__clip">
+          <span ref={onRef} className="glass-switch__on" style={{ transform: `translateX(${trackX(value ? 1 : 0)}px)` }} />
+        </span>
+      </span>
+      <span
+        ref={lensRef}
+        className="glass-switch__lens"
+        aria-hidden="true"
+        style={{ display: "none", width: SWITCH_LENS_BOX.width, height: SWITCH_LENS_BOX.height, clipPath: LENS_CLIP }}
+      />
+      <span
+        ref={frostRef}
+        className="glass-switch__lens"
+        aria-hidden="true"
+        style={{ display: "none", width: SWITCH_FROST_BOX.width, height: SWITCH_FROST_BOX.height, maskImage: FROST_MASK, WebkitMaskImage: FROST_MASK, maskSize: "100% 100%" }}
+      />
+      <span
+        ref={shadeRef}
+        className="glass-switch__lens"
+        aria-hidden="true"
+        style={{ display: "none", width: SWITCH_SHADE_BOX.width, height: SWITCH_SHADE_BOX.height, backgroundImage: maps ? `url(${maps.shade[scheme]})` : undefined, backgroundSize: "100% 100%" }}
+      />
+      <span ref={fillRef} className="glass-switch__fill" aria-hidden="true" style={{ transform: `translate(${SWITCH_SIZE.inset + (value ? SWITCH_TRAVEL : 0)}px, ${SWITCH_SIZE.inset}px)` }} />
+    </>
+  );
+
+  const label = children != null && !labelsHidden ? children : null;
   return (
     <span
       className={`glass-switch${className ? ` ${className}` : ""}`}
       data-scheme={scheme}
+      data-labelled={label ? "" : undefined}
       data-on={value || undefined}
-      data-labelled={labelled ? "" : undefined}
-      style={{ ["--switch-on" as string]: tint ?? colors.on, ["--switch-off" as string]: colors.off, ...(labelled ? { color: labelColor(scheme) } : null), ...style }}
+      style={{ ["--switch-on" as string]: tint ?? colors.on, ["--switch-off" as string]: colors.off, color: colors.label, ...style }}
     >
-      {labelled ? (
-        <span id={labelId} className="glass-switch__label">
-          {children}
-        </span>
-      ) : null}
+      {label ? <span className="glass-switch__label">{label}</span> : null}
       <button
-        aria-labelledby={labelled && !aria["aria-label"] ? labelId : undefined}
-        {...aria}
         type="button"
         id={id}
         role="switch"
         aria-checked={value}
+        aria-label={ariaLabel ?? (typeof children === "string" ? children : undefined)}
         disabled={disabled}
         className="glass-switch__control"
-        onPointerDownCapture={listRow?.claim}
         onClick={(event) => {
-          // A pointer's release is handled by the physics; this is the keyboard and assistive technology.
+          // The pointer's release is the action; this is the keyboard and assistive technology.
           if (event.detail !== 0) return;
           const next = !value;
           setOwn(next);
-          onCheckedChange?.(next);
+          onChange?.(next);
         }}
         {...handlers}
       >
-        <span className="glass-switch__track" aria-hidden="true">
-          <span className="glass-switch__clip">
-            <span ref={onRef} className="glass-switch__on" style={{ transform: `translateX(${trackX(value ? 1 : 0)}px)` }} />
-          </span>
-        </span>
-        <span ref={lensRef} className="glass-switch__lens" aria-hidden="true" style={{ display: "none", width: SWITCH_LENS_BOX.width, height: SWITCH_LENS_BOX.height, clipPath: LENS_CLIP }} />
-        <span
-          ref={frostRef}
-          className="glass-switch__lens"
-          aria-hidden="true"
-          style={{ display: "none", width: SWITCH_FROST_BOX.width, height: SWITCH_FROST_BOX.height, maskImage: FROST_MASK, WebkitMaskImage: FROST_MASK, maskSize: "100% 100%" }}
-        />
-        <span
-          ref={shadeRef}
-          className="glass-switch__lens"
-          aria-hidden="true"
-          style={{ display: "none", width: SWITCH_SHADE_BOX.width, height: SWITCH_SHADE_BOX.height, backgroundImage: maps ? `url(${maps.shade[scheme]})` : undefined, backgroundSize: "100% 100%" }}
-        />
-        {render === "frost" ? <span ref={standinRef} className="glass-switch__fill glass-switch__standin" aria-hidden="true" style={{ display: "none", ...fallbackStyle("frost", "clear", scheme, tintAmount, undefined, SWITCH_SIZE.thumbHeight) }} /> : null}
-        <span ref={fillRef} className="glass-switch__fill" aria-hidden="true" style={{ transform: `translate(${SWITCH_SIZE.inset + (value ? SWITCH_TRAVEL : 0)}px, ${SWITCH_SIZE.inset}px)` }} />
+        {initial}
       </button>
-      {name !== undefined && value && !disabled ? <input type="hidden" name={name} value="on" /> : null}
     </span>
   );
 }
+
+export const Switch = Toggle;

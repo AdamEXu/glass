@@ -2,20 +2,25 @@
 
 import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { GlassEffect } from "../internal/primitive";
+import { GlassEffect } from "../GlassEffect";
 import type { BarLayout } from "./layout";
 import { INK, MINIMIZED } from "./metrics";
 
-/** Sampled on iOS: the selected tab's icon over the minimized circle's glass. */
+/** The selected tab's icon in its circle: the bar's ink over that small glass (sampled on iOS, light and dark). */
 const CIRCLE_INK = { light: "rgb(0, 134, 252)", dark: "rgb(35, 180, 255)" };
-import { springProgress, springSettled } from "../engine/spring";
-import { now as clock } from "../internal/testing";
-import { useReducedMotion } from "../internal/media";
+import { springProgress, springSettled } from "./spring";
 import type { TabBarMinimizeBehavior } from "./TabView";
 import type { Rect } from "./tapAnimation";
 
 type Spring = { response: number; damping: number; delay: number };
 
+/**
+ * Whether the bar is minimized, from the scrolling of the content under it
+ * (`.tabBarMinimizeBehavior`): onScrollDown minimizes once the content has
+ * scrolled MINIMIZED.minimizeTravel pt down and expands only at the top (see
+ * below); onScrollUp minimizes after MINIMIZED.scrollThreshold pt up and
+ * expands as far back down. `automatic` and `never` don't.
+ */
 export function useScrollMinimize(content: RefObject<HTMLElement | null>, behavior: TabBarMinimizeBehavior) {
   const [minimized, setMinimized] = useState(false);
   const enabled = behavior === "onScrollDown" || behavior === "onScrollUp";
@@ -26,8 +31,11 @@ export function useScrollMinimize(content: RefObject<HTMLElement | null>, behavi
     let travel = 0;
     let expandTimer = 0;
     const down = behavior === "onScrollDown";
-    // iOS expands an onScrollDown bar only when the content overscrolls its top, never on scrolling back up short
-    // of it. A browser scroller doesn't overscroll, so reaching the top moving up, or a further pull there, stands in.
+    // iOS 27.2 (.onScrollDown) minimizes after ~31 pt of scrolling down, and expands only when the content
+    // overscrolls its top: at the bounce's turn, ~90 ms after it reaches the top moving up. Scrolling back up
+    // anywhere short of the top leaves the bar minimized, however far or fast (GlassDemo -trace with the
+    // scroll offset, frames/audit/gestures/expand-rule{,2,3}). A browser scroller doesn't overscroll: reaching
+    // the top moving up, or a further pull at the top, stands for it.
     const expandSoon = () => {
       window.clearTimeout(expandTimer);
       expandTimer = window.setTimeout(() => setMinimized(false), MINIMIZED.expandAtTop);
@@ -38,6 +46,7 @@ export function useScrollMinimize(content: RefObject<HTMLElement | null>, behavi
       const before = last.get(target) ?? top;
       last.set(target, top);
       const delta = top - before;
+      // Accumulate travel in one direction; a reversal starts over.
       travel = Math.sign(delta) === Math.sign(travel) ? travel + delta : delta;
       if (!down) {
         if (top <= 0) setMinimized(true);
@@ -51,6 +60,7 @@ export function useScrollMinimize(content: RefObject<HTMLElement | null>, behavi
         setMinimized(true);
       }
     };
+    // A pull past the top (a wheel or a touch moving content down while it is already there).
     const atTop = (event: Event) => {
       let node = event.target as HTMLElement | null;
       while (node && node !== element && !(node.scrollHeight > node.clientHeight && getComputedStyle(node).overflowY !== "visible")) node = node.parentElement;
@@ -81,26 +91,21 @@ export function useScrollMinimize(content: RefObject<HTMLElement | null>, behavi
   return [enabled && minimized, setMinimized] as const;
 }
 
-/** 0 expanded, 1 minimized. */
+/** Minimize progress (0 expanded, 1 minimized) of the bar and of the accessory's x/width and y. */
 export type MinimizeProgress = { bar: number; x: number; y: number };
 
 type Channel = { from: number; to: number; start: number; spring: Spring };
 
+/** Springs each channel toward `minimized`, from wherever it is when the target changes. */
 export function useMinimizeProgress(minimized: boolean): MinimizeProgress {
   const target = minimized ? 1 : 0;
   const channels = useRef<Record<keyof MinimizeProgress, Channel> | null>(null);
   const [progress, setProgress] = useState<MinimizeProgress>({ bar: target, x: target, y: target });
-  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
-    if (reducedMotion) {
-      channels.current = null;
-      setProgress({ bar: target, x: target, y: target });
-      return;
-    }
     const value = (channel: Channel, time: number) =>
       channel.from + (channel.to - channel.from) * springProgress(time - channel.start, channel.spring.response, channel.spring.damping);
-    const time = clock();
+    const time = performance.now();
     if (!channels.current) {
       const rest = (spring: Spring): Channel => ({ from: target, to: target, start: -Infinity, spring });
       channels.current = { bar: rest(MINIMIZED.bar), x: rest(MINIMIZED.minimize.x), y: rest(MINIMIZED.minimize.y) };
@@ -129,7 +134,7 @@ export function useMinimizeProgress(minimized: boolean): MinimizeProgress {
     return () => cancelAnimationFrame(frame);
     // Only a new target restarts the springs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [minimized, reducedMotion]);
+  }, [minimized]);
 
   return progress;
 }
@@ -143,6 +148,7 @@ const lerpRect = (a: Rect, b: Rect, t: number): Rect => ({
   height: lerp(a.height, b.height, t),
 });
 
+/** Where the minimized pieces sit in a screen of this size. */
 export function minimizedFrames(screen: { width: number; height: number }, search: boolean) {
   const { circle, inset, gap, accessoryHeight } = MINIMIZED;
   const y = screen.height - inset - circle;
@@ -154,16 +160,18 @@ export function minimizedFrames(screen: { width: number; height: number }, searc
   return { selected, search: searchCircle, accessory };
 }
 
+/** The bar's glass on its way into the selected tab's circle, and how much of it and of its ink shows. */
 export function barMinimizeState(bar: BarLayout, screen: { width: number; height: number }, m: number) {
   const circle = minimizedFrames(screen, false).selected;
   return {
     rect: lerpRect(bar.platter, circle, clamp01(m)),
+    // The titles and icons go first; the glass hands over to the circle's own as it arrives.
     inkAlpha: clamp01(1 - m / 0.35),
     glassAlpha: clamp01(1 - (m - 0.55) / 0.35),
   };
 }
 
-// Glass keeps its laid-out size and moves by transform: resizing it changes its filter, which redraws every filter on the page.
+/** Scale and translate a fixed-size piece of glass (`base`, laid out at `origin`) onto `rect`. */
 function placed(origin: Rect, rect: Rect): CSSProperties {
   const sx = rect.width / origin.width;
   const sy = rect.height / origin.height;
@@ -180,6 +188,11 @@ function placed(origin: Rect, rect: Rect): CSSProperties {
 
 const fade = (alpha: number): CSSProperties => ({ "--pad-glass-alpha": alpha, visibility: alpha > 0 ? "visible" : "hidden" }) as CSSProperties;
 
+/**
+ * Everything of the minimized bar that the bar itself doesn't draw: the
+ * selected tab's circle, the search tab's circle, and the bottom accessory
+ * (above the bar expanded, between the circles minimized).
+ */
 export function MinimizedChrome({
   bar,
   screen,
@@ -196,6 +209,7 @@ export function MinimizedChrome({
   screen: { width: number; height: number };
   progress: MinimizeProgress;
   selectedIcon: ReactNode;
+  /** The search tab's icon, if there is one. */
   searchIcon?: ReactNode;
   searchSelected: boolean;
   accessory?: ReactNode;
@@ -214,8 +228,9 @@ export function MinimizedChrome({
     y: lerp(expandedAccessory.y, frames.accessory.y, progress.y),
     height: accessoryHeight,
   };
-  // One glass per resting size, scaled to the moving frame and swapped at halfway. Cross-fading them instead draws
-  // both the whole way and drops the minimize well below 120 fps in Chrome.
+  // The accessory's glass: one piece per resting size, scaled to the moving frame; the wide one for the first
+  // half of the way, the narrow one for the rest (each at most ~0.9x / 1.1x its own size). Cross-fading the two
+  // drew both the whole way, two more glasses: the minimize ran at ~80-100 fps in Chrome.
   const wide = progress.x < 0.5 ? 1 : 0;
   const circleShown = circleAlpha > 0;
   const searchScale = 0.6 + 0.4 * circleAlpha;

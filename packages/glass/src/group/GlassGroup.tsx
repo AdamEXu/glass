@@ -6,28 +6,30 @@ import { batchMaps, batchPlacement, batchStacks, type BatchEntry, tintLayerMaps 
 import { glassFilters, stagesFor, tintStageFilter } from "../engine/filter";
 import { acquireMaps } from "../engine/mapCache";
 import type { Margins, MaterialMaps, ShapeGeometry } from "../engine/maps";
-import { globalId } from "../internal/ids";
 import type { Material } from "../material";
 
+/** What a GlassEffect in a group tells it. */
 export type GroupMemberSpec = {
   element: HTMLElement;
   material: Material;
   shape: ShapeGeometry;
   tint: Rgba | null;
+  /** Its stack is up, or not. */
   ready: (ready: boolean) => void;
 };
 
 export type GroupApi = {
+  /** Add or update a member; the cleanup takes it out. */
   register: (spec: GroupMemberSpec) => () => void;
-  /** Members may have moved: re-measure on the next frame. */
+  /** Something may have moved: look again at where members are. */
   touch: () => void;
-  /** A lifted member draws its own layers (pressed, springing back) and the group's leave a hole for it. */
+  /** A member drawing its own layers (pressed, springing back), so the group's leaves a hole for it; or back. */
   lift: (element: HTMLElement, lifted: boolean) => void;
 };
 
 const GroupContext = createContext<GroupApi | null>(null);
 export const useGlassGroup = () => useContext(GroupContext);
-/** A group's stacks lie behind its content, so glass under anything opaque there (a list's rows) must draw its own layers. */
+/** Glass inside draws its own layers: a group's stacks lie behind the group's content, so anything opaque there (a List's rows) would hide them while the page scrolls. */
 export const OutOfGlassGroup = ({ children }: { children?: ReactNode }) => <GroupContext.Provider value={null}>{children}</GroupContext.Provider>;
 
 type Member = GroupMemberSpec & {
@@ -35,6 +37,7 @@ type Member = GroupMemberSpec & {
   key: string;
   release: () => void;
   lifted: boolean;
+  /** Where it was last drawn in the group (pt). */
   x: number;
   y: number;
 };
@@ -43,16 +46,19 @@ type Stack = { element: HTMLDivElement; layer: { x: number; y: number; width: nu
 
 let nextGroup = 1;
 
+/** Scrolled less recently than this (ms), glass goes back to its own filters. */
 const SCROLL_IDLE = 400;
 
 /**
- * Glass that shares filters while the page scrolls. Scrolling re-filters every glass every frame and Chrome pays per filter
- * (~65 render passes each, whatever the size; 120 Hz has room for about two), so glass with the same frost and glow kernels
- * is drawn by one stack of filter layers per band. At rest each glass goes back to its own filters, so a press only redraws
- * itself. Nothing merges, unlike GlassEffectContainer.
+ * Plain glass that shares filters while the page scrolls: there every glass re-filters every frame, and Chrome pays per filter
+ * (~65 render passes each, whatever the glass's size; 120 Hz has room for about two). Glass in a group with the same frost and
+ * glow kernels is drawn by one stack of filter layers per band, each glass keeping its own maps (engine/batch.ts), for the
+ * cost of about one. Still, each glass goes back to its own filters: pixel for pixel what it draws alone, and a press only
+ * redraws itself (in a band it would redraw the band and whatever that touches).
  *
- * The stacks sit at the back of the group: no opaque content between the group and its glass, and glass with its own
- * scroller or transform inside the group must be `standalone`.
+ * Unlike GlassEffectContainer nothing merges, and every glass keeps its own material. Its stacks sit at the back of the
+ * group, so: no opaque content between the group and its glass; glass with its own scroller or transform inside the group
+ * stays out of it (`standalone`).
  */
 export function GlassGroup({ children, className, style }: { children?: ReactNode; className?: string; style?: CSSProperties }) {
   const root = useRef<HTMLDivElement>(null);
@@ -78,9 +84,10 @@ export function GlassGroup({ children, className, style }: { children?: ReactNod
           waiting = true;
           continue;
         }
-        // A lifted member's box may be scaled: it keeps the place it had.
+        // (A lifted member's box may be scaled: it keeps the place it had.)
         if (!m.element.style.transform) {
           const r = m.element.getBoundingClientRect();
+          // No box: display: none somewhere up.
           if (!r.width && !r.height) continue;
           m.x = r.left - origin.left;
           m.y = r.top - origin.top;
@@ -104,7 +111,7 @@ export function GlassGroup({ children, className, style }: { children?: ReactNod
         const first = group.entries[0].item;
         const entries = group.entries.map((e) => ({ maps: e.item.maps!, ...batchPlacement(e, layer, first.material, dpr), tint: e.item.tint }));
         const base = batchMaps(entries);
-        const id = globalId(`glass-group-${groupId.current}-${nextStack++}`);
+        const id = `glass-group-${groupId.current}-${nextStack++}`;
         const element = document.createElement("div");
         element.className = "glass-container__glass";
         element.setAttribute("aria-hidden", "true");
@@ -121,7 +128,7 @@ export function GlassGroup({ children, className, style }: { children?: ReactNod
           spans.push(span);
         };
         for (const stage of stagesFor(base)) addSpan(`${id}-${stage}`);
-        // Each tint gets its own layer: lerped in a chain, each would evaluate all of the last twice.
+        // Each tint its own layer: lerped in a chain, each would evaluate all of the last twice.
         const tints = new Map<string, Rgba>();
         for (const e of group.entries) if (e.item.tint) tints.set(JSON.stringify(e.item.tint), e.item.tint);
         [...tints.values()].forEach((tint, i) => {
@@ -133,6 +140,7 @@ export function GlassGroup({ children, className, style }: { children?: ReactNod
         for (const span of spans) element.appendChild(span);
         built.push({ element, layer, members: group.entries.map((e) => e.item), spans, signature });
       });
+      // In one task: the old stacks go as the new ones come.
       for (const s of stacks.current) if (!reused.has(s)) s.element.remove();
       for (const s of built) if (!s.element.isConnected) parent.appendChild(s.element);
       stacks.current = built;
@@ -172,10 +180,11 @@ export function GlassGroup({ children, className, style }: { children?: ReactNod
     };
   }, []);
 
+  // Whatever re-lays out the group; members rendering say so themselves (touch).
   useEffect(() => {
     const observer = new ResizeObserver(api.touch);
     if (root.current) observer.observe(root.current);
-    // Wheel too: a scroll event arrives a frame late.
+    // Shared filters while the page scrolls, from the wheel on (a scroll event is a frame late).
     let idle = 0;
     const scrolling = () => {
       clearTimeout(idle);
@@ -207,7 +216,7 @@ export function GlassGroup({ children, className, style }: { children?: ReactNod
 
 let nextStack = 1;
 
-/** A clip, so the stack's filters aren't touched. */
+/** The stack's layers less the lifted members' places: their own layers are up there (a clip, so its filters aren't touched). */
 function holes(stack: Stack) {
   const lifted = stack.members.filter((m) => m.lifted);
   const reach = (m: Member) => Math.ceil(m.material.outside) + 2;

@@ -13,32 +13,28 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { Button, type ButtonProps, usePixelScale } from "../button/Button";
-import { BakeProvider, useBakeRoot } from "../engine/bake";
-import { parseColor } from "../engine/color";
-import { OutOfGlassGroup } from "../group/GlassGroup";
-import { useReducedMotion } from "../internal/media";
-import { useGlassSettings, useIdiom } from "../internal/settings";
-import { now as clock } from "../internal/testing";
-import { type Rgb, TextHostProvider } from "../internal/text-host";
-import { curveOf, progress } from "../motion/motion";
-import { TrashGlyph } from "../navigation/icons";
-import { NavigationLink, type NavigationLinkProps, useNavigation, useNavigationPage } from "../navigation/NavigationStack";
+import { Trash2 } from "lucide-react";
+import { Button, usePixelScale } from "../button/Button";
 import { Gauge, type GaugeProps } from "../controls/Gauge";
-import { Link, type LinkProps, openLinkClick } from "../controls/Link";
-import { Stepper, type StepperProps } from "../controls/Stepper";
+import { BakeProvider, useBakeRoot } from "../engine/bake";
+import { Link, type LinkProps, openLink } from "../controls/Link";
+import { Stepper } from "../controls/Stepper";
+import { useGlassSettings } from "../GlassProvider";
+import { OutOfGlassGroup } from "../group/GlassGroup";
+import { useNavigation, useNavigationPage } from "../navigation/NavigationStack";
 import { Slider } from "../slider/Slider";
-import { Switch } from "../switch/Switch";
-import { ListRowContext, type ListRowApi } from "./row-context";
-import { cardMargin, COLORS, EDIT_CONTROL, EDIT_MOVE, LABEL_TEXT, listBackground, type ListStyle, POP_FADE, PRESS_DELAY, PUSH_FADE_IN, RELEASE_FADE, ROW_MOVE, SCROLL_SLOP, settleLeft, type StyleSpec, styleSpec, STYLED_TEXT, SWIPE } from "./metrics";
+import { Toggle } from "../switch/Switch";
+import { curveOf, progress } from "../container/motion";
+import { cardMargin, COLORS, EDIT_CONTROL, EDIT_MOVE, type Idiom, LABEL_TEXT, listBackground, type ListStyle, POP_FADE, PRESS_DELAY, PUSH_FADE_IN, RELEASE_FADE, ROW_MOVE, SCROLL_SLOP, settleLeft, type StyleSpec, styleSpec, STYLED_TEXT, SWIPE } from "./metrics";
+import "./list.css";
 
-export type ListVariant = ListStyle;
+export { listBackground, styleSpec };
+export type { ListStyle };
 
 /** The value of the last render, for what runs later (no rendering on it). */
 function useLatest<T>(value: T) {
@@ -49,17 +45,19 @@ function useLatest<T>(value: T) {
   return ref;
 }
 
-type Env = { spec: StyleSpec; style: ListStyle; form: boolean; editing: boolean; selection: ReadonlySet<string> | null; onSelect: ((key: string) => void) | null; scheme: "light" | "dark"; openRow: { current: { close: () => void } | null }; reduced: boolean };
-const ListContext = createContext<Env>({ spec: styleSpec("automatic"), style: "automatic", form: false, editing: false, selection: null, onSelect: null, scheme: "light", openRow: { current: null }, reduced: false });
+type Env = { spec: StyleSpec; style: ListStyle; form: boolean; editing: boolean; selection: ReadonlySet<string> | null; onSelect: ((key: string) => void) | null; scheme: "light" | "dark"; openRow: { current: { close: () => void } | null } };
+const ListContext = createContext<Env>({ spec: styleSpec("automatic"), style: "automatic", form: false, editing: false, selection: null, onSelect: null, scheme: "light", openRow: { current: null } });
 
 export type ListProps = {
-  /** `automatic` is `insetGrouped`. */
-  variant?: ListVariant;
-  /** 400 takes the headers' semibold off, as a font set on the whole list does on iOS. */
+  /** `.listStyle(_:)`. `automatic` is `insetGrouped`. */
+  listStyle?: ListStyle;
+  /** The device whose metrics to use (default the page's stack's, or the iPhone's). */
+  idiom?: Idiom;
+  /** `.font(_:)` on the whole list, as GlassDemo's Controls screen does: it reaches the headers too, so they lose their semibold. */
   headerWeight?: 400 | 600;
-  /** Minus or selection circles at the leading edge, reorder handles at the trailing. */
-  editing?: boolean;
-  /** Rows' keys. While editing each row has a circle. */
+  /** SwiftUI's `\\.editMode`: minus or selection circles at the leading edge, reorder handles at the trailing. */
+  editMode?: "inactive" | "active";
+  /** `List(selection:)`: rows' keys. In edit mode each row has a circle. */
   selection?: ReadonlySet<string>;
   onSelectionChange?: (next: Set<string>) => void;
   children?: ReactNode;
@@ -69,13 +67,11 @@ export type ListProps = {
 };
 
 /** Inside a NavigationPage, the page's scroll view is the list's: its title, bars and edge effect are over this content. Alone, it scrolls itself. */
-export function List({ variant: listStyle = "automatic", headerWeight = 600, editing = false, selection, onSelectionChange, children, className, style, "aria-label": ariaLabel, form = false }: ListProps & { form?: boolean }) {
+export function List({ listStyle = "automatic", idiom, headerWeight = 600, editMode = "inactive", selection, onSelectionChange, children, className, style, "aria-label": ariaLabel, form = false }: ListProps & { form?: boolean }) {
   const { scheme } = useGlassSettings();
-  const idiom = useIdiom();
-  const reduced = useReducedMotion();
   const page = useNavigationPage();
   const scale = usePixelScale();
-  const device = page?.idiom ?? idiom;
+  const device = idiom ?? page?.idiom ?? "phone";
   const spec = useMemo(() => styleSpec(listStyle, cardMargin(device, page?.width ?? 402)), [listStyle, device, page?.width]);
   // The Duo's column of bar items: its rows stop short of it.
   const barInset = page?.trailingInset ?? 0;
@@ -88,6 +84,7 @@ export function List({ variant: listStyle = "automatic", headerWeight = 600, edi
     return () => setBackground(null);
   }, [setBackground, background]);
   const colors = COLORS[scheme];
+  const editing = editMode === "active";
   const openRow = useRef<{ close: () => void } | null>(null);
   const select = useLatest(onSelectionChange);
   const current = useLatest(selection);
@@ -97,22 +94,17 @@ export function List({ variant: listStyle = "automatic", headerWeight = 600, edi
     else next.add(key);
     select.current?.(next);
   }, [current, select]);
-  const env = useMemo(() => ({ spec, style: listStyle, form, editing, selection: selection ?? null, onSelect: selection ? onSelect : null, scheme, openRow, reduced }), [spec, listStyle, form, editing, selection, onSelect, scheme, reduced]);
+  const env = useMemo(() => ({ spec, style: listStyle, form, editing, selection: selection ?? null, onSelect: selection ? onSelect : null, scheme, openRow }), [spec, listStyle, form, editing, selection, onSelect, scheme]);
   const root = useRef<HTMLDivElement>(null);
-  // A text field's selection fill blends over a row's card colour, whatever the style draws.
-  const card = useMemo<Rgb>(() => {
-    const c = parseColor(colors.card)!;
-    return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)];
-  }, [colors.card]);
   const bake = useBakeRoot(root);
   useMoves(root, rowsSignature(children));
   // Letting a tap elsewhere close an open row, and only that.
   useEffect(() => {
     const down = (e: PointerEvent) => {
       const open = openRow.current;
-      if (!open || (e.target as Element).closest?.(".glass-list-swipe-button")) return;
+      if (!open || (e.target as Element).closest?.(".list-swipe-button")) return;
       open.close();
-      if ((e.target as Element).closest?.(".glass-list-row")) {
+      if ((e.target as Element).closest?.(".list-row")) {
         const swallow = (c: Event) => {
           c.stopPropagation();
           c.preventDefault();
@@ -126,39 +118,37 @@ export function List({ variant: listStyle = "automatic", headerWeight = 600, edi
     return () => window.removeEventListener("pointerdown", down, true);
   }, []);
   const vars = {
-    "--glass-list-label": colors.label,
-    "--glass-list-secondary": colors.secondary,
-    "--glass-list-tertiary": colors.tertiary,
-    "--glass-list-separator": colors.separator,
-    "--glass-list-highlight": colors.highlight,
-    "--glass-list-accent": colors.accent,
-    "--glass-list-red": colors.red,
-    "--glass-list-swiped": SWIPE.row[scheme],
-    "--glass-list-chevron": colors.chevron,
-    "--glass-list-link-disabled": scheme === "light" ? "rgba(0, 0, 0, 0.25)" : "rgba(255, 255, 255, 0.25)",
-    "--glass-list-page": background,
-    "--glass-list-row": spec.card ? colors.card : "transparent",
-    "--glass-list-margin": `${spec.margin}px`,
-    "--glass-list-inset": `${spec.inset}px`,
-    "--glass-list-inset-end": `${spec.margin ? spec.inset : Math.max(spec.inset, barInset)}px`,
-    "--glass-list-corner": `${spec.corner}px`,
-    "--glass-list-text-right": `${spec.margin + spec.inset}px`,
+    "--list-label": colors.label,
+    "--list-secondary": colors.secondary,
+    "--list-tertiary": colors.tertiary,
+    "--list-separator": colors.separator,
+    "--list-highlight": colors.highlight,
+    "--list-accent": colors.accent,
+    "--list-red": colors.red,
+    "--list-swiped": SWIPE.row[scheme],
+    "--list-chevron": colors.chevron,
+    "--list-link-disabled": scheme === "light" ? "rgba(0, 0, 0, 0.25)" : "rgba(255, 255, 255, 0.25)",
+    "--list-page": background,
+    "--list-row": spec.card ? colors.card : "transparent",
+    "--list-margin": `${spec.margin}px`,
+    "--list-inset": `${spec.inset}px`,
+    "--list-inset-end": `${spec.margin ? spec.inset : Math.max(spec.inset, barInset)}px`,
+    "--list-corner": `${spec.corner}px`,
+    "--list-text-right": `${spec.margin + spec.inset}px`,
     // SwiftUI ceils a line to the device's pixels.
-    "--glass-list-line": `${Math.ceil(20.578 * scale) / scale}px`,
-    "--glass-list-line-sub": `${Math.ceil(18.164 * scale) / scale}px`,
-    "--glass-list-line-foot": `${Math.ceil(15.742 * scale) / scale}px`,
+    "--list-line": `${Math.ceil(20.578 * scale) / scale}px`,
+    "--list-line-sub": `${Math.ceil(18.164 * scale) / scale}px`,
+    "--list-line-foot": `${Math.ceil(15.742 * scale) / scale}px`,
     // (Chrome rounds a line's box a device pixel off from SwiftUI's at 3x, not at 2x.)
-    "--glass-list-nudge": scale === 3 ? "-0.33px" : "0px",
+    "--list-nudge": scale === 3 ? "-0.33px" : "0px",
     ...style,
   } as CSSProperties;
   return (
     <ListContext.Provider value={env}>
-      <div ref={root} className={`glass-list${className ? ` ${className}` : ""}`} data-editing={editing ? "" : undefined} data-scheme={scheme} data-variant={listStyle} data-standalone={page ? undefined : ""} style={{ ...vars, paddingRight: trailingInset || undefined, ["--glass-list-header-weight" as string]: headerWeight }} aria-label={ariaLabel}>
+      <div ref={root} className={`list${className ? ` ${className}` : ""}`} data-editing={editing ? "" : undefined} data-scheme={scheme} data-list-style={listStyle} data-standalone={page ? undefined : ""} style={{ ...vars, paddingRight: trailingInset || undefined, ["--list-header-weight" as string]: headerWeight }} aria-label={ariaLabel}>
         <OutOfGlassGroup>
           <BakeProvider value={bake}>
-            <TextHostProvider surface={card} keepFocus={root} scroller={page ? undefined : root}>
-              <Sections>{children}</Sections>
-            </TextHostProvider>
+            <Sections>{children}</Sections>
           </BakeProvider>
         </OutOfGlassGroup>
       </div>
@@ -166,9 +156,9 @@ export function List({ variant: listStyle = "automatic", headerWeight = 600, edi
   );
 }
 
-/** On iOS, a grouped List. */
-export function Form(props: Omit<ListProps, "variant">) {
-  return <List {...props} variant="insetGrouped" form />;
+/** SwiftUI's `Form`: on iOS, a grouped List. */
+export function Form(props: Omit<ListProps, "listStyle">) {
+  return <List {...props} listStyle="insetGrouped" form />;
 }
 
 const flatten = (node: ReactNode, into: ReactElement[] = []) => {
@@ -207,17 +197,18 @@ function Sections({ children }: { children?: ReactNode }) {
 }
 
 export type SectionProps = {
+  /** SwiftUI's `Section("Title")` or `header:`. */
   header?: ReactNode;
   footer?: ReactNode;
-  /** Swipe to delete, and minus circles while editing. Remove the row from your data; it fades and the rest close up. */
+  /** `.onDelete` on its ForEach: swipe to delete, and minus circles in edit mode. Remove the row from your data; it fades and the rest close up. */
   onDelete?: (index: number) => void;
-  /** Reorder handles while editing; `to` is the index to insert before, in the list as it was. */
+  /** `.onMove`: reorder handles in edit mode. */
   onMove?: (from: number, to: number) => void;
   children?: ReactNode;
 };
 
-/** A section of a List: its children are rows. */
-export function Section(_props: SectionProps): null {
+/** SwiftUI's `Section`: its children are rows. */
+export function Section(_props: SectionProps) {
   return null;
 }
 
@@ -250,73 +241,67 @@ function SectionView({ first, last, header, footer, rows, onDelete, onMove }: { 
     );
   }
   return (
-    <section className="glass-list-section" data-list="section">
+    <section className="list-section" data-list="section">
       {/* (Plain and inset: only a section with a header stands off from the one before.) */}
-      {!first && header != null && spec.gapBetween ? <span className="glass-list-gap" style={{ height: spec.gapBetween }} /> : null}
+      {!first && header != null && spec.gapBetween ? <span className="list-gap" style={{ height: spec.gapBetween }} /> : null}
       {header != null ? (
-        <div className="glass-list-header" data-list="header" data-sticky={spec.sticky ? "" : undefined} style={{ fontWeight: "var(--glass-list-header-weight)" as never }}>
+        <div className="list-header" data-list="header" data-sticky={spec.sticky ? "" : undefined} style={{ fontWeight: "var(--list-header-weight)" as never }}>
           {header}
         </div>
       ) : first ? null : (
-        <span className="glass-list-gap" style={{ height: spec.gapNoHeader }} />
+        <span className="list-gap" style={{ height: spec.gapNoHeader }} />
       )}
-      <div className="glass-list-rows" role="list">
+      <div className="list-rows" role="list">
         {rowsNode}
         {spec.footerRow && footer != null ? (
-          <div className="glass-list-row glass-list-footer-row" role="listitem" data-list="row" style={{ ["--glass-list-sep-left" as string]: `${spec.inset}px`, ["--glass-list-sep-right" as string]: `${spec.inset}px` }}>
-            <div className="glass-list-row__slide">
-              <div className="glass-list-row__content">{footer}</div>
+          <div className="list-row list-footer-row" role="listitem" data-list="row" style={{ ["--list-sep-left" as string]: `${spec.inset}px`, ["--list-sep-right" as string]: `${spec.inset}px` }}>
+            <div className="list-row__slide">
+              <div className="list-row__content">{footer}</div>
             </div>
-            <span className="glass-list-row__sep" data-list="separator" />
+            <span className="list-row__sep" data-list="separator" />
           </div>
         ) : null}
       </div>
       {footer != null && !spec.footerRow ? (
-        <div className="glass-list-footer" data-list="footer">
+        <div className="list-footer" data-list="footer">
           {footer}
         </div>
       ) : footer == null && !(last && !spec.gapNoFooter) ? (
         // (At the list's end a grouped kind leaves 20.)
-        <span className="glass-list-gap" style={{ height: last ? 20 : spec.gapNoFooter }} />
+        <span className="list-gap" style={{ height: last ? 20 : spec.gapNoFooter }} />
       ) : null}
     </section>
   );
 }
 
-export type TextProps = { children?: ReactNode; subtitle?: ReactNode };
-
-/** A row's text, with an optional second line. */
-export function Text({ children, subtitle }: TextProps) {
+/** Rows, as views. */
+export function Text({ children, subtitle }: { children?: ReactNode; subtitle?: ReactNode }) {
   return (
-    <span className="glass-list-text">
+    <span className="list-text">
       {children}
-      {subtitle != null ? <span className="glass-list-text__sub">{subtitle}</span> : null}
+      {subtitle != null ? <span className="list-text__sub">{subtitle}</span> : null}
     </span>
   );
 }
 
-export type LabelProps = { children?: ReactNode; icon?: ReactNode };
-
-/** An icon (accent-coloured, 20 pt in a list) and its title. */
-export function Label({ children: title, icon }: LabelProps) {
+/** SwiftUI's `Label`: an icon (accent-coloured, 20 pt Lucide in a list) and its title. */
+export function Label({ title, icon }: { title?: ReactNode; icon?: ReactNode }) {
   return (
-    <span className="glass-list-label">
-      <span className="glass-list-label__icon" aria-hidden="true">
+    <span className="list-label">
+      <span className="list-label__icon" aria-hidden="true">
         {icon}
       </span>
-      <span className="glass-list-text">{title}</span>
+      <span className="list-text">{title}</span>
     </span>
   );
 }
 
-export type LabeledContentProps = { label?: ReactNode; value?: ReactNode; children?: ReactNode };
-
-/** A label and its value, at the row's two ends. */
-export function LabeledContent({ label: title, value, children }: LabeledContentProps) {
+/** SwiftUI's `LabeledContent`. */
+export function LabeledContent({ title, value, children }: { title?: ReactNode; value?: ReactNode; children?: ReactNode }) {
   return (
-    <span className="glass-list-labeled">
-      <span className="glass-list-text">{title}</span>
-      <span className="glass-list-labeled__value">{children ?? value}</span>
+    <span className="list-labeled">
+      <span className="list-text">{title}</span>
+      <span className="list-labeled__value">{children ?? value}</span>
     </span>
   );
 }
@@ -324,50 +309,52 @@ export function LabeledContent({ label: title, value, children }: LabeledContent
 /** The disclosure indicator (the sim's glyph: 7 x 12, its own weight; SwiftUI won't take another). */
 function Chevron() {
   return (
-    <svg className="glass-list-chevron" viewBox="0 0 7 12" aria-hidden="true">
+    <svg className="list-chevron" viewBox="0 0 7 12" aria-hidden="true">
       <path d="M1.05 1.05 6.25 6.2l-5.2 5.1" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
 
+/** SwiftUI's `NavigationLink(value:)` as a row: pushes on release, stays highlighted beneath the new page, and lets go on the way back. */
+export function NavigationLink(_props: { value: unknown; disabled?: boolean; children?: ReactNode }) {
+  return null;
+}
+
 const leadingOf = (el: ReactElement | undefined): number => {
   if (!el) return 0;
   if (el.type === SwipeActions) return leadingOf(flatten((el.props as SwipeActionsProps).children)[0]);
-  const p = el.props as { children?: ReactNode; label?: ReactNode; variant?: string };
+  const p = el.props as { children?: ReactNode; title?: ReactNode; icon?: ReactNode; buttonStyle?: string };
   if (el.type === Label) return LABEL_TEXT;
-  if (el.type === LabeledContent) return isValidElement(p.label) ? leadingOf(p.label as ReactElement) : 0;
-  if (el.type === Stepper) return isValidElement((el.props as StepperProps).label) ? leadingOf((el.props as StepperProps).label as ReactElement) : 0;
-  if (el.type === Switch || el.type === NavigationLink || el.type === Button || el.type === Link) {
-    if (el.type === Button && p.variant && p.variant !== "plain" && p.variant !== "borderless") return STYLED_TEXT;
+  if (el.type === LabeledContent) return isValidElement(p.title) ? leadingOf(p.title as ReactElement) : 0;
+  if (el.type === Toggle || el.type === NavigationLink || el.type === Button || el.type === Link || el.type === Stepper) {
+    if (el.type === Button && p.buttonStyle && p.buttonStyle !== "automatic" && p.buttonStyle !== "plain" && p.buttonStyle !== "borderless") return STYLED_TEXT;
     return isValidElement(p.children) ? leadingOf(p.children as ReactElement) : 0;
   }
   return 0;
 };
 
 /**
- * For a component that is a row and keeps its own state (a navigation-link picker): `Component.listRowKind(props)` says it presses as a link or a plain press,
- * and in the row it gives this ref what the press does. List reads rows' types, so a wrapper around NavigationLink wouldn't be one.
+ * For a component that is a row and keeps its own state (a navigation-link Picker): `Component.listRowKind(props)` says it presses as a link or a plain press,
+ * and in the row it gives this ref what the press does. (List reads rows' types, so a wrapper around NavigationLink wouldn't be one.)
  */
 export const ListRowAction = createContext<RefObject<(() => void) | null> | null>(null);
 export type ListRowKind = "link" | "press" | null | undefined;
 
 /** A row: what it shows, its separator, and for what acts as one (a link, a Button with no style of its own) the press. */
 function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, index, onDelete, onMove, sectionUp }: { element: ReactElement; first: boolean; last: boolean; hasHeader: boolean; hasFooter: boolean; topOfList: boolean; rowKey: string; index: number; onDelete?: (index: number) => void; onMove?: (from: number, to: number) => void; sectionUp?: { current: boolean } }) {
-  const { spec, form, editing, selection, onSelect, openRow, reduced } = useContext(ListContext);
+  const { spec, form, editing, selection, onSelect, openRow } = useContext(ListContext);
   const nav = useNavigation();
-  // SwipeActions wraps the row's view.
+  // `.swipeActions` wraps the row's view.
   const wrapped = element.type === SwipeActions ? (element.props as SwipeActionsProps) : null;
   const view = wrapped ? (flatten(wrapped.children)[0] ?? element) : element;
   const type = view.type;
-  const props = view.props as NavigationLinkProps & ButtonProps & { value?: unknown };
+  const props = view.props as { value?: unknown; children?: ReactNode; title?: ReactNode; buttonStyle?: string; onClick?: () => void; disabled?: boolean; role?: string };
   const kind = (type as { listRowKind?: (props: unknown) => ListRowKind }).listRowKind?.(view.props);
   const rowAction = useRef<(() => void) | null>(null);
   const link = type === NavigationLink || kind === "link";
-  // A Button with no variant of its own is the row's press.
-  const rowButton = type === Button && !props.variant;
-  // A Link is a row's press too, opening on release; no chevron.
+  const rowButton = type === Button && (!props.buttonStyle || props.buttonStyle === "automatic");
+  // A `Link` is a row's press too, opening on release; no chevron.
   const rowLink = type === Link ? (view.props as LinkProps) : null;
-  const linkArmed = useRef(false);
   const selecting = editing && !!selection;
   const pressable = selecting || (!!(link || rowButton || rowLink || kind) && !props.disabled && !editing);
   const row = useRef<HTMLDivElement>(null);
@@ -377,13 +364,9 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
     if (selecting) return onSelect?.(rowKey);
     if (kind) rowAction.current?.();
     else if (link) nav?.push(props.value);
-    else if (rowLink) linkArmed.current = true;
-    else (props.onClick as (() => void) | undefined)?.();
+    else if (rowLink) openLink(rowLink.destination, rowLink.openURL);
+    else props.onClick?.();
   };
-  const claimed = useRef(false);
-  const contentId = useId();
-  const separatorAnchor = useRef<HTMLElement | null>(null);
-  const rowApi = useMemo<ListRowApi>(() => ({ claim: () => void (claimed.current = true), separatorAnchor: (el) => void (separatorAnchor.current = el) }), []);
   const press = usePress(() => row.current, () => highlight.current, pressable, link && !selecting, action);
   // Back on this page, a link's row lets go.
   const depth = nav?.path.length ?? 0;
@@ -395,15 +378,15 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
 
   // A new row comes up as the rest make room.
   useLayoutEffect(() => {
-    if (sectionUp?.current && row.current && !reduced) row.current.animate(keyframes(ROW_MOVE.end, (t) => ({ opacity: 1 - settleLeft(t, ROW_MOVE.w) })), { duration: ROW_MOVE.end, easing: "linear" });
+    if (sectionUp?.current && row.current) row.current.animate(keyframes(ROW_MOVE.end, (t) => ({ opacity: 1 - settleLeft(t, ROW_MOVE.w) })), { duration: ROW_MOVE.end, easing: "linear" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const actions: SwipeAction[] = useMemo(() => {
     if (wrapped?.trailing || wrapped?.leading) return [...(wrapped.trailing ?? [])];
-    return onDelete ? [{ label: "Delete", destructive: true, icon: editing ? <TrashGlyph size={16} /> : undefined, onClick: () => onDelete(index) }] : [];
+    return onDelete ? [{ title: "Delete", role: "destructive", icon: editing ? <Trash2 size={16} /> : undefined, onAction: () => onDelete(index) }] : [];
   }, [wrapped, onDelete, index, editing]);
-  const swipe = useSwipe(() => row.current, () => slide.current, openRow, actions, wrapped?.leading ?? [], editing, rowKey, reduced);
+  const swipe = useSwipe(() => row.current, () => slide.current, openRow, actions, wrapped?.leading ?? [], editing, rowKey);
 
   // In and out of edit mode: the row's parts slide, late.
   const wasEditing = useRef(editing);
@@ -413,18 +396,19 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
   useLayoutEffect(() => {
     if (wasEditing.current === editing) return;
     wasEditing.current = editing;
-    if (reduced) return;
+    const dir = editing ? 1 : -1;
     const slideIn = (el: HTMLElement | null, dx: number, alpha: boolean) => el?.animate(keyframes(EDIT_MOVE.end, (t) => {
       const left = settleLeft(t, EDIT_MOVE.w, EDIT_MOVE.delay);
       return { transform: `translateX(${(editing ? left : left - 1) * dx}px)`, ...(alpha ? { opacity: editing ? 1 - left : left } : null) };
     }), { duration: EDIT_MOVE.end, easing: "linear" });
+    void dir;
     slideIn(contentRef.current, -EDIT_CONTROL.text, false);
     slideIn(leadControl.current, -EDIT_CONTROL.travel, true);
     slideIn(trailControl.current, EDIT_CONTROL.travel, true);
   }, [editing]);
 
   // A switch or slider row is its label's height, not the control's plus padding. So is a Stepper's, unless its label's hidden.
-  const control = type === Switch || (type === Slider && !form) || (type === Stepper && !(view.props as StepperProps).labelHidden);
+  const control = type === Toggle || (type === Slider && !form) || (type === Stepper && !(view.props as { labelsHidden?: boolean }).labelsHidden);
   const editShift = editing && (onDelete || onMove || selection) ? EDIT_CONTROL.text : 0;
   const leading = leadingOf(view) + spec.inset + editShift;
   // The separators a style draws at a section's ends.
@@ -434,19 +418,19 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
   const fullWidth = last && edge === "full";
   const sepLeft = fullWidth && !leadingOf(view) ? 0 : leading;
   const inner = kind ? <ListRowAction.Provider value={rowAction}>{view}</ListRowAction.Provider> : link || rowButton || rowLink ? props.children : view;
-  const ink = rowLink ? rowLink.tint : rowButton ? (props.destructive ? "var(--glass-list-red)" : spec.plainButtons ? "var(--glass-list-label)" : undefined) : undefined;
+  const ink = rowLink ? rowLink.tint : rowButton ? (props.role === "destructive" ? "var(--list-red)" : spec.plainButtons ? "var(--list-label)" : undefined) : undefined;
   // A default Gauge's separator starts at its centered label, unless a minimum label's further out.
   const gauge = type === Gauge ? (view.props as GaugeProps) : null;
-  const centeredLabel = !!gauge && !String(gauge.variant ?? "automatic").startsWith("accessory") && gauge.minimumValueLabel == null && gauge.label != null;
+  const centeredLabel = !!gauge && (gauge.gaugeStyle ?? "automatic") !== "accessoryLinear" && !String(gauge.gaugeStyle ?? "").startsWith("accessory") && gauge.minimumValueLabel == null && gauge.children != null;
   useLayoutEffect(() => {
     if (!centeredLabel || !row.current) return;
     const el = row.current;
     const place = () => {
-      const label = separatorAnchor.current;
+      const label = el.querySelector(".glass-gauge__label");
       if (!label) return;
       const range = document.createRange();
       range.selectNodeContents(label);
-      el.style.setProperty("--glass-list-sep-left", `${range.getBoundingClientRect().left - el.getBoundingClientRect().left}px`);
+      el.style.setProperty("--list-sep-left", `${range.getBoundingClientRect().left - el.getBoundingClientRect().left}px`);
     };
     place();
     void document.fonts?.ready.then(place);
@@ -458,7 +442,7 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
   return (
     <div
       ref={row}
-      className="glass-list-row"
+      className="list-row"
       role="listitem"
       data-list="row"
       data-first={first ? "" : undefined}
@@ -469,62 +453,46 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
       data-disabled={(link || rowButton || rowLink) && props.disabled ? "" : undefined}
       data-web-link={rowLink ? "" : undefined}
       data-row-key={rowKey}
-      style={{ ["--glass-list-sep-left" as string]: `${sepLeft}px`, ["--glass-list-sep-right" as string]: fullWidth ? "0px" : "var(--glass-list-inset-end)", ["--glass-list-row-ink" as string]: ink, ["--glass-list-edit" as string]: `${editShift}px`, ["--glass-list-edit-trail" as string]: editing && onMove ? `${EDIT_CONTROL.chevronRight - 2.33}px` : "0px" }}
-      onPointerDownCapture={() => void (claimed.current = false)}
+      style={{ ["--list-sep-left" as string]: `${sepLeft}px`, ["--list-sep-right" as string]: fullWidth ? "0px" : "var(--list-inset-end)", ["--list-row-ink" as string]: ink, ["--list-edit" as string]: `${editShift}px`, ["--list-edit-trail" as string]: editing && onMove ? `${EDIT_CONTROL.chevronRight - 2.33}px` : "0px" }}
       onPointerDown={(e) => {
-        if (claimed.current) return;
         swipe.down(e);
         if (pressable) press.down(e);
       }}
     >
       {swipe.buttons}
-      <div ref={slide} className="glass-list-row__slide">
-        <span ref={highlight} className="glass-list-row__highlight" />
-        <div ref={contentRef} id={contentId} className="glass-list-row__content">
-          <ListRowContext.Provider value={rowApi}>{inner}</ListRowContext.Provider>
-        </div>
+      <div ref={slide} className="list-row__slide">
+        <span ref={highlight} className="list-row__highlight" />
+        <div ref={contentRef} className="list-row__content">{inner}</div>
         {rowLink && !selecting ? (
-          <a
-            className="glass-list-row__hit"
-            href={props.disabled ? undefined : rowLink.href}
-            target={rowLink.target}
-            rel={rowLink.rel}
-            draggable={false}
-            aria-disabled={props.disabled || undefined}
-            aria-label={typeof inner === "string" ? inner : undefined}
-            onClick={(e) => {
-              const armed = linkArmed.current;
-              linkArmed.current = false;
-              // A pointer's click counts only when the row's press acted on its release (not cancelled by a scroll or a slide off).
-              if (e.detail !== 0 && !armed) return void e.preventDefault();
-              openLinkClick(e, { href: rowLink.href, disabled: props.disabled, onOpen: rowLink.onOpen });
-            }}
-          />
-        ) : pressable || link || rowButton ? <button type="button" className="glass-list-row__hit" disabled={props.disabled} onClick={(e) => e.detail === 0 && action()} aria-label={selecting ? (selected ? "Deselect" : "Select") : typeof inner === "string" ? inner : undefined} aria-labelledby={selecting || typeof inner === "string" ? undefined : contentId} /> : null}
+          <a className="list-row__hit" href={props.disabled ? undefined : rowLink.destination} target="_blank" rel="noopener" draggable={false} aria-disabled={props.disabled || undefined} aria-label={typeof inner === "string" ? inner : undefined} onClick={(e) => {
+            e.preventDefault();
+            if (e.detail === 0 && !props.disabled) action();
+          }} />
+        ) : pressable || link || rowButton ? <button type="button" className="list-row__hit" disabled={props.disabled} onClick={(e) => e.detail === 0 && action()} aria-label={selecting ? (selected ? "Deselect" : "Select") : typeof inner === "string" ? inner : undefined} /> : null}
         {link ? <Chevron /> : null}
         {editShift ? (
-          <span ref={leadControl} className="glass-list-edit-control" style={{ left: spec.margin ? EDIT_CONTROL.x : spec.inset + EDIT_CONTROL.x - 20 }}>
+          <span ref={leadControl} className="list-edit-control" style={{ left: spec.margin ? EDIT_CONTROL.x : spec.inset + EDIT_CONTROL.x - 20 }}>
             {selection ? (
-              <span className="glass-list-select-circle" data-selected={selected ? "" : undefined} aria-hidden="true">
+              <span className="list-select-circle" data-selected={selected ? "" : undefined} aria-hidden="true">
                 {selected ? (
                   <svg viewBox="0 0 26 26" width="100%" height="100%"><path d="M7.5 13.5l3.8 3.8 7.2-8" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
                 ) : null}
               </span>
             ) : onDelete ? (
-              <button type="button" className="glass-list-minus" aria-label="Delete" onPointerDown={(e) => e.stopPropagation()} onClick={() => swipe.openBy(true)}>
+              <button type="button" className="list-minus" aria-label="Delete" onPointerDown={(e) => e.stopPropagation()} onClick={() => swipe.openBy(true)}>
                 <span />
               </button>
             ) : null}
           </span>
         ) : null}
         {editing && onMove ? (
-          <span ref={trailControl} className="glass-list-handle" role="button" aria-label="Reorder" onPointerDown={(e) => reorder(e, row.current, onMove)}>
+          <span ref={trailControl} className="list-handle" role="button" aria-label="Reorder" onPointerDown={(e) => reorder(e, row.current, onMove)}>
             <svg viewBox="0 0 21.33 11" width="21.33" height="11" aria-hidden="true"><path d="M0 .83h21.33M0 5.5h21.33M0 10.17h21.33" stroke="currentColor" strokeWidth="1.67" /></svg>
           </span>
         ) : null}
       </div>
-      {topSep ? <span className="glass-list-row__sep" data-top="" data-list="separator" style={{ left: edge === "full" ? 0 : spec.inset, right: edge === "full" ? 0 : spec.inset }} /> : null}
-      {bottomSep ? <span className="glass-list-row__sep" data-list="separator" /> : null}
+      {topSep ? <span className="list-row__sep" data-top="" data-list="separator" style={{ left: edge === "full" ? 0 : spec.inset, right: edge === "full" ? 0 : spec.inset }} /> : null}
+      {bottomSep ? <span className="list-row__sep" data-list="separator" /> : null}
     </div>
   );
 }
@@ -554,7 +522,7 @@ function RowGhost({ children, onDone, look }: { children: ReactNode; onDone: () 
     anim.onfinish = () => done.current();
   }, [done, look]);
   return (
-    <div ref={el} className="glass-list-ghost" aria-hidden="true">
+    <div ref={el} className="list-ghost" aria-hidden="true">
       {children}
     </div>
   );
@@ -576,7 +544,7 @@ function useMoves(root: React.RefObject<HTMLDivElement | null>, signature: strin
     last.current = signature;
     const y0 = el.getBoundingClientRect().top;
     for (const node of el.querySelectorAll("[data-list=row], [data-list=header], [data-list=footer]")) {
-      if (node.closest(".glass-list-ghost")) continue;
+      if (node.closest(".list-ghost")) continue;
       // (Not its transform in flight: where the layout has it.)
       const top = (node as HTMLElement).offsetTop + ((node as HTMLElement).offsetParent as HTMLElement | null ?? el).getBoundingClientRect().top - y0;
       const was = tops.current.get(node);
@@ -595,7 +563,7 @@ function reorder(event: ReactPointerEvent<HTMLElement>, el: HTMLElement | null, 
     if (!el || !onMove) return;
     event.preventDefault();
     event.stopPropagation();
-    const siblings = [...el.parentElement!.querySelectorAll<HTMLElement>(":scope > .glass-list-row[data-row-key]")];
+    const siblings = [...el.parentElement!.querySelectorAll<HTMLElement>(":scope > .list-row[data-row-key]")];
     const from = siblings.indexOf(el);
     const startY = event.clientY;
     const heights = siblings.map((s) => s.offsetHeight);
@@ -636,23 +604,20 @@ function reorder(event: ReactPointerEvent<HTMLElement>, el: HTMLElement | null, 
   }
 }
 
-export type SwipeAction = { label: string; destructive?: boolean; tint?: string; icon?: ReactNode; onClick?: () => void };
+export type SwipeAction = { title: string; role?: "destructive"; tint?: string; icon?: ReactNode; onAction?: () => void };
 export type SwipeActionsProps = { trailing?: SwipeAction[]; leading?: SwipeAction[]; children?: ReactNode };
-/** Wraps a row: swipe it to its buttons; a full swipe takes the outermost. */
-export function SwipeActions(_props: SwipeActionsProps): null {
+/** SwiftUI's `.swipeActions(edge:)` on a row's view: swipe to its buttons; the outermost takes a full swipe (`allowsFullSwipe`). */
+export function SwipeActions(_props: SwipeActionsProps) {
   return null;
 }
 
-const swipeListeners = new Set<() => void>();
-const swipeBegan = () => swipeListeners.forEach((listener) => listener());
-
 /** The row sliding off its buttons. */
-function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | null, openRow: { current: { close: () => void } | null }, trailing: SwipeAction[], leading: SwipeAction[], editing: boolean, rowKey: string, reduced: boolean) {
+function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | null, openRow: { current: { close: () => void } | null }, trailing: SwipeAction[], leading: SwipeAction[], editing: boolean, rowKey: string) {
   const [side, setSide] = useState<0 | 1 | -1>(0);
   const list = side === -1 ? leading : trailing;
   const host = useRef<HTMLDivElement>(null);
   const live = useRef({ x: 0, target: 0, frame: 0, widths: [] as number[], grown: [] as number[], open: 0, commit: false, mode: "idle" as "idle" | "drag" | "open" | "close" | "commit", from: 0, start: 0, fade: 0, fadeStart: 0, down: 0, want: 0 });
-  const firedAction = useLatest(list[0]?.onClick);
+  const firedAction = useLatest(list[0]?.onAction);
   const curve = useMemo(() => curveOf(SWIPE.grow), []);
 
   const paint = useCallback((now: number) => {
@@ -686,7 +651,7 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
     const f = Math.min(1, (now - s.fadeStart) / SWIPE.rowFade);
     const on = s.mode === "close" ? Math.min(s.fade, dist / Math.max(1, s.open)) : 1 - (1 - s.fade) * (1 - f);
     if (s.mode !== "close") s.fade = Math.max(s.fade, on);
-    el.style.setProperty("--glass-list-swipe-on", dist ? on.toFixed(3) : "0");
+    el.style.setProperty("--list-swipe-on", dist ? on.toFixed(3) : "0");
   }, [curve, slideOf]);
 
   const stop = useCallback(() => {
@@ -700,7 +665,7 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
     const tick = (now: number) => {
       s.frame = 0;
       if (s.mode === "open" || s.mode === "close" || s.mode === "commit") {
-        const left = reduced ? 0 : s.mode === "close" ? settleLeft(now - s.start, SWIPE.closeW, SWIPE.closeDelay) : settleLeft(now - s.start, SWIPE.openW);
+        const left = s.mode === "close" ? settleLeft(now - s.start, SWIPE.closeW, SWIPE.closeDelay) : settleLeft(now - s.start, SWIPE.openW);
         s.x = s.target + (s.from - s.target) * left;
         if (Math.abs(s.x - s.target) < 0.05) {
           s.x = s.target;
@@ -725,14 +690,14 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
       s.frame = requestAnimationFrame(tick);
     };
     s.frame = requestAnimationFrame(tick);
-  }, [paint, rowOf, reduced]);
+  }, [paint, rowOf]);
 
   const animateTo = useCallback((target: number, mode: "open" | "close" | "commit") => {
     const s = live.current;
     s.from = s.x;
     s.target = target;
     s.mode = mode;
-    s.start = clock();
+    s.start = performance.now();
     run();
   }, [run]);
 
@@ -759,7 +724,7 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || (!trailing.length && !leading.length)) return;
-    if ((event.target as Element).closest?.(".glass-list-handle, .glass-list-minus, .glass-list-swipe-button")) return;
+    if ((event.target as Element).closest?.(".list-handle, .list-minus, [role=slider], [role=switch], .list-swipe-button")) return;
     const s = live.current;
     const x0 = event.clientX;
     const y0 = event.clientY;
@@ -780,12 +745,12 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
           if (!startX) return finish();
         }
         dragging = true;
-        swipeBegan();
+        window.dispatchEvent(new CustomEvent("list-swipe-began"));
         if (!startX) setSide(sgn as 1 | -1);
         rowOf()?.setAttribute("data-swiping", "");
         s.mode = "drag";
         s.want = s.x;
-        s.fadeStart = clock();
+        s.fadeStart = performance.now();
         stop();
         if (openRow.current && openRow.current !== closer.current) openRow.current.close();
         run();
@@ -810,7 +775,7 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
       if (s.commit) {
         openRow.current = null;
         s.x = sgn * W;
-        paint(clock());
+        paint(performance.now());
         lastLook.set(rowKey, rowOf()!.cloneNode(true) as HTMLElement);
         animateTo(sgn * W, "commit");
         firedAction.current?.();
@@ -842,7 +807,7 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
     requestAnimationFrame(() => {
       const s = live.current;
       s.open = openTotal(1);
-      s.fadeStart = clock();
+      s.fadeStart = performance.now();
       animateTo(-s.open, "open");
       openRow.current = closer.current;
     });
@@ -854,11 +819,11 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
   useEffect(() => () => stop(), [stop]);
 
   const buttons = side ? (
-    <div ref={host} className="glass-list-swipe" data-side={side === 1 ? "trailing" : "leading"}>
+    <div ref={host} className="list-swipe" data-side={side === 1 ? "trailing" : "leading"}>
       {list.map((a) => (
-        <button key={a.label} type="button" className="glass-list-swipe-button" onClick={() => { firedAction.current = a.onClick; if (openRow.current === closer.current) openRow.current = null; animateTo(-(rowOf()?.offsetWidth ?? 370), "commit"); a.onClick?.(); }} style={{ background: a.tint ?? (a.destructive ? "var(--glass-list-red)" : "rgb(142, 142, 147)") }}>
+        <button key={a.title} type="button" className="list-swipe-button" onClick={() => { firedAction.current = a.onAction; if (openRow.current === closer.current) openRow.current = null; animateTo(-(rowOf()?.offsetWidth ?? 370), "commit"); a.onAction?.(); }} style={{ background: a.tint ?? (a.role === "destructive" ? "var(--list-red)" : "rgb(142, 142, 147)") }}>
           {a.icon}
-          {a.label}
+          {a.title}
         </button>
       ))}
     </div>
@@ -909,7 +874,7 @@ function usePress(rowOf: () => HTMLElement | null, highlightOf: () => HTMLElemen
       el.style.display = "none";
     };
     const down = (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (!enabled || event.button !== 0 || (event.target as Element).closest?.("button:not(.glass-list-row__hit)")) return;
+      if (!enabled || event.button !== 0 || (event.target as Element).closest?.("button:not(.list-row__hit), [role=slider], [role=switch]")) return;
       state.current?.end();
       const startY = event.clientY;
       const id = event.pointerId;
@@ -923,7 +888,7 @@ function usePress(rowOf: () => HTMLElement | null, highlightOf: () => HTMLElemen
       const within = (e: PointerEvent) => e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
       const end = () => {
         clearTimeout(timer);
-        swipeListeners.delete(cancel);
+        window.removeEventListener("list-swipe-began", cancel);
         window.removeEventListener("pointermove", move, true);
         window.removeEventListener("pointerup", up, true);
         window.removeEventListener("pointercancel", cancel, true);
@@ -964,7 +929,7 @@ function usePress(rowOf: () => HTMLElement | null, highlightOf: () => HTMLElemen
         } else if (shown) hide(RELEASE_FADE);
         actionRef.current();
       };
-      swipeListeners.add(cancel);
+      window.addEventListener("list-swipe-began", cancel);
       window.addEventListener("pointermove", move, true);
       window.addEventListener("pointerup", up, true);
       window.addEventListener("pointercancel", cancel, true);
