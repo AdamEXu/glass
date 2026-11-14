@@ -1,7 +1,7 @@
 "use client";
 
 import { Alert, Button, ConfirmationDialog, GlassSurface, Menu, MenuItem, MenuSection, MenuSeparator, Popover, Sheet, Submenu } from "@adamexu/glass";
-import { Archive, Copy, Ellipsis, Flag, Pencil, Share, Trash2 } from "lucide-react";
+import { Archive, Copy, Flag, Pencil, Share, Trash2 } from "lucide-react";
 import { SectionHead } from "../ui/SectionHead";
 
 export function Presentations() {
@@ -28,7 +28,10 @@ export function Presentations() {
               trigger={<Button variant="glass" size="large">Alert</Button>}
             />
             <Menu label="Menu" size="large">
-              <MenuGroupRow />
+              <MenuSection>
+                <MenuItem icon={<Share size={20} />}>Share</MenuItem>
+                <MenuItem icon={<Flag size={20} />}>Flag</MenuItem>
+              </MenuSection>
               <MenuItem icon={<Pencil size={20} />}>Rename</MenuItem>
               <MenuItem icon={<Copy size={20} />}>Duplicate</MenuItem>
               <Submenu label="Move to" icon={<Archive size={20} />}>
@@ -76,17 +79,5 @@ export function Presentations() {
         </GlassSurface>
       </div>
     </section>
-  );
-}
-
-function MenuGroupRow() {
-  return (
-    <MenuSection>
-      <MenuItem icon={<Share size={20} />}>Share</MenuItem>
-      <MenuItem icon={<Flag size={20} />}>Flag</MenuItem>
-      <MenuItem icon={<Ellipsis size={20} />} keepOpen>
-        More
-      </MenuItem>
-    </MenuSection>
   );
 }

@@ -2,7 +2,7 @@
 
 import { Form, GlassSurface, Label, LabeledContent, List, NavigationLink, NavigationPage, NavigationPicker, NavigationStack, Section, SegmentedControl, Slider, Stepper, Switch, ToolbarItem } from "@adamexu/glass";
 import { Bell, Moon, Palette, Shield, SlidersHorizontal, Sun, Type } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { SectionHead } from "../ui/SectionHead";
 import { useNear } from "../ui/useNear";
 
@@ -10,13 +10,13 @@ type Route = "appearance" | "notifications" | "privacy" | "text";
 
 const TITLES: Record<Route, string> = { appearance: "Appearance", notifications: "Notifications", privacy: "Privacy", text: "Text Size" };
 
-function Detail({ route }: { route: Route }) {
-  const [size, setSize] = useState(17);
+function detail(route: Route) {
   return (
     <NavigationPage title={TITLES[route]} titleDisplayMode="inline" toolbar={<ToolbarItem role="confirm" />}>
       <Form>
         <Section header="Display" footer="Changes apply to this demo only.">
           <SegmentedControl
+            key="mode"
             aria-label="Mode"
             defaultValue="auto"
             items={[
@@ -25,12 +25,14 @@ function Detail({ route }: { route: Route }) {
               { value: "auto", label: "Auto" },
             ]}
           />
-          <Switch defaultChecked>Bold text</Switch>
-          <Stepper label={`Text size: ${size}`} value={size} onValueChange={setSize} min={12} max={28} />
+          <Switch key="bold" defaultChecked>
+            Bold text
+          </Switch>
+          <Stepper key="size" label="Text size" defaultValue={17} min={12} max={28} />
         </Section>
         <Section header="Contrast">
-          <Slider aria-label="Contrast" defaultValue={0.4} minLabel={<Sun size={16} />} maxLabel={<Moon size={16} />} />
-          <LabeledContent label="Version" value="0.1.0" />
+          <Slider key="contrast" aria-label="Contrast" defaultValue={0.4} minLabel={<Sun size={16} />} maxLabel={<Moon size={16} />} />
+          <LabeledContent key="version" label="Version" value="0.1.0" />
         </Section>
       </Form>
     </NavigationPage>
@@ -58,7 +60,7 @@ export function NavListDemo() {
         </div>
         <GlassSurface rigid ref={frame} className="device device--phone device--nav">
           {near ? (
-            <NavigationStack<Route> destination={(route) => <Detail route={route} />} aria-label="Settings demo">
+            <NavigationStack<Route> destination={detail} aria-label="Settings demo">
               <NavigationPage title="Settings">
                 <List>
                   <Section>
