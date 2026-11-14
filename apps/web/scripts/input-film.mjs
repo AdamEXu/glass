@@ -81,10 +81,17 @@ const act = async (kind, args) => {
   if (kind === "focus") {
     f.focus();
     f.setSelectionRange(args[1], args[1]);
-  } else if (kind === "type") {
-    document.execCommand("insertText", false, args[1]);
-  } else if (kind === "backspace") {
-    document.execCommand("delete");
+  } else if (kind === "type" || kind === "backspace") {
+    // Through the value setter and an input event, as a keyboard would land: execCommand drops keys in a window without focus.
+    const el = document.activeElement;
+    const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set;
+    const a = el.selectionStart;
+    const b = el.selectionEnd;
+    const typed = kind === "type";
+    const from = typed || a !== b ? a : Math.max(0, a - 1);
+    set.call(el, el.value.slice(0, from) + (typed ? args[1] : "") + el.value.slice(b));
+    el.setSelectionRange(from + (typed ? args[1].length : 0), from + (typed ? args[1].length : 0));
+    el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: typed ? (args[1] === "\n" ? "insertLineBreak" : "insertText") : "deleteContentBackward", data: typed ? args[1] : null }));
   } else if (kind === "press") {
     f.setSelectionRange(args[1], args[2]);
     const r = rect();
@@ -104,8 +111,9 @@ const quiet = () =>
       new Promise((resolve) => {
         let calm = 0;
         const check = () => {
-          calm = document.querySelector('[data-phase="rehearsing"]') ? 0 : calm + 100;
-          if (calm >= 1500) resolve();
+          // The lab rehearses each edit menu's glass at idle (research runs with ?nowarm=1): faint frames over the text.
+          calm = document.querySelector('[data-phase="rehearsing"], .glass-menu-edit[data-shown="true"]') ? 0 : calm + 100;
+          if (calm >= 2500) resolve();
           else setTimeout(check, 100);
         };
         check();
@@ -134,7 +142,10 @@ for (const scheme of schemes) {
           const vt = window.__vt;
           const run = new Function("kind", "args", `return (${act})(kind, args)`);
           let k = 0;
-          for (let t = from; t <= to; t += 4) {
+          const steps = [];
+          for (let t = from; t < to; t += 4) steps.push(t);
+          steps.push(to);
+          for (const t of steps) {
             while (k < actions.length && actions[k][0] <= t) {
               const [, kind, ...rest] = actions[k++];
               vt.now = t0 + t;

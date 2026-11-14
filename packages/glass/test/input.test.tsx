@@ -1,8 +1,9 @@
-import { act, createRef, type ReactNode, useState } from "react";
+import { act, createRef, type ReactNode, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GlassProvider, SecureField, TextEditor, TextField } from "../src";
 import { resetTestingHooks, setTestingHooks } from "../src/internal/testing";
+import { TextHostProvider } from "../src/internal/text-host";
 import { fakeMedia } from "./media";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -225,5 +226,50 @@ describe("TextEditor", () => {
     expect(area.style.height).toBe("80px");
     expect(area.getAttribute("aria-label")).toBe("Notes");
     expect(area.placeholder).toBe("");
+  });
+});
+
+describe("text host", () => {
+  function Host({ children }: { children: ReactNode }) {
+    const region = useRef<HTMLDivElement>(null);
+    return (
+      <TextHostProvider surface={[28, 28, 30]} keepFocus={region}>
+        <div ref={region} className="region">
+          <span className="row-margin">margin</span>
+          {children}
+        </div>
+      </TextHostProvider>
+    );
+  }
+
+  it("keeps focus on a press inside a host region, and fills the selection over the host's surface", () => {
+    const { host } = mount(
+      <>
+        <Host>
+          <TextField defaultValue="abc" />
+        </Host>
+        <span className="outside">outside</span>
+      </>,
+    );
+    const input = host.querySelector("input")!;
+    act(() => input.focus());
+    const press = (el: Element) => {
+      const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+      el.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(press(host.querySelector(".row-margin")!)).toBe(true);
+    expect(press(host.querySelector(".outside")!)).toBe(false);
+    expect(host.querySelector<HTMLElement>(".glass-input")!.style.getPropertyValue("--input-selection")).toBe("rgb(22, 39, 57)");
+  });
+
+  it("lets a press anywhere take the focus with no host", () => {
+    const { host } = mount(<TextField defaultValue="abc" />);
+    const input = host.querySelector("input")!;
+    act(() => input.focus());
+    const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(host.querySelector<HTMLElement>(".glass-input")!.style.getPropertyValue("--input-selection")).toBe("rgb(204, 221, 237)");
   });
 });

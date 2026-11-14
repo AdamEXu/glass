@@ -85,7 +85,19 @@ async function open(url) {
     requestAnimationFrame(tick);
   });
   await page.waitForFunction(() => [...document.querySelectorAll(".glass-effect")].every((el) => el.dataset.ready === "true"), null, { timeout: 60000 });
-  await wait(3000);
+  // Until every edit menu's idle rehearsal has run (the research side runs with ?nowarm=1).
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        let calm = 0;
+        const check = () => {
+          calm = document.querySelector('[data-phase="rehearsing"], .glass-menu-edit[data-shown="true"]') ? 0 : calm + 100;
+          if (calm >= 2500) resolve();
+          else setTimeout(check, 100);
+        };
+        check();
+      }),
+  );
 }
 
 async function trace(run) {
@@ -128,7 +140,6 @@ async function typing() {
     f.dispatchEvent(new Event("input", { bubbles: true }));
     f.blur();
   });
-  await page.evaluate((s) => window.__setInputScene?.(s), SCENE);
   await wait(800);
   return [a, b];
 }
