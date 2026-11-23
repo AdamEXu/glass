@@ -47,6 +47,7 @@
     "build": "node build.ts",
     "dev": "node build.ts --watch",
     "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/*.test.mjs\"",
     "lint:package": "publint --strict && attw --pack . --profile esm-only"
   },
   "peerDependencies": {
