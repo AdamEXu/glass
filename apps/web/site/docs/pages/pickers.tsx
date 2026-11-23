@@ -72,7 +72,7 @@ ${STACK_END}`}
 }
 
 function Dates() {
-  const [date, setDate] = useState(() => new Date());
+  const [date, setDate] = useState(() => new Date(2026, 5, 9, 9, 41));
   return (
     <Example
       backdrop="plain"
