@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
-const research = args.includes("--research") ? args[args.indexOf("--research") + 1] : "/Users/adam/.t3/projects/glass/web/ui";
+const research = args.includes("--research") ? args[args.indexOf("--research") + 1] : join(root, "../glass/web/ui");
 const ours = join(root, "packages/glass/src");
 const diffDoc = join(root, "packages/glass/RESEARCH_DIFF.md");
 

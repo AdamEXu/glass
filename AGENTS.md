@@ -15,7 +15,7 @@ Research's demos, fixtures and glass pages live in `apps/web/research` and are s
 ## Scripts
 
 - `pnpm --filter @adamexu/glass build` / `typecheck`: the package, one ESM file per module, workers bundled, Inter in `dist/fonts`.
-- `pnpm check-research-parity`: `packages/glass/src` against research's `web/ui` (`--research <path>` elsewhere).
+- `pnpm check-research-parity`: `packages/glass/src` against research's `web/ui` in a sibling `../glass` checkout (`--research <path>` elsewhere).
 - `pnpm lint:package`: publint (strict) and attw (ESM only) on the package.
 - `pnpm tarball` then `pnpm examples` (`--only vite-react,electron`): packs the package to `.pack/glass.tgz` and builds every example against it.
 - `pnpm build-registry` (`--check` to compare): regenerates `apps/web/public/r` from `apps/web/registry.json`. Commit the output.
