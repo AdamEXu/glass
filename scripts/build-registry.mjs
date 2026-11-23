@@ -12,7 +12,7 @@ const args = process.argv.slice(2);
 const check = args.includes("--check");
 const outArg = args.includes("--out") ? args[args.indexOf("--out") + 1] : null;
 const { version } = JSON.parse(readFileSync(join(root, "packages/glass/package.json"), "utf8"));
-const registryUrl = (process.env.REGISTRY_URL ?? "https://raw.githubusercontent.com/AdamEXu/glass/main/apps/web/public/r").replace(/\/$/, "");
+const registryUrl = (process.env.REGISTRY_URL ?? "https://glass.axu.dev/r").replace(/\/$/, "");
 const glassSpec = process.env.GLASS_SPEC ?? `^${version}`;
 
 const source = JSON.parse(readFileSync(join(web, "registry.json"), "utf8"));
