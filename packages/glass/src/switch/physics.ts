@@ -1,5 +1,5 @@
 /**
- * The Toggle's thumb under a finger (UISwitch on iOS 27.2: its thumb is a `_UILiquidLensView`), fit to its layers'
+ * The Toggle's thumb under a finger (UISwitch on iOS 27.2: its thumb is a liquid lens), fit to its layers'
  * presentation values on the iPhone 18 Pro (GlassDemo `-fixture switch -trace`, GestureRunner; web/scripts/switch-fit.mjs,
  * which simulates this class). Lengths in pt, times in ms, springs as SwiftUI's response (s) / damping fraction.
  *

@@ -301,6 +301,11 @@ const TabPage = memo(function TabPage({ hidden, preparing, content }: { hidden: 
 
 const PREPARE = { delay: 800, idleTimeout: 1000, poll: 100, limit: 3000 };
 
+// Safari has no requestIdleCallback.
+const hasIdle = typeof requestIdleCallback === "function";
+const whenIdle = (run: () => void, timeout: number) => (hasIdle ? requestIdleCallback(run, { timeout }) : window.setTimeout(run, 1));
+const cancelIdle = (id: number) => (hasIdle ? cancelIdleCallback(id) : window.clearTimeout(id));
+
 /**
  * Builds `next` (a tab not shown yet) when the page is idle, laid out but invisible until its glass has its maps (a page under `content-visibility: hidden` gets
  * no sizes), then under `content-visibility: hidden` like any other hidden tab. Returns the tab being prepared. `?noprepare`: off, for A/B.
@@ -315,14 +320,14 @@ function usePreparedTab<V extends string | number>(content: React.RefObject<HTML
     if (next === undefined || preparing !== undefined || new URLSearchParams(window.location.search).has("noprepare")) return;
     let idle = 0;
     const timer = setTimeout(() => {
-      idle = requestIdleCallback(() => {
+      idle = whenIdle(() => {
         latest.current(next);
         setPreparing(next);
-      }, { timeout: PREPARE.idleTimeout });
+      }, PREPARE.idleTimeout);
     }, PREPARE.delay);
     return () => {
       clearTimeout(timer);
-      cancelIdleCallback(idle);
+      cancelIdle(idle);
     };
   }, [next, preparing]);
   useEffect(() => {

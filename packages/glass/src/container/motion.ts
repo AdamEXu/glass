@@ -220,7 +220,7 @@ export function shadowParams(size: number, scheme: "light" | "dark" = "light") {
 }
 
 /**
- * Glass next to a morph on iOS swells and comes back past its size (.default, CASDF trace, 2026-11-04: 100 pt circle
+ * Glass next to a morph on iOS swells and comes back past its size (.default, traced from the glass's layers, 2026-11-04: 100 pt circle
  * emerging or absorbing a 60 pt one, 80 pt circles in a union): its element's size over its resting size less 1, by time (s).
  */
 const SWELL = {

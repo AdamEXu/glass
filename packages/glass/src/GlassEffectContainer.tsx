@@ -63,7 +63,7 @@ import "./glass-effect.css";
 export type { GlassAnimation, GlassTransition } from "./container/motion";
 export { useGlassContainer } from "./container/context";
 
-/** Default `spacing` of SwiftUI's GlassEffectContainer (its CASDFLayer smoothness when none is given). */
+/** Default `spacing` of SwiftUI's GlassEffectContainer (the smoothness its shapes merge with when none is given). */
 const DEFAULT_SPACING = 8;
 /** How far the filter layer reaches past the members (pt), cut back to the viewport (see GlassEffect's MARGIN). */
 const MARGIN = 40;

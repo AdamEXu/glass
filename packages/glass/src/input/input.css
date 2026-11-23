@@ -164,7 +164,7 @@ textarea.glass-input__field {
 .glass-input__caret[hidden] {
   display: none;
 }
-/* UIKit's own: _uitcvba, discrete, these key times. */
+/* UIKit's own blink: discrete, these key times. */
 @keyframes glass-input-blink {
   0% { opacity: 1; }
   53.75% { opacity: 0.75; }

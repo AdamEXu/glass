@@ -5,7 +5,7 @@ import { GlassEffect } from "../GlassEffect";
 import type { TabItem } from "./TabView";
 
 /**
- * iPhone's More tab (UIMoreNavigationController, iOS 27.2): the tabs past the
+ * iPhone's More tab (UIKit's, iOS 27.2): the tabs past the
  * fourth as a plain list under a "More" title; a row pushes its tab, with a
  * glass back button. Measured on the iPhone 18 Pro (402 pt, frames/tabfix/more):
  * title 17 pt semibold centred, baseline 90; rows 50.5 pt from y 116.3, a

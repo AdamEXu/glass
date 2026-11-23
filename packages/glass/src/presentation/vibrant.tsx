@@ -6,7 +6,7 @@ import { useFilterSpace } from "../SrgbFilter";
 import { VIBRANT, type Scheme } from "./metrics";
 
 /**
- * The glass's vibrant inks. iOS draws them as color matrices of what's under them (`vibrantColorMatrix` in the dumps): the
+ * The glass's vibrant inks. iOS draws them as color matrices of what's under them: the
  * button fill and the secondary text are the glass moved by an offset, a destructive label a tinted copy of it. So here: a
  * backdrop filter with that matrix, its opacity scaling the offset exactly. Text goes in the filter as an alpha image: what
  * isn't ready draws nothing, never the raw ink. Each costs about 3 render passes, the color fused into them.

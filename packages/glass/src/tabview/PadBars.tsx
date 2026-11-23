@@ -2373,7 +2373,7 @@ const SIDEBAR_STATE = { barGlass: 0, capsuleGlass: 0, panelGlass: 1, scrim: 1 };
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 
 /**
- * The glass morph (iPadOS's TabMorphPlatformView, traced): opening, the bar's
+ * The glass morph (iPadOS's, traced): opening, the bar's
  * capsule slides to the sidebar's x and width while the bar's ink fades, then
  * grows to the window's height as the sidebar's contents fade in; closing,
  * the reverse (the sidebar's contents fade within ~100 ms). Over the

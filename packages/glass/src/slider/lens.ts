@@ -3,7 +3,7 @@ import field from "./lens-field.json";
 import { SLIDER_SIZE } from "./physics";
 
 /**
- * The Slider's lifted thumb: the same `_UILiquidLensView` as the Toggle's but with other optics, measured on the iOS 27.2 simulator with
+ * The Slider's lifted thumb: the same liquid lens as the Toggle's but with other optics, measured on the iOS 27.2 simulator with
  * its track hidden (tools/slider/stills.py, gain.py, fit_shade.py, swell_field.py), a pt of the lifted lens (57.35 x 37.2):
  * - the field (lens-field.json, the sim's own per pixel): nothing over the flat middle, a strong mirror around the rim: inward, -7 pt at
  *   the edge, tapering to nothing at ~6 pt in. Lines curl up around the rim instead of bulging across the lens as on the Toggle.

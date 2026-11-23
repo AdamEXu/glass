@@ -692,6 +692,9 @@ export function BarContents({
   const pillId = `pill-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const shrink = minimize && minimize.m > 0 ? barMinimizeState(bar, minimize.screen, minimize.m) : null;
   const inkAlpha = shrink ? shrink.inkAlpha : 1;
+  // Each of the layer's children fades on its own: opacity on the layer would make it a backdrop root, where the selected ink and the glow read nothing.
+  const shown = inkAlpha * (ghost ?? 1);
+  const underBadges = inkAlpha === 1;
   // The glyph copy is drawn magnified 1.16× about each button (iOS's copy in the lens), placed and stretched
   // so the lens's refraction takes it there (`unwarp`, lens.ts); the lens never shows anything from past its
   // edge (its rim samples inward), so the ink is clipped to it.
@@ -715,7 +718,7 @@ export function BarContents({
       ? { x: shrink.rect.x - origin.x, y: shrink.rect.y - origin.y, width: shrink.rect.width, height: shrink.rect.height }
       : { x: origin.width / 2 + (platterGrowth.dx ?? 0) - (origin.width * sx) / 2, y: origin.height / 2 + (platterGrowth.dy ?? 0) - (origin.height * sy) / 2, width: origin.width * sx, height: origin.height * sy };
     const scale = shape.width / origin.width;
-    return <PressGlow shape={shape} x={shape.x + (glow.x - origin.x) * scale} y={shape.y + (glow.y - origin.y) * (shape.height / origin.height)} moved={glow.moved} scale={scale} opacity={glow.level * (ghost ?? 1)} />;
+    return <PressGlow shape={shape} x={shape.x + (glow.x - origin.x) * scale} y={shape.y + (glow.y - origin.y) * (shape.height / origin.height)} moved={glow.moved} scale={scale} opacity={glow.level * shown} />;
   };
   return (
     <>
@@ -744,7 +747,7 @@ export function BarContents({
           height: pill.height,
           borderRadius: radius,
           backdropFilter: `url(#${pillId})`,
-          opacity: pillAlpha * inkAlpha * (ghost ?? 1),
+          opacity: pillAlpha * shown,
         }}
       >
         <svg className="tab-bar__defs" width="0" height="0" aria-hidden="true">
@@ -770,13 +773,12 @@ export function BarContents({
           width: origin.width,
           height: origin.height,
           pointerEvents: "none",
-          opacity: inkAlpha < 1 ? inkAlpha : undefined,
           visibility: inkAlpha <= 0 ? "hidden" : undefined,
         }}
       >
-        <Ink frames={frames} offsets={inkOffsets} items={items} bar={bar} weight={bar.titleWeight} selected={false} style={{ color: ink.unselected, clipPath: outside, opacity: dimmed ? (ghost ?? 1) * DIMMED_INK : ghost }} />
+        <Ink frames={frames} offsets={inkOffsets} items={items} bar={bar} weight={bar.titleWeight} selected={false} underBadges={underBadges} style={{ color: ink.unselected, clipPath: outside, opacity: faded(shown * (dimmed ? DIMMED_INK : 1)) }} />
         {stripExpand > 0 ? (
-          <div style={{ position: "absolute", inset: 0, clipPath: `path(evenodd, "M-40 -40H${origin.width + 40}V${origin.height + 40}H-40Z ${capsulePath(lens)}")`, opacity: stripExpand, filter: `blur(${STRIP_EXPAND.titleBlur * (1 - stripExpand)}px)` }}>
+          <div style={{ position: "absolute", inset: 0, clipPath: `path(evenodd, "M-40 -40H${origin.width + 40}V${origin.height + 40}H-40Z ${capsulePath(lens)}")`, opacity: stripExpand * inkAlpha, filter: `blur(${STRIP_EXPAND.titleBlur * (1 - stripExpand)}px)` }}>
             {frames.map((frame, i) => (
               <span
                 key={i}
@@ -802,7 +804,9 @@ export function BarContents({
           frames={frames}
           offsets={offsets}
           magnify={magnify}
-          fade={(1 - glass) * (ghost ?? 1)}
+          glass={glass}
+          alpha={shown}
+          underBadges={underBadges}
           items={items}
           bar={bar}
           alternate={alternate}
@@ -826,6 +830,7 @@ export function BarContents({
                 background: BADGE.color,
                 fontSize: BADGE.size,
                 lineHeight: `${frame.badge.height}px`,
+                opacity: faded(inkAlpha),
               }}
             >
               {items[i].badge}
@@ -904,6 +909,8 @@ function localFrame(frame: ItemFrame, origin: { x: number; y: number }): ItemFra
     badge: frame.badge ? { ...frame.badge, x: frame.badge.x - origin.x, y: frame.badge.y - origin.y } : null,
   };
 }
+
+const faded = (alpha: number) => (alpha < 1 ? alpha : undefined);
 
 /** The lifted lens's size for a button (iOS's lens bounds; its deformation is a scale on them). */
 const liftedSize = (button: { width: number; height: number }, vertical = false) =>
@@ -1360,7 +1367,9 @@ function SelectedInk({
   frames,
   offsets,
   magnify,
-  fade,
+  glass,
+  alpha,
+  underBadges,
   items,
   bar,
   alternate,
@@ -1375,8 +1384,10 @@ function SelectedInk({
   offsets: { x: number; y: number }[];
   /** The glyphs' magnification, about each button's centre. */
   magnify: number;
-  /** How much of it shows: it gives way to the copy over the glass (CopyLayer) as the glass comes up. */
-  fade: number;
+  /** As the lens's glass comes up, it gives way to the copy over it (CopyLayer). */
+  glass: number;
+  alpha: number;
+  underBadges: boolean;
   items: BarItem[];
   bar: BarLayout;
   alternate?: BarLayout | null;
@@ -1393,6 +1404,7 @@ function SelectedInk({
   const glyphs = useGlyphImages(source, frames, items, bar);
   useEffect(() => onGlyphs(glyphs), [glyphs, onGlyphs]);
   const radius = lens.height / 2;
+  const fade = (1 - glass) * alpha;
   // Drawn ahead (and kept in the cache): the other layout's images, for a rotation or a resize across layouts.
   const alternateFrames = useMemo(() => (alternate ? alternate.items.map((frame) => localFrame(frame, alternate.platter)) : null), [alternate]);
   useGlyphImages(source, alternateFrames, items, alternate ?? null);
@@ -1460,8 +1472,16 @@ function SelectedInk({
                 height,
                 transform: `translate(${cx - (left + width / 2)}px, ${cy - (top + height / 2)}px) scale(${k})`,
                 backdropFilter: `url(#ink-${id}-${i})`,
-                clipPath: `inset(${ly}px ${width - lx - lw}px ${height - ly - lh}px ${lx}px round ${radius / k}px)`,
-                opacity: fade < 1 ? fade : undefined,
+                clipPath:
+                  underBadges || !frame.badge
+                    ? `inset(${ly}px ${width - lx - lw}px ${height - ly - lh}px ${lx}px round ${radius / k}px)`
+                    : `path(evenodd, "${capsulePath({ x: lx, y: ly, width: lw, height: lh })} ${capsulePath({
+                        x: (frame.badge.x + offsets[i].x - cx) / k + width / 2,
+                        y: (frame.badge.y + offsets[i].y - cy) / k + height / 2,
+                        width: frame.badge.width / k,
+                        height: frame.badge.height / k,
+                      })}")`,
+                opacity: faded(fade),
               }}
             />
           );
@@ -1469,7 +1489,7 @@ function SelectedInk({
       ) : (
         // Until the images are drawn (a bar just mounted, at a size or layout not seen yet: a frame or two),
         // the same glyphs in the color the matrix gives over white (black, dark): never a frame without ink.
-        <Ink frames={frames} offsets={offsets} items={items} bar={bar} weight={bar.selectedTitleWeight} selected style={{ color: INK_FALLBACK[scheme], clipPath }} />
+        <Ink frames={frames} offsets={offsets} items={items} bar={bar} weight={bar.selectedTitleWeight} selected underBadges={underBadges} style={{ color: INK_FALLBACK[scheme], clipPath, opacity: faded(alpha) }} />
       )}
     </>
   );
@@ -1582,6 +1602,7 @@ function Ink({
   bar,
   weight,
   selected,
+  underBadges,
   style,
 }: {
   frames: ItemFrame[];
@@ -1591,12 +1612,21 @@ function Ink({
   weight: number;
   /** Lay titles out in their selected boxes. */
   selected: boolean;
+  /** Draw what the badges cover too. Not while they are translucent: it would show through. */
+  underBadges: boolean;
   style: CSSProperties;
 }) {
   return (
     <div className="tab-bar__ink" style={style}>
       {frames.map((frame, i) => (
-        <div key={i} className="tab-bar__item" style={offsets[i].x || offsets[i].y ? { transform: `translate(${offsets[i].x}px, ${offsets[i].y}px)` } : undefined}>
+        <div
+          key={i}
+          className="tab-bar__item"
+          style={{
+            transform: offsets[i].x || offsets[i].y ? `translate(${offsets[i].x}px, ${offsets[i].y}px)` : undefined,
+            clipPath: underBadges || !frame.badge ? undefined : `path(evenodd, "M-1000 -1000H4000V1000H-1000Z ${capsulePath(frame.badge)}")`,
+          }}
+        >
           <span className="tab-bar__icon" style={{ ...place(frame.icon.x, frame.icon.y), width: frame.icon.size, height: frame.icon.size }}>
             {items[i].icon}
           </span>

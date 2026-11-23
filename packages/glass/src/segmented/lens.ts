@@ -4,7 +4,7 @@ import { encodePng, thumbShadeImage } from "../engine/thumbLens";
 import tone from "./lens-tone.json";
 
 /**
- * The segmented control's lifted selection: a `_UILiquidLensView` like the tab bar's, measured on the iOS 27.2 simulator with the control's
+ * The segmented control's lifted selection: a liquid lens like the tab bar's, measured on the iOS 27.2 simulator with the control's
  * chrome hidden (tools/segmented/stills.py, field.py, tone_read.py, fit_shade.py), identical in light and dark. In pt of the lifted lens, 44 tall:
  * - the field: outward from the spine by depth (`outward`: 0 at the rim, peak 4.3 at 4.5 pt in, a long taper, still 0.5 at the spine, so a line along
  *   it is cut), plus a bow along the lens (`bow`).

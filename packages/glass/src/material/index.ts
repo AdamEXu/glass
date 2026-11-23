@@ -86,7 +86,7 @@ export type GlassScheme = "light" | "dark";
 
 /**
  * iOS's Tint Amount when nothing was ever set (Settings › Appearance › Liquid
- * Glass; UIViewGlassTintAmount in com.apple.UIKit, absent on a fresh device):
+ * Glass; the setting is absent on a fresh device):
  * a fresh sim is pixel for pixel the same as one set to 0.5 (tools/tone).
  */
 export const DEFAULT_TINT_AMOUNT = 0.5;

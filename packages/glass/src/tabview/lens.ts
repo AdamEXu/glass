@@ -2,7 +2,7 @@ import { edgeDistance } from "../engine/shape";
 import lift from "./lens-lift.json";
 
 /**
- * The tab bar's liquid lens (UIKit `_UILiquidLensView`): clear glass over the
+ * The tab bar's liquid lens: clear glass over the
  * bar that refracts everything under it, the bar's own glass, its rims, the
  * bare backdrop past them, and the glyphs, with no frost, and a copy of the
  * tab buttons magnified in it. How strong it is follows one "lift" (0 at rest,

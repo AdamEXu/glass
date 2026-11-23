@@ -2,7 +2,7 @@ import { filterSpace, P3_TO_SRGB, SRGB_TO_P3 } from "./colorSpace";
 import { edgeDistance } from "./shape";
 
 /**
- * What a control's lifted thumb (`_UILiquidLensView`: the Toggle's, the Slider's) is made of: a static filter over a box larger
+ * What a control's lifted thumb (a liquid lens: the Toggle's, the Slider's) is made of: a static filter over a box larger
  * than the lens (displacement from gray maps, tone added by depth) and textures for the gain and for the shadow it casts.
  * The field's own numbers differ per control; each brings them (ui/switch/lens.ts, ui/slider/lens.ts).
  */

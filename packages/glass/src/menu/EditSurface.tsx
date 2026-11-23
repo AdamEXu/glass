@@ -11,7 +11,7 @@ import { menuMaterial } from "./material";
 import { menuLean } from "./metrics";
 
 /**
- * The text-edit menu's glass: the menu's material in a capsule. Measured from `_UIEditMenuListView` per frame (tools/menu/edit_film.py): scale .2 -> 1 and alpha 0 -> 1 on one spring (.26, .86), about the
+ * The text-edit menu's glass: the menu's material in a capsule. Measured from iOS's edit menu per frame (tools/menu/edit_film.py): scale .2 -> 1 and alpha 0 -> 1 on one spring (.26, .86), about the
  * selection's middle on the side facing the text, set off as the selection is made (a tap on the caret, 305 ms after the lift, which leaves room for a double tap), full by ~200 ms; going, the same back, ~125 ms after the lift.
  * Mounted ahead (its stacks undrawn, rehearsed at idle) so the first one doesn't wait on maps or Metal.
  */

@@ -1,6 +1,6 @@
 /**
  * The shape of a glass container (SwiftUI `GlassEffectContainer`): its
- * members' shapes merged into one, as iOS's CASDFLayer does. Measured on
+ * members' shapes merged into one, as iOS does. Measured on
  * iOS 27.2 (tools/fit_smin.py, tools/container_model.py):
  *
  * - Members are folded in order with a quadratic smooth minimum of their

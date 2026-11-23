@@ -256,7 +256,7 @@ function rehearsal(maps: SegmentedMaps, scheme: "light" | "dark", shape: PaintSh
 
 /**
  * Replica of SwiftUI's `Picker` with `.pickerStyle(.segmented)` on iOS 27.2 (a `UISegmentedControl`), as a real `radiogroup`. Its selection is a
- * `_UILiquidLensView`: white at rest; under a finger, clear glass that refracts the track and whatever's behind it (physics.ts, lens.ts).
+ * liquid lens: white at rest; under a finger, clear glass that refracts the track and whatever's behind it (physics.ts, lens.ts).
  */
 export function SegmentedPicker<T>({ segments, selection, defaultSelection, onChange, disabled = false, fixed = false, controlSize, className, style, id, "aria-label": ariaLabel }: SegmentedPickerProps<T>) {
   const { scheme } = useGlassSettings();

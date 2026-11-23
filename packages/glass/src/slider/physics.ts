@@ -1,5 +1,5 @@
 /**
- * The Slider's thumb under a finger (a UISlider on iOS 27.2: `_UISliderGlassVisualElement`, its thumb a `_UILiquidLensView`),
+ * The Slider's thumb under a finger (a UISlider on iOS 27.2, drawn as glass, its thumb a liquid lens),
  * fit to its layers' presentation values on the iPhone 18 Pro (GlassDemo `-fixture slider -trace`, GestureRunner;
  * web/scripts/slider-fit.mjs, which simulates this class). Lengths in pt, times in ms, springs as SwiftUI's response (s) /
  * damping fraction.
