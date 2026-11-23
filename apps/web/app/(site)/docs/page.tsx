@@ -133,13 +133,15 @@ export default function GettingStarted() {
         <h2>Fonts</h2>
         <p>
           Inter ships with the package. The components&apos; stylesheets load the weights they use from the package itself, so the text in controls, bars and
-          lists matches iOS&apos;s metrics without any setup.
+          lists matches iOS&apos;s metrics without any setup. Inter is under the <a href="/fonts/OFL.txt">SIL Open Font License 1.1</a>, which ships beside the
+          fonts.
         </p>
 
         <h2>Browser support</h2>
         <p>
           The glass is made of SVG filters in <code>backdrop-filter</code>, which only Chromium renders: Chrome, Edge, Arc, Brave, Opera, Android Chrome, and
-          Electron. It is built and checked against Chrome.
+          Electron. It is built and checked against Chrome. Other browsers, including Safari, Firefox and every browser on iOS, are not supported, and there is no
+          fallback.
         </p>
 
         <h2>Rules that keep it fast</h2>

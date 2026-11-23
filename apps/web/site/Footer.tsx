@@ -20,7 +20,7 @@ export function Footer() {
           <a href={NPM_URL}>npm</a>
         </nav>
         <p className="footer__legal">
-          MIT licensed. An independent project, not affiliated with or endorsed by Apple. Liquid Glass is a trademark of Apple Inc.
+          MIT licensed, except Inter (<a href="/fonts/OFL.txt">SIL OFL 1.1</a>) and the built-in glyphs (<a href={`${GITHUB_URL}/blob/main/packages/glass/LICENSE`}>details</a>). An independent project, not affiliated with or endorsed by Apple. Liquid Glass is a trademark of Apple Inc.
         </p>
       </div>
     </footer>

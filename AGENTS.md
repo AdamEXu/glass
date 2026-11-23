@@ -16,6 +16,7 @@ Research's demos, fixtures and glass pages live in `apps/web/research` and are s
 
 - `pnpm --filter @adamexu/glass build` / `typecheck`: the package, one ESM file per module, workers bundled, Inter in `dist/fonts`.
 - `pnpm check-research-parity`: `packages/glass/src` against research's `web/ui` in a sibling `../glass` checkout (`--research <path>` elsewhere).
+- `pnpm test`: smoke tests of the built package (`packages/glass/test`): manifest paths and exports, files that modules and stylesheets refer to, and a server render of every exported component. Build first. A new component export needs a case in `ssr.test.mjs`.
 - `pnpm lint:package`: publint (strict) and attw (ESM only) on the package.
 - `pnpm tarball` then `pnpm examples` (`--only vite-react,electron`): packs the package to `.pack/glass.tgz` and builds every example against it.
 - `pnpm build-registry` (`--check` to compare): regenerates `apps/web/public/r` from `apps/web/registry.json`. Commit the output.
@@ -42,7 +43,8 @@ These come from measuring the glass in Chrome. Breaking one costs either the loo
 
 ## Content
 
-- No Apple assets: no SF fonts, no SF Symbols tracings, no Apple images. No private Apple API names in code or comments: describe the behaviour instead.
+- No Apple font files and no Apple images. Some built-in glyphs are traced from or drawn to match SF Symbols (`PadBars.tsx`, `PadEdit.tsx`, `sheet/icons.tsx`, and others listed in `packages/glass/LICENSE`). They stay exactly as they are, by the owner's decision: never describe them as Lucide or MIT, and do not add new tracings. Keep `packages/glass/LICENSE` accurate when a glyph changes.
+- No private Apple API names in code or comments: describe the behaviour instead.
 - No personal data in fixtures, demos or docs.
 - "Not affiliated with Apple" stays in the README and on the site.
 

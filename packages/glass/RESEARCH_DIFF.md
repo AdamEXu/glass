@@ -18,12 +18,12 @@ These are made by `build.ts` when it writes `dist`. They never touch `src`.
 | --- | --- | --- |
 | every `.ts`/`.tsx` | Compiled one file to one `.js` file (esbuild transform, JSX automatic, ES2022). Relative specifiers get their extension: `../material` becomes `../material/index.js`, `./lens.worker.ts` in `new URL(...)` becomes `./lens.worker.js`. | Keeps research's module graph, so `new Worker(new URL("./lens.worker.js", import.meta.url), { type: "module" })`, the CSS side-effect imports and the JSON imports resolve in consumers' bundlers. webpack requires fully specified ESM imports inside a `"type": "module"` package. |
 | `*.worker.ts` | Each worker is bundled into one self-contained ESM file. | The lens workers (`switch`, `slider`, `segmented`, `tabview`) import `./lens`, which spawns the same worker. That cycle hangs Turbopack's production build (`next build` never leaves "Creating an optimized production build"). A bundled worker has no import back into its spawner. |
-| every `.css` with `url("/fonts/...")` | Rewritten to the relative path of `dist/fonts/...`. The eight Inter files (`fonts/`, identical to research's `web/public/fonts`) are copied to `dist/fonts`. | Research serves Inter from its app's `/fonts/`. A package cannot assume the consumer serves that path, so it ships the files and the bundler emits them. |
+| every `.css` with `url("/fonts/...")` | Rewritten to the relative path of `dist/fonts/...`. The eight Inter files (`fonts/`, identical to research's `web/public/fonts`) are copied to `dist/fonts`, with Inter's license (`fonts/OFL.txt`, not in research). | Research serves Inter from its app's `/fonts/`. A package cannot assume the consumer serves that path, so it ships the files and the bundler emits them. |
 | `.d.ts` | CSS side-effect imports are dropped and relative specifiers get `.js`. | tsc keeps `import "./x.css"` in declarations, which does not resolve for type checkers; extensionless specifiers fail under `node16` resolution. |
 
 ## Package manifest
 
-- `lucide-react` 1.66.0 (research's version) is a dependency, because research ui imports it for glyphs.
+- `lucide-react` 1.66.0 (research's version) is a dependency, because research ui imports it for some of its glyphs.
 - `sideEffects: ["**/*.css"]`: modules import their own CSS.
 - Exports: `.`, `./*.css` (each component's own stylesheet, e.g. `@adamexu/glass/tabview/tabview.css`, which research's fixtures import directly) and `./package.json`. The old `./styles.css` and `./worker.js` exports are gone: components import their own CSS and spawn their own workers, as in research.
 
