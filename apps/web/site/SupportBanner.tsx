@@ -6,7 +6,7 @@ export function SupportBanner() {
     <div className="support-banner" role="note">
       <Info size={16} strokeWidth={2} aria-hidden="true" />
       <p>
-        This browser is not supported. The glass needs a Chromium browser (Chrome, Edge, Arc, Brave, Opera, Android Chrome) or Electron.{" "}
+        This browser is not supported. The glass needs a Chromium browser or Electron.{" "}
         <NextLink href="/#support">Why</NextLink>
       </p>
     </div>
