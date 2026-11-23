@@ -136,7 +136,7 @@ export default function GlassEffectDoc() {
         <code>backdrop-filter</code> or a <code>mix-blend-mode</code> cuts it off from that page. To fade the material, set <code>--glass-alpha</code> (0 to 1)
         on the glass itself: it fades its filter layers without cutting them off. Its content keeps its own opacity.
       </p>
-      <Note>Glass is drawn with SVG filters on backdrop-filter, which only Chromium browsers run.</Note>
+      <Note>Glass is drawn with SVG filters on backdrop-filter, which only Chromium browsers run. Other browsers are not supported, and there is no fallback.</Note>
 
       <h2>SwiftUI</h2>
       <MappingTable

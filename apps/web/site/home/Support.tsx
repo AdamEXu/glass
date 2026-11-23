@@ -10,14 +10,14 @@ export function Support() {
       <div className="wrap">
         <SectionHead id="support-title" index="09" kicker="Browser support" title="Built for Chromium. Made for Electron.">
           <p>
-            The glass is SVG filters running as backdrop filters, which only Chromium draws. Other engines lay the components out and run their motion, but draw
-            no glass, so ship it where Chromium is the renderer.
+            The glass is SVG filters running as backdrop filters, which only Chromium draws. Other browsers are not supported, and there is no fallback, so ship
+            it where Chromium is the renderer.
           </p>
         </SectionHead>
         <div className="support">
           <div className="support__col">
             <h3>
-              <Check size={20} strokeWidth={2.5} /> Glass
+              <Check size={20} strokeWidth={2.5} /> Supported
             </h3>
             <ul>
               {YES.map((name) => (
@@ -27,7 +27,7 @@ export function Support() {
           </div>
           <div className="support__col support__col--muted">
             <h3>
-              <Minus size={20} strokeWidth={2.5} /> No glass
+              <Minus size={20} strokeWidth={2.5} /> Not supported
             </h3>
             <ul>
               {NO.map((name) => (
@@ -47,8 +47,8 @@ export function Support() {
             <Globe size={28} strokeWidth={1.75} />
             <h3>Check before you ship</h3>
             <p>
-              The package has no fallback material of its own. This site reads Chromium's UA brands and shows a note in other browsers. Do the same in your app
-              if it can open outside Chromium.
+              The package has no fallback and does not check the browser. This site reads Chromium's UA brands and shows a note in other browsers. Do the same in
+              your app if it can open outside Chromium.
             </p>
           </div>
         </div>

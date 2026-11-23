@@ -132,7 +132,7 @@ export function App({ children }) {
 
       <h2>Browser support</h2>
       <ul>
-        <li>Glass targets Chromium browsers: Chrome, Edge, Android Chrome and Electron. There is no fallback material for other browsers.</li>
+        <li>Glass is Chromium only: Chrome, Edge, Arc, Brave, Opera, Android Chrome and Electron. Other browsers are not supported, and there is no fallback.</li>
         <li>Glass draws on the client once its maps are built, so the server render and the hydrating render show the same box and content.</li>
       </ul>
 

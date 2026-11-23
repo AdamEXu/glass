@@ -52,7 +52,7 @@ export function Compare() {
             </figcaption>
           </figure>
         </div>
-        <p className="compare__fallback">This browser cannot draw the glass. Open the page in Chrome, Edge or Arc to see the refraction.</p>
+        <p className="compare__unsupported">This browser is not supported. Open the page in a Chromium browser to see the glass.</p>
         <div className="compare__switch">
           <SegmentedPicker
             aria-label="Glass variant"
