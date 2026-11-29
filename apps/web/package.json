@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p registry"
+    "typecheck": "next typegen && tsc --noEmit && tsc --noEmit -p registry",
+    "deploy": "next build && wrangler deploy"
   },
   "dependencies": {
     "@adamexu/glass": "workspace:*",
@@ -21,6 +22,7 @@
     "lucide-react": "1.66.0",
     "playwright": "1.64.1",
     "shadcn": "4.23.0",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "wrangler": "4.169.1"
   }
 }

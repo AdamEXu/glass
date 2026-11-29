@@ -1,0 +1,13 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "glass-site",
+  "account_id": "496fbe0bf0003addc2e0116caff5d215",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./out",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  "routes": [{ "pattern": "glass.axu.dev", "custom_domain": true }],
+  "workers_dev": false
+}

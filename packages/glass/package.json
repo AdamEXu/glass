@@ -9,7 +9,7 @@
     "url": "git+https://github.com/AdamEXu/glass.git",
     "directory": "packages/glass"
   },
-  "homepage": "https://github.com/AdamEXu/glass#readme",
+  "homepage": "https://glass.axu.dev",
   "bugs": "https://github.com/AdamEXu/glass/issues",
   "keywords": [
     "react",
