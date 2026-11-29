@@ -10,6 +10,7 @@ import {
   type ReactNode,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -184,7 +185,7 @@ export function TabView<V extends string | number>({
   style,
   children,
 }: TabViewProps<V>) {
-  const tabs = collectTabs(children);
+  const tabs = useMemo(() => collectTabs(children), [children]);
   const idiom = idiomProp === "auto" ? "pad" : idiomProp;
   const root = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);

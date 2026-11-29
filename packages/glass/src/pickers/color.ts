@@ -76,14 +76,32 @@ export function spectrumAt(u: number, v: number): [number, number, number] {
   return u < 0.5 ? (h.map((c) => c + (255 - c) * k) as [number, number, number]) : (h.map((c) => c * k) as [number, number, number]);
 }
 
+let spectrumLookup: Float64Array | null = null;
+function spectrumTable(): Float64Array {
+  if (!spectrumLookup) {
+    spectrumLookup = new Float64Array(96 * 65 * 3);
+    for (let vi = 0; vi < 96; vi++) {
+      for (let ui = 0; ui <= 64; ui++) {
+        const [x, y, z] = spectrumAt(ui / 64, (vi + 0.5) / 96);
+        const o = (vi * 65 + ui) * 3;
+        spectrumLookup[o] = x;
+        spectrumLookup[o + 1] = y;
+        spectrumLookup[o + 2] = z;
+      }
+    }
+  }
+  return spectrumLookup;
+}
+
 /** Where a color lies in it, nearest. */
 export function spectrumOf(c: RGBA): { u: number; v: number } {
   let best = { u: 0.5, v: 0, d: Infinity };
   const [r, g, b] = [c.r * 255, c.g * 255, c.b * 255];
+  const table = spectrumTable();
   for (let vi = 0; vi < 96; vi++) {
     for (let ui = 0; ui <= 64; ui++) {
-      const [x, y, z] = spectrumAt(ui / 64, (vi + 0.5) / 96);
-      const d = (x - r) ** 2 + (y - g) ** 2 + (z - b) ** 2;
+      const o = (vi * 65 + ui) * 3;
+      const d = (table[o] - r) ** 2 + (table[o + 1] - g) ** 2 + (table[o + 2] - b) ** 2;
       if (d < best.d) best = { u: ui / 64, v: (vi + 0.5) / 96, d };
     }
   }

@@ -23,41 +23,53 @@ const TALLEST = 520;
 
 const clash = <T,>(a: BatchEntry<T>, b: BatchEntry<T>) => a.x - mapReach < b.x + b.width + mapReach && b.x - mapReach < a.x + a.width + mapReach && a.y - mapReach < b.y + b.height + mapReach && b.y - mapReach < a.y + a.height + mapReach;
 
-const boundsOf = <T,>(entries: BatchEntry<T>[]): Box => {
-  const x = Math.min(...entries.map((e) => e.x));
-  const y = Math.min(...entries.map((e) => e.y));
-  return { x, y, width: Math.max(...entries.map((e) => e.x + e.width)) - x, height: Math.max(...entries.map((e) => e.y + e.height)) - y };
-};
+type Band<T> = { entries: BatchEntry<T>[]; x: number; y: number; right: number; bottom: number };
+
+const bandBox = <T,>(band: Band<T>): Box => ({ x: band.x, y: band.y, width: band.right - band.x, height: band.bottom - band.y });
 
 const area = (b: Box) => (b.width + 2 * BATCH_MARGIN) * (b.height + 2 * BATCH_MARGIN);
 
 export function batchStacks<T>(entries: BatchEntry<T>[]): BatchStack<T>[] {
   const byKey = new Map<string, BatchEntry<T>[]>();
-  for (const e of entries) byKey.set(e.key, [...(byKey.get(e.key) ?? []), e]);
-  const out: BatchEntry<T>[][] = [];
+  for (const e of entries) {
+    const bucket = byKey.get(e.key);
+    if (bucket) bucket.push(e);
+    else byKey.set(e.key, [e]);
+  }
+  const out: Band<T>[] = [];
   for (const list of byKey.values()) {
     // Rows first: top to bottom, each glass joins the band it can.
     const sorted = [...list].sort((a, b) => a.y - b.y || a.x - b.x);
-    const bands: BatchEntry<T>[][] = [];
+    const bands: Band<T>[] = [];
     for (const e of sorted) {
-      const band = bands.find((b) => {
-        const box = boundsOf(b);
-        if (b.some((o) => clash(o, e))) return false;
-        const merged = boundsOf([...b, e]);
-        if (merged.height > TALLEST) return false;
-        const alone = { x: e.x, y: e.y, width: e.width, height: e.height };
-        return area(merged) - area(box) - area(alone) <= WORTH_MERGING;
-      });
-      if (band) band.push(e);
-      else bands.push([e]);
+      let found: Band<T> | undefined;
+      const alone = { x: e.x, y: e.y, width: e.width, height: e.height };
+      for (const band of bands) {
+        if (band.entries.some((o) => clash(o, e))) continue;
+        const x = Math.min(band.x, e.x);
+        const y = Math.min(band.y, e.y);
+        const right = Math.max(band.right, e.x + e.width);
+        const bottom = Math.max(band.bottom, e.y + e.height);
+        const merged = { x, y, width: right - x, height: bottom - y };
+        if (merged.height > TALLEST) continue;
+        if (area(merged) - area(bandBox(band)) - area(alone) > WORTH_MERGING) continue;
+        band.x = x;
+        band.y = y;
+        band.right = right;
+        band.bottom = bottom;
+        found = band;
+        break;
+      }
+      if (found) found.entries.push(e);
+      else bands.push({ entries: [e], x: e.x, y: e.y, right: e.x + e.width, bottom: e.y + e.height });
     }
     out.push(...bands);
   }
   return out.map((group) => {
-    const b = boundsOf(group);
+    const b = bandBox(group);
     const x0 = Math.floor(b.x - BATCH_MARGIN);
     const y0 = Math.floor(b.y - BATCH_MARGIN);
-    return { entries: group, layer: { x: x0, y: y0, width: Math.ceil(b.x + b.width + BATCH_MARGIN) - x0, height: Math.ceil(b.y + b.height + BATCH_MARGIN) - y0 } };
+    return { entries: group.entries, layer: { x: x0, y: y0, width: Math.ceil(b.x + b.width + BATCH_MARGIN) - x0, height: Math.ceil(b.y + b.height + BATCH_MARGIN) - y0 } };
   });
 }
 

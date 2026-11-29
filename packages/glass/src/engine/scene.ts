@@ -184,14 +184,31 @@ export function distanceTable(shape: SceneShape, pad: number): DistanceTable {
   const halfHeight = Math.ceil(shape.height / 2 + pad);
   const columns = 2 * halfWidth + 1;
   const rows = 2 * halfHeight + 1;
+  const qColumns = halfWidth + 1;
+  const qRows = halfHeight + 1;
+  const quadrant = new Float32Array(qColumns * qRows * 3);
+  for (let j = 0; j < qRows; j += 1) {
+    for (let i = 0; i < qColumns; i += 1) {
+      const e = distance(i, j);
+      const at = (j * qColumns + i) * 3;
+      quadrant[at] = e.distance;
+      quadrant[at + 1] = e.nx;
+      quadrant[at + 2] = e.ny;
+    }
+  }
   const data = new Float32Array(columns * rows * 3);
   for (let j = 0; j < rows; j += 1) {
+    const y = j - halfHeight;
+    const qy = Math.abs(y);
+    const sy = Math.sign(y) || 1;
     for (let i = 0; i < columns; i += 1) {
-      const e = distance(i - halfWidth, j - halfHeight);
+      const x = i - halfWidth;
+      const qx = Math.abs(x);
+      const from = (qy * qColumns + qx) * 3;
       const at = (j * columns + i) * 3;
-      data[at] = e.distance;
-      data[at + 1] = e.nx;
-      data[at + 2] = e.ny;
+      data[at] = quadrant[from];
+      data[at + 1] = (Math.sign(x) || 1) * quadrant[from + 1];
+      data[at + 2] = sy * quadrant[from + 2];
     }
   }
   return { halfWidth, halfHeight, columns, data };

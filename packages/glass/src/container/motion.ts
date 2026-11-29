@@ -336,13 +336,23 @@ export function glowLevel(down: boolean, since: number, from: number): number {
   return from * (1 - u * u * (3 - 2 * u));
 }
 
+const GLOW_LAYERS = [
+  ":scope > .glass-effect__highlight > .glass-effect__exposure",
+  ":scope > .glass-effect__highlight > .glass-effect__glow",
+  ":scope > .glass-effect__content > .glass-effect__highlight > .glass-effect__exposure",
+  ":scope > .glass-effect__content > .glass-effect__highlight > .glass-effect__glow",
+].join(",");
+
 /**
- * Sets glass `element`'s glow level (--glass-press, 0-1); while it is up,
+ * Sets glass `element`'s glow level (0-1); while it is up,
  * `data-glowing` mounts the layers that blend the glow in sRGB on a P3
  * display (GlassEffect's GlowLayer).
  */
 export function setGlow(element: HTMLElement, level: number) {
-  element.style.setProperty("--glass-press", level.toFixed(4));
+  const opacity = level.toFixed(4);
+  for (const layer of element.querySelectorAll<HTMLElement>(GLOW_LAYERS)) {
+    if (layer.style.opacity !== opacity) layer.style.opacity = opacity;
+  }
   element.toggleAttribute("data-glowing", level > 0);
 }
 

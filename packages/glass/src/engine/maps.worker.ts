@@ -6,8 +6,8 @@
  * each; PNG encoding queued up across workers at 50-140 ms a map set, where
  * an uncompressed BMP takes well under one).
  */
-import type { Material } from "../material";
-import type { MaterialMaps } from "./maps";
+import { markStockMaterial, type Material } from "../material";
+import type { GrayImage, MaterialMaps } from "./maps";
 import type { MapJob, MapReply } from "./mapBuilder";
 import { rasterize } from "./rasterize";
 
@@ -16,14 +16,17 @@ const scope = self as unknown as { onmessage: ((event: MessageEvent<MapJob>) => 
 
 scope.onmessage = async (event) => {
   const job = event.data;
-  if (job.material) materials.set(job.materialId, job.material);
-  const material = materials.get(job.materialId)!;
-  if (!job.id) {
-    rasterize(material, job);
-    scope.postMessage({ id: 0 });
-    return;
+  if (job.material) {
+    if (job.stock) markStockMaterial(job.material);
+    materials.set(job.materialId, job.material);
   }
+  const material = materials.get(job.materialId)!;
   try {
+    if (!job.id) {
+      rasterize(material, job);
+      scope.postMessage({ id: 0 });
+      return;
+    }
     const start = performance.now();
     const maps = encodeMaps(rasterize(material, job));
     scope.postMessage({ id: job.id, maps, ms: performance.now() - start });
@@ -33,7 +36,7 @@ scope.onmessage = async (event) => {
 };
 
 /** Each piece's gray image as a BMP data URL. */
-function encodeMaps(maps: MaterialMaps<ImageData>): MaterialMaps {
+function encodeMaps(maps: MaterialMaps<GrayImage>): MaterialMaps {
   const { channels, ...rest } = maps;
   const entries = Object.keys(channels).map((channel) => {
     const map = channels[channel];
@@ -43,10 +46,17 @@ function encodeMaps(maps: MaterialMaps<ImageData>): MaterialMaps {
 }
 
 /**
- * An image's gray level (its red channel) as an 8-bit palettized BMP data
+ * An image's one-byte gray plane as an 8-bit palettized BMP data
  * URL, rows top-down. Grays stay exact under Chrome's color management.
  */
-function toBmp(image: ImageData): string {
+const BMP_PALETTE = new Uint8Array(256 * 4);
+for (let i = 0; i < 256; i += 1) {
+  BMP_PALETTE[i * 4] = i;
+  BMP_PALETTE[i * 4 + 1] = i;
+  BMP_PALETTE[i * 4 + 2] = i;
+}
+
+function toBmp(image: GrayImage): string {
   const { width, height, data } = image;
   const stride = (width + 3) & ~3;
   const offset = 14 + 40 + 256 * 4;
@@ -63,14 +73,10 @@ function toBmp(image: ImageData): string {
   view.setUint16(28, 8, true);
   view.setUint32(34, stride * height, true);
   view.setUint32(46, 256, true);
-  for (let i = 0; i < 256; i += 1) {
-    bytes[54 + i * 4] = i;
-    bytes[54 + i * 4 + 1] = i;
-    bytes[54 + i * 4 + 2] = i;
-  }
+  bytes.set(BMP_PALETTE, 54);
   for (let y = 0; y < height; y += 1) {
     const row = offset + y * stride;
-    for (let x = 0; x < width; x += 1) bytes[row + x] = data[(y * width + x) * 4];
+    for (let x = 0; x < width; x += 1) bytes[row + x] = data[y * width + x];
   }
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));

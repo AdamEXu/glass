@@ -1,4 +1,4 @@
-import type { Material, PanelLens, SizeTables } from "../material";
+import { isStockMaterial, type Material, type PanelLens, type SizeTables } from "../material";
 import { clusters, type DistanceTable, distanceTable, type Scene, type SceneSample, type SceneShape, sceneField, sceneSize, tableSizeOf } from "./scene";
 import { cornerExtent, edgeDistance, TAIL, TAIL_REACH, type Tail, tailedDistance } from "./shape";
 
@@ -81,7 +81,12 @@ export type MaterialMaps<Image = string> = {
  */
 export type ToneEncoding = { gainRange: number; offsetRange: number; toneOffset: number; curveRange?: number };
 
+const toneEncodings = new WeakMap<Material, ToneEncoding>();
+
 export function toneEncoding(material: Material): ToneEncoding {
+  const stock = isStockMaterial(material);
+  const known = stock ? toneEncodings.get(material) : undefined;
+  if (known) return known;
   const tables = Object.values(material.sizes);
   const gains = tables.flatMap((t) => [...t.A0, ...t.A1]);
   const offsets = tables.flatMap((t) => [...t.B0, ...t.B1]);
@@ -90,7 +95,9 @@ export function toneEncoding(material: Material): ToneEncoding {
   // Rim gains a hair over 1 are fit noise that clamping at 1 renders better; widen only for real excess.
   const maxGain = Math.max(...gains);
   const gainRange = maxGain > 1.05 ? maxGain * 1.01 : 1;
-  return { gainRange, offsetRange, toneOffset: -low / (255 * offsetRange) + 0.005, ...(material.curveRange ? { curveRange: material.curveRange } : null) };
+  const encoding = { gainRange, offsetRange, toneOffset: -low / (255 * offsetRange) + 0.005, ...(material.curveRange ? { curveRange: material.curveRange } : null) };
+  if (stock) toneEncodings.set(material, encoding);
+  return encoding;
 }
 /**
  * Signed values (tone curve, chroma) are stored around 128/255, which is exact
@@ -130,6 +137,10 @@ export type MapPiece<Image = string> = {
   slot?: number;
 };
 
+export type GrayImage = { width: number; height: number; data: Uint8ClampedArray };
+
+const grayImage = (width: number, height: number): GrayImage => ({ width, height, data: new Uint8ClampedArray(width * height) });
+
 /**
  * How far (pt) the filtered layer extends past the shape on each side.
  */
@@ -164,7 +175,7 @@ export function rasterizeMaps(
   resolution: number,
   /** Cut the maps where they stop changing (glass drawn 1:1); else one image per map. */
   tiled = true,
-): MaterialMaps<ImageData> {
+): MaterialMaps<GrayImage> {
   const setup = materialSetup(material, shape.tableSize ?? Math.min(shape.width, shape.height), undefined, undefined, shape.frostSize);
   const maps = shapeMaps(setup, shape, margin, resolution, tiled);
   return assemble(setup, [maps], resolution, 0);
@@ -185,7 +196,7 @@ export function rasterizeScene(
   tints = 0,
   /** Merged groups' tone maps at this many px per pt at most (frames of an animation: 1, which motion hides). */
   detail = resolution,
-): MaterialMaps<ImageData> {
+): MaterialMaps<GrayImage> {
   // One material for the container, sized by its largest member: its blurs and its tone (a dark 50 pt circle
   // next to a 120 pt panel takes the panel's darker curve, as iOS draws it: look-dark 4.28 -> 3.34 MAE, on dots
   // 3.00 -> 1.29). Each member keeps its own lens (a capsule next to a panel still refracts like a capsule), on a
@@ -209,9 +220,10 @@ export function rasterizeScene(
       parts.push(shapeMaps(members[group[0]], shape, margin, resolution, true));
     } else {
       const own = group.map((i) => members[i]);
-      const field = sceneField(shapes, scene.smoothness, own.map((m) => m.tables.pull), tints);
-      const image = (res: number, region: Box, count: number, outside: number, inside: number, value: (f: SceneSample, out: Float64Array) => void) =>
-        fieldImage(field, layer, res, region, count, outside, inside, value);
+      const field = sceneField(shapes, scene.smoothness, own.map((m) => m.tables.pull), 0);
+      let tinted: ReturnType<typeof sceneField> | null = null;
+      const image = (res: number, region: Box, count: number, outside: number, inside: number, value: (f: SceneSample, out: Float64Array) => void, sampled = field) =>
+        fieldImage(sampled, layer, res, region, count, outside, inside, value);
       const lensResolution = Math.min(resolution, LENS_RESOLUTION);
       const toneReach = Math.max(...own.map((m) => m.toneReach));
       parts.push({
@@ -228,7 +240,8 @@ export function rasterizeScene(
         }),
       });
       if (tints && !sameTint) {
-        tintMaps.push(image(COVER_RESOLUTION, grow(bounds, COVER_REACH + 2), tints, Infinity, Infinity, (f, out) => out.set(f.tints)));
+        tinted ??= sceneField(shapes, scene.smoothness, own.map((m) => m.tables.pull), tints);
+        tintMaps.push(image(COVER_RESOLUTION, grow(bounds, COVER_REACH + 2), tints, Infinity, Infinity, (f, out) => out.set(f.tints), tinted));
         continue;
       }
     }
@@ -271,17 +284,10 @@ function fieldImage(
   const width = Math.max(1, x1 - x0);
   const height = Math.max(1, y1 - y0);
   const slack = (BLOCK / res) * Math.SQRT1_2 * FIELD_LIPSCHITZ;
-  const images = Array.from({ length: count }, () => new ImageData(width, height));
+  const images = Array.from({ length: count }, () => grayImage(width, height));
   const out = new Float64Array(count);
   const put = (index: number) => {
-    for (let k = 0; k < count; k += 1) {
-      const level = Math.round(Math.min(1, Math.max(0, out[k])) * 255);
-      const data = images[k].data;
-      data[index] = level;
-      data[index + 1] = level;
-      data[index + 2] = level;
-      data[index + 3] = 255;
-    }
+    for (let k = 0; k < count; k += 1) images[k].data[index] = Math.round(Math.min(1, Math.max(0, out[k])) * 255);
   };
   for (let by = 0; by < height; by += BLOCK) {
     for (let bx = 0; bx < width; bx += BLOCK) {
@@ -299,7 +305,7 @@ function fieldImage(
             out.fill(0);
             value(field((x0 + i + 0.5) / res, (y0 + j + 0.5) / res), out);
           }
-          put((j * width + i) * 4);
+          put(j * width + i);
         }
       }
     }
@@ -320,7 +326,7 @@ export type LiveScene = {
   /** How far past a shape its tone reaches (pt). */
   reach: number;
   /** Everything but the map pieces: kernels, coding, coverage matrices. */
-  base: MaterialMaps<ImageData>;
+  base: MaterialMaps<GrayImage>;
 };
 
 export function liveScene(material: Material, shapes: SceneShape[], resolution: number): LiveScene {
@@ -334,7 +340,7 @@ export function liveScene(material: Material, shapes: SceneShape[], resolution: 
 export type MemberMapRequest = { width: number; height: number; radius: number; continuous: boolean; tableSize: number; toneSize: number; scale: number };
 
 /** One member's maps: pieces and interiors in pt from its top-left corner. */
-export function rasterizeMember(material: Material, member: MemberMapRequest, resolution: number): MaterialMaps<ImageData> {
+export function rasterizeMember(material: Material, member: MemberMapRequest, resolution: number): MaterialMaps<GrayImage> {
   const setup = materialSetup(material, member.tableSize, member.scale, member.toneSize);
   const pad = Math.ceil(Math.max(setup.toneReach, COVER_REACH)) + 4;
   const margin = { left: pad, top: pad, right: pad, bottom: pad };
@@ -360,28 +366,28 @@ const CULL_BLOCK = 32;
  * constant: the outside's level or, deep inside, the shape's. So blocks at those levels go, leaving the rest as runs of
  * blocks, and the shape's level lies under them all as a constant. Exact: pixels only go where the same level shows through.
  */
-function cullConstants(channel: ChannelMap<ImageData>, width: number, height: number) {
+function cullConstants(channel: ChannelMap<GrayImage>, width: number, height: number) {
   const whole = channel.pieces.filter((piece) => !piece.tile);
   if (!whole.length) return;
-  const levelAt = (piece: MapPiece<ImageData>, x: number, y: number) => {
+  const levelAt = (piece: MapPiece<GrayImage>, x: number, y: number) => {
     const { box, image } = piece;
     const px = Math.floor(((x - box.x) / box.width) * image.width);
     const py = Math.floor(((y - box.y) / box.height) * image.height);
-    return px >= 0 && py >= 0 && px < image.width && py < image.height ? image.data[(py * image.width + px) * 4] : null;
+    return px >= 0 && py >= 0 && px < image.width && py < image.height ? image.data[py * image.width + px] : null;
   };
   let found: number | null = channel.interiors[0]?.level ?? null;
   if (found === null) for (const piece of whole) found ??= levelAt(piece, width / 2 - 0.01, height / 2 - 0.01);
   if (found === null) return;
   const inner = found;
   channel.interiors.push({ box: { x: 0, y: 0, width, height }, level: inner });
-  const kept: MapPiece<ImageData>[] = channel.pieces.filter((piece) => piece.tile);
+  const kept: MapPiece<GrayImage>[] = channel.pieces.filter((piece) => piece.tile);
   for (const piece of whole) {
     const { image, box } = piece;
     const sx = box.width / image.width;
     const sy = box.height / image.height;
     const droppable = (bx: number, by: number, bw: number, bh: number) => {
-      const first = image.data[(by * image.width + bx) * 4];
-      for (let j = by; j < by + bh; j += 1) for (let i = bx; i < bx + bw; i += 1) if (image.data[(j * image.width + i) * 4] !== first) return false;
+      const first = image.data[by * image.width + bx];
+      for (let j = by; j < by + bh; j += 1) for (let i = bx; i < bx + bw; i += 1) if (image.data[j * image.width + i] !== first) return false;
       const x0 = box.x + bx * sx;
       const y0 = box.y + by * sy;
       const x1 = x0 + bw * sx;
@@ -399,8 +405,8 @@ function cullConstants(channel: ChannelMap<ImageData>, width: number, height: nu
       let run = -1;
       const flush = (end: number) => {
         if (run < 0) return;
-        const cut = new ImageData(end - run, bh);
-        for (let j = 0; j < bh; j += 1) cut.data.set(image.data.subarray(((by + j) * image.width + run) * 4, ((by + j) * image.width + end) * 4), j * (end - run) * 4);
+        const cut = grayImage(end - run, bh);
+        for (let j = 0; j < bh; j += 1) cut.data.set(image.data.subarray((by + j) * image.width + run, (by + j) * image.width + end), j * (end - run));
         kept.push({ ...piece, image: cut, box: { x: box.x + run * sx, y: box.y + by * sy, width: (end - run) * sx, height: bh * sy } });
         run = -1;
       };
@@ -433,19 +439,23 @@ export type PatchRequest = {
 };
 
 /** The merged field over `region`, as map pieces in layer pt. */
-export function rasterizePatch(material: Material, patch: PatchRequest, resolution: number): MaterialMaps<ImageData> {
+export function rasterizePatch(material: Material, patch: PatchRequest, resolution: number): MaterialMaps<GrayImage> {
   const own = patch.shapes.map((shape) => materialSetup(material, tableSizeOf(shape), patch.scale, patch.toneSize));
-  const field = sceneField(patch.shapes, patch.smoothness, own.map((m) => m.tables.pull), patch.tints, (shape) => {
+  const tableFor = (shape: SceneShape) => {
     const key = `${shape.width}x${shape.height}x${shape.radius}x${patch.smoothness}`;
     let table = distanceTables.get(key);
-    if (!table) {
-      if (distanceTables.size >= 16) distanceTables.clear();
-      distanceTables.set(key, (table = distanceTable(shape, patch.smoothness + 48)));
+    if (table) {
+      distanceTables.delete(key);
+      distanceTables.set(key, table);
+      return table;
     }
+    if (distanceTables.size >= 16) distanceTables.delete(distanceTables.keys().next().value!);
+    distanceTables.set(key, (table = distanceTable(shape, patch.smoothness + 48)));
     return table;
-  });
-  const image = (res: number, count: number, outside: number, inside: number, value: (f: SceneSample, out: Float64Array) => void) =>
-    fieldImage(field, patch.layer, res, patch.region, count, outside, inside, value);
+  };
+  const field = sceneField(patch.shapes, patch.smoothness, own.map((m) => m.tables.pull), 0, tableFor);
+  const image = (res: number, count: number, outside: number, inside: number, value: (f: SceneSample, out: Float64Array) => void, sampled = field) =>
+    fieldImage(sampled, patch.layer, res, patch.region, count, outside, inside, value);
   const toneReach = Math.max(...own.map((m) => m.toneReach));
   const part: TiledMaps = {
     // A moving merge: the lens at 1 px per pt, tone at `detail` (it shows at full detail once at rest).
@@ -463,7 +473,8 @@ export function rasterizePatch(material: Material, patch: PatchRequest, resoluti
   };
   const maps = assemble(materialSetup(material, patch.toneSize, patch.scale), [part], resolution, patch.tints);
   if (patch.tints) {
-    const weights = image(COVER_RESOLUTION, patch.tints, Infinity, Infinity, (f, out) => out.set(f.tints));
+    const tinted = sceneField(patch.shapes, patch.smoothness, own.map((m) => m.tables.pull), patch.tints, tableFor);
+    const weights = image(COVER_RESOLUTION, patch.tints, Infinity, Infinity, (f, out) => out.set(f.tints), tinted);
     for (let i = 0; i < patch.tints; i += 1) maps.channels[`tint${i}`] = { fill: 0, interiors: [], pieces: weights.pieces.map(({ images, box }) => ({ image: images[i], box })) };
   }
   return maps;
@@ -494,15 +505,66 @@ const boundsOf = (shapes: { x: number; y: number; width: number; height: number 
 
 type MaterialSetup = ReturnType<typeof materialSetup>;
 
-/** A material's tables for a size, and the lens and tone maps as functions of depth and direction. */
-/** `toneSize`: take the tone tables of another size (a container member: the container's), the lens keeps `size`. */
-function materialSetup(material: Material, size: number, sharedScale?: number, toneSize = size, frostSize?: number) {
+type PreparedMaterial = {
+  tables: SizeTables;
+  scale: number;
+  coding: ToneEncoding;
+  neutral: number[];
+  toneReach: number;
+  lensDepth: number;
+  toneDepth: number;
+};
+
+const preparedMaterials = new WeakMap<Material, Map<string, PreparedMaterial>>();
+const PREPARED_MATERIAL_LIMIT = 64;
+
+function prepareMaterial(material: Material, size: number, toneSize: number, frostSize?: number): PreparedMaterial {
+  const stock = isStockMaterial(material);
+  let cache: Map<string, PreparedMaterial> | undefined;
+  const key = JSON.stringify([size, toneSize, frostSize ?? null]);
+  if (stock) {
+    cache = preparedMaterials.get(material);
+    if (!cache) preparedMaterials.set(material, (cache = new Map()));
+    const known = cache.get(key);
+    if (known) {
+      cache.delete(key);
+      cache.set(key, known);
+      return known;
+    }
+  }
   const frost = frostSize === undefined ? null : tablesForSize(material, frostSize);
   const lensTables = tablesForSize(material, size);
   const toned = toneSize === size ? lensTables : { ...tablesForSize(material, toneSize), displacement: lensTables.displacement, pull: lensTables.pull };
   const tables = frost ? { ...toned, blur: frost.blur, glow: frost.glow, chroma: frost.chroma, chromaFall: frost.chromaFall } : toned;
-  const scale = sharedScale ?? tables.panel?.scale ?? Math.ceil(Math.max(...tables.displacement.map(Math.abs), 1) * 2 + 2);
+  const scale = tables.panel?.scale ?? Math.ceil(Math.max(...tables.displacement.map(Math.abs), 1) * 2 + 2);
   const coding = toneEncoding(material);
+  const curveRange = coding.curveRange ?? 1;
+  const neutral = [1 / coding.gainRange, coding.toneOffset, ENCODED_ZERO].map(encode);
+  const toneTables = [tables.A0, tables.A1, tables.B0, tables.B1, tables.C0, tables.C1];
+  const firstChange = Math.min(...toneTables.map((table) => table.findIndex((value) => value !== table[0])).filter((i) => i >= 0));
+  const firstValues = [tables.A0[0] / coding.gainRange, tables.B0[0] / (255 * coding.offsetRange) + coding.toneOffset, tables.C0[0] / (255 * curveRange) + ENCODED_ZERO];
+  const startsNeutral =
+    tables.A0[0] === tables.A1[0] && tables.B0[0] === tables.B1[0] && tables.C0[0] === tables.C1[0] && firstValues.every((v, i) => encode(v) === neutral[i]);
+  const toneReach = startsNeutral && Number.isFinite(firstChange) ? material.outside - (firstChange - 0.5) * material.depthStep : material.outside;
+  const lensDepth = tables.displacement.length * material.depthStep + 1;
+  const tails = toneTables.map((table) => table[table.length - 1]);
+  const toneSettles = tails[0] === tails[1] && tails[2] === tails[3] && tails[4] === tails[5];
+  const lastChange = Math.max(...toneTables.map((table) => table.findLastIndex((value, i) => i > 0 && value !== table[i - 1])));
+  const toneDepth = toneSettles ? (lastChange + 1) * material.depthStep - material.outside + 1 : Infinity;
+  const prepared = { tables, scale, coding, neutral, toneReach, lensDepth, toneDepth };
+  if (cache) {
+    cache.set(key, prepared);
+    if (cache.size > PREPARED_MATERIAL_LIMIT) cache.delete(cache.keys().next().value!);
+  }
+  return prepared;
+}
+
+/** A material's tables for a size, and the lens and tone maps as functions of depth and direction. */
+/** `toneSize`: take the tone tables of another size (a container member: the container's), the lens keeps `size`. */
+function materialSetup(material: Material, size: number, sharedScale?: number, toneSize = size, frostSize?: number) {
+  const prepared = prepareMaterial(material, size, toneSize, frostSize);
+  const { tables, coding, neutral, toneReach, lensDepth, toneDepth } = prepared;
+  const scale = sharedScale ?? prepared.scale;
   const curveRange = coding.curveRange ?? 1;
   const { depthStep, outside, anglePower } = material;
 
@@ -527,21 +589,6 @@ function materialSetup(material: Material, size: number, sharedScale?: number, t
     }
     return [gain / coding.gainRange, offset / (255 * coding.offsetRange) + coding.toneOffset, curve / (255 * curveRange) + ENCODED_ZERO];
   };
-  const neutral = [1 / coding.gainRange, coding.toneOffset, ENCODED_ZERO].map(encode);
-  const toneTables = [tables.A0, tables.A1, tables.B0, tables.B1, tables.C0, tables.C1];
-  const firstChange = Math.min(...toneTables.map((table) => table.findIndex((value) => value !== table[0])).filter((i) => i >= 0));
-  const firstValues = [tables.A0[0] / coding.gainRange, tables.B0[0] / (255 * coding.offsetRange) + coding.toneOffset, tables.C0[0] / (255 * curveRange) + ENCODED_ZERO];
-  const startsNeutral =
-    tables.A0[0] === tables.A1[0] && tables.B0[0] === tables.B1[0] && tables.C0[0] === tables.C1[0] && firstValues.every((v, i) => encode(v) === neutral[i]);
-  const toneReach = startsNeutral && Number.isFinite(firstChange) ? outside - (firstChange - 0.5) * depthStep : outside;
-
-  // Where each map stops changing, inward: the lens past its table; tone where every table has reached a
-  // last value they share (else nowhere).
-  const lensDepth = tables.displacement.length * depthStep + 1;
-  const tails = toneTables.map((table) => table[table.length - 1]);
-  const toneSettles = tails[0] === tails[1] && tails[2] === tails[3] && tails[4] === tails[5];
-  const lastChange = Math.max(...toneTables.map((table) => table.findLastIndex((value, i) => i > 0 && value !== table[i - 1])));
-  const toneDepth = toneSettles ? (lastChange + 1) * depthStep - outside + 1 : Infinity;
   // The same, `weight` of it added into `out` (merged groups, per pixel: no arrays made).
   const lensAdd = (distance: number, dx: number, dy: number, weight: number, out: Float64Array) => {
     const depth = -distance;
@@ -639,11 +686,11 @@ function tailPatch(shape: ShapeGeometry, margin: Margins, resolution: number, re
 }
 
 /** Maps from the pieces of one or more shapes (or merged groups) on the same layer. */
-function assemble(setup: MaterialSetup, parts: TiledMaps[], resolution: number, tints: number): MaterialMaps<ImageData> {
+function assemble(setup: MaterialSetup, parts: TiledMaps[], resolution: number, tints: number): MaterialMaps<GrayImage> {
   const { material, tables, scale, coding, neutral } = setup;
   const kernel = (sigmas: number[], weights: number[]) =>
     sigmas.map((std, i) => ({ std, weight: weights[i] })).filter((blur) => blur.weight > 1e-3);
-  const channel = (maps: TiledMap[], index: number, fill: number): ChannelMap<ImageData> => ({
+  const channel = (maps: TiledMap[], index: number, fill: number): ChannelMap<GrayImage> => ({
     fill,
     interiors: maps.flatMap((map) => (map.interior ? [{ box: map.interior.box, level: map.interior.levels[index] }] : [])),
     pieces: maps.flatMap((map) => map.pieces.map(({ images, box, tile }) => ({ image: images[index], box, tile }))),
@@ -686,7 +733,7 @@ const TILE_RUN = 16;
 
 type TiledMap = {
   interior: { box: Box; levels: number[] } | null;
-  pieces: { images: ImageData[]; box: Box; tile?: Box }[];
+  pieces: { images: GrayImage[]; box: Box; tile?: Box }[];
 };
 
 /** A span of layer pixels: at a shape's edge (`middle` false), or between its corners (`middle` true). */
@@ -761,8 +808,8 @@ function rasterizeTiled(
           // them. Not a single one: under a scale transform Chrome rounds a one-pixel tile away.
           const run = Math.min(length, TILE_RUN);
           const images = column.middle
-            ? draw(run, height, (_, j) => at(along(0), row.start + j + 0.5))
-            : draw(width, run, (i) => at(column.start + i + 0.5, along(0)));
+            ? drawStrip(run, height, true, (_, j) => at(along(0), row.start + j + 0.5))
+            : drawStrip(width, run, false, (i) => at(column.start + i + 0.5, along(0)));
           const source = column.middle ? box(column.start, row.start, column.start + run, row.end) : box(column.start, row.start, column.end, row.start + run);
           result.pieces.push({ images, box: source, tile: full });
         } else {
@@ -780,38 +827,91 @@ function rasterizeTiled(
 }
 
 /** Gray images of `width` × `height` px, one per value `value(i, j)` returns. */
-function drawImages(width: number, height: number, value: (i: number, j: number) => number[]): ImageData[] {
-  const images: ImageData[] = [];
+function drawImages(width: number, height: number, value: (i: number, j: number) => number[]): GrayImage[] {
+  const images: GrayImage[] = [];
   for (let j = 0; j < height; j += 1) {
     for (let i = 0; i < width; i += 1) {
-      const index = (j * width + i) * 4;
+      const index = j * width + i;
       value(i, j).forEach((v, k) => {
-        images[k] ??= new ImageData(width, height);
-        const level = encode(v);
-        images[k].data[index] = level;
-        images[k].data[index + 1] = level;
-        images[k].data[index + 2] = level;
-        images[k].data[index + 3] = 255;
+        images[k] ??= grayImage(width, height);
+        images[k].data[index] = encode(v);
       });
     }
   }
   return images;
 }
 
+function drawStrip(width: number, height: number, repeatX: boolean, value: (i: number, j: number) => number[]): GrayImage[] {
+  const images: GrayImage[] = [];
+  const make = (count: number) => {
+    while (images.length < count) images.push(grayImage(width, height));
+  };
+  if (repeatX) {
+    for (let j = 0; j < height; j += 1) {
+      const values = value(0, j);
+      make(values.length);
+      values.forEach((v, k) => images[k].data.fill(encode(v), j * width, (j + 1) * width));
+    }
+    return images;
+  }
+  for (let i = 0; i < width; i += 1) {
+    const values = value(i, 0);
+    make(values.length);
+    values.forEach((v, k) => {
+      images[k].data[i] = encode(v);
+    });
+  }
+  for (const image of images) for (let j = 1; j < height; j += 1) image.data.copyWithin(j * width, 0, width);
+  return images;
+}
+
+type SizeCache = { sizes?: number[]; tables: Map<string, SizeTables> };
+const sizeCaches = new WeakMap<Material, SizeCache>();
+const SIZE_CACHE_LIMIT = 64;
+
+function sizeCacheFor(material: Material): SizeCache | null {
+  if (!isStockMaterial(material)) return null;
+  let cache = sizeCaches.get(material);
+  if (!cache) sizeCaches.set(material, (cache = { tables: new Map() }));
+  return cache;
+}
+
+function cachedSizeTable(cache: SizeCache, key: string): SizeTables | undefined {
+  const table = cache.tables.get(key);
+  if (!table) return undefined;
+  cache.tables.delete(key);
+  cache.tables.set(key, table);
+  return table;
+}
+
+function rememberSizeTable(cache: SizeCache, key: string, table: SizeTables) {
+  cache.tables.set(key, table);
+  if (cache.tables.size > SIZE_CACHE_LIMIT) cache.tables.delete(cache.tables.keys().next().value!);
+}
+
 /** Interpolate the measured tables between the two nearest sizes. */
 function tablesForSize(material: Material, size: number): SizeTables {
-  const sizes = Object.keys(material.sizes)
+  const cache = sizeCacheFor(material);
+  const key = String(size);
+  const known = cache ? cachedSizeTable(cache, key) : undefined;
+  if (known) return known;
+  const sizes = cache?.sizes ?? Object.keys(material.sizes)
     .map(Number)
     .sort((a, b) => a - b);
+  if (cache && !cache.sizes) cache.sizes = sizes;
   const upper = sizes.find((s) => s >= size) ?? sizes[sizes.length - 1];
   const lower = [...sizes].reverse().find((s) => s <= size) ?? sizes[0];
   const a = material.sizes[String(lower)];
   const b = material.sizes[String(upper)];
-  if (lower === upper) return nearEdgeTone(material, a);
+  if (lower === upper) {
+    const tables = foldResidue(material, size, nearEdgeTone(material, a));
+    if (cache) rememberSizeTable(cache, key, tables);
+    return tables;
+  }
   const t = (size - lower) / (upper - lower);
   const blend = (x: number[], y: number[]) =>
     Array.from({ length: Math.max(x.length, y.length) }, (_, i) => mix(sample(x, i), sample(y, i), t));
-  return nearEdgeTone(material, {
+  const tables = foldResidue(material, size, nearEdgeTone(material, {
     pull: mix(a.pull, b.pull, t),
     blur: a.blur.map((weight, i) => mix(weight, b.blur[i], t)),
     glow: a.glow.map((weight, i) => mix(weight, b.glow[i], t)),
@@ -825,7 +925,36 @@ function tablesForSize(material: Material, size: number): SizeTables {
     B1: blend(a.B1, b.B1),
     C0: blend(a.C0, b.C0),
     C1: blend(a.C1, b.C1),
+  }));
+  if (cache) rememberSizeTable(cache, key, tables);
+  return tables;
+}
+
+/**
+ * Frost and chroma rows between the measured 52 and 100 pt are straight lines between them, which turns on every
+ * sigma either row holds, each a blur of its own: weights under RESIDUE move to the nearest kept sigma, the total kept.
+ */
+function foldResidue(material: Material, size: number, tables: SizeTables): SizeTables {
+  if (!(size > 52 && size < 100)) return tables;
+  return { ...tables, blur: foldWeights(material.blurSigmas, tables.blur), chroma: foldWeights([0, ...material.chromaSigmas], tables.chroma) };
+}
+
+const RESIDUE = 0.03;
+
+function foldWeights(sigmas: number[], weights: number[]): number[] {
+  const kept = weights.map((weight) => weight >= RESIDUE);
+  if (!kept.includes(true) || !kept.includes(false)) return weights;
+  const distance = (a: number, b: number) => (a === b ? 0 : a === 0 || b === 0 ? Infinity : Math.abs(Math.log(a / b)));
+  const out = weights.map((weight, i) => (kept[i] ? weight : 0));
+  weights.forEach((weight, i) => {
+    if (kept[i] || !(weight > 0)) return;
+    let nearest = kept.indexOf(true);
+    kept.forEach((k, j) => {
+      if (k && distance(sigmas[j], sigmas[i]) < distance(sigmas[nearest], sigmas[i])) nearest = j;
+    });
+    out[nearest] += weight;
   });
+  return out;
 }
 
 /**

@@ -51,12 +51,13 @@ export async function encodeSwitchMaps(optics: SwitchOptics): Promise<SwitchMaps
   return { mapX: field.mapX, mapY: field.mapY, overX: field.overX, overY: field.overY, smallX: field.smallX, smallY: field.smallY, gain, shade: { light, dark } };
 }
 
-let maps: Promise<SwitchMaps> | null = null;
+const maps = new WeakMap<SwitchOptics, Promise<SwitchMaps>>();
 
 /** The maps, drawn once for the page, in a worker. */
 export function switchMaps(optics: SwitchOptics = SWITCH_OPTICS): Promise<SwitchMaps> {
-  if (maps) return maps;
-  maps = new Promise((resolve, reject) => {
+  const known = maps.get(optics);
+  if (known) return known;
+  const made = new Promise<SwitchMaps>((resolve, reject) => {
     if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined") return reject(new Error("no worker"));
     const worker = new Worker(new URL("./lens.worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (event: MessageEvent<{ maps?: SwitchMaps; error?: string }>) => {
@@ -67,7 +68,8 @@ export function switchMaps(optics: SwitchOptics = SWITCH_OPTICS): Promise<Switch
     worker.onerror = () => reject(new Error("switch lens worker failed"));
     worker.postMessage({ optics } satisfies SwitchMapRequest);
   });
-  return maps;
+  maps.set(optics, made);
+  return made;
 }
 
 /** The filter's box and the shade's (pt). */

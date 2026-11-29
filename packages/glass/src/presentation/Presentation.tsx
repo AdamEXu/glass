@@ -33,12 +33,12 @@ export function usePreparedMaps(scheme: Scheme, size: { width: number; height: n
     const margin = { top: GLASS_MARGIN, right: GLASS_MARGIN, bottom: GLASS_MARGIN, left: GLASS_MARGIN };
     const shape = { width, height, radius, continuous: true, ...(side ? { tail: { side, at: at! } } : null), lensGrid: LENS_GRID };
     const material = presentationMaterial(scheme);
-    const release = acquireMaps(material, { shape, margins: margin, resolution, tiled: false }, () => {});
+    const release = acquireMaps(material, { shape, margins: margin, resolution, tiled: false }, () => {}, "speculative");
     if (!interactive) return release;
     // What it draws pressed: its readiness waits on these too.
     const s = pressScale(width, height);
     const pressed = { width: width * s, height: height * s, radius: LAYOUT.radius * s, continuous: true, tableSize: Math.min(width, height), lensGrid: LENS_GRID };
-    const releasePressed = acquireMaps(material, { shape: pressed, margins: margin, resolution, tiled: false }, () => {});
+    const releasePressed = acquireMaps(material, { shape: pressed, margins: margin, resolution, tiled: false }, () => {}, "pressed");
     return () => {
       release();
       releasePressed();

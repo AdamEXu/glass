@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { springProgress, springSettled } from "../tabview/spring";
 import { touched } from "../engine/warmup";
@@ -19,18 +19,21 @@ const Environment = createContext<PresentationEnvironment>({ idiom: "phone", win
 /** Where presentations of everything inside go: `idiom`, and the window they center in (default: the browser's, its width picking phone or iPad). */
 export function PresentationRoot({ idiom, window: frame, root, children }: { idiom?: Idiom; window?: PresentationEnvironment["window"]; root?: HTMLElement | null; children: ReactNode }) {
   const parent = useContext(Environment);
-  return <Environment.Provider value={{ idiom: idiom ?? parent.idiom, window: frame ?? parent.window, root: root ?? parent.root }}>{children}</Environment.Provider>;
+  const value = useMemo(() => ({ idiom: idiom ?? parent.idiom, window: frame ?? parent.window, root: root ?? parent.root }), [idiom, parent.idiom, frame, parent.window, root, parent.root]);
+  return <Environment.Provider value={value}>{children}</Environment.Provider>;
 }
 
 export function usePresentationEnvironment() {
   const env = useContext(Environment);
-  const [size, setSize] = useState<{ width: number; height: number; x: number; y: number } | null>(env.window);
+  const [browserSize, setBrowserSize] = useState<{ width: number; height: number; x: number; y: number } | null>(null);
   useLayoutEffect(() => {
-    const update = () => setSize(env.window ?? { width: window.innerWidth, height: window.innerHeight, x: 0, y: 0 });
+    if (env.window) return;
+    const update = () => setBrowserSize({ width: window.innerWidth, height: window.innerHeight, x: 0, y: 0 });
     update();
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
   }, [env.window]);
+  const size = env.window ?? browserSize;
   const idiom: Idiom = env.window || env.idiom !== "phone" ? env.idiom : size && size.width >= 668 ? "pad" : "phone";
   return { idiom, window: size, root: env.root };
 }

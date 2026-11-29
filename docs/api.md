@@ -989,6 +989,7 @@ type SegmentedPickerProps<T>;
 | `interactiveDismissDisabled` | `boolean` | `false` | |
 | `contentInteraction` | `"automatic" \| "resizes" \| "scrolls"` | `"automatic"` | `resizes` (the default behavior) has a drag in the content resize the sheet until the largest detent. |
 | `sizing` | `Sizing` | `"automatic"` | `.presentationSizing`: on a regular-width window, what it is with no detents. |
+| `motionQuality` | `"full" \| "fast"` | `"full"` | `fast` drops the sheet lens and bar-button glass while it is dragged or springing; both return on the first still frame. |
 | `aria-label` | `string` | `"Sheet"` | |
 | `children` | `ReactNode` | | |
 

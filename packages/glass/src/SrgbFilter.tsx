@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, type ReactNode, type SVGProps, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { createContext, type CSSProperties, type ReactNode, type SVGProps, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useBake } from "./engine/bake";
 import { ensureSpaceLayers, type FilterSpace, filterSpace, P3_TO_SRGB, SRGB_TO_P3, subscribeFilterSpace } from "./engine/colorSpace";
 import "./srgb-blend.css";
@@ -9,6 +9,12 @@ import "./srgb-blend.css";
 export function useFilterSpace(): FilterSpace {
   return useSyncExternalStore(subscribeFilterSpace, filterSpace, () => "srgb");
 }
+
+/** Under this content lies only an opaque near-gray (a List card): near-grays blended over it come out the same in P3 as in sRGB. */
+export const NeutralBackdrop = createContext(false);
+
+/** A colour within 10 levels of a gray: blending it over a near-gray in P3 lands within 0.1 level of sRGB. */
+export const nearGray = (c: { r: number; g: number; b: number }) => Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b) <= 10 / 255;
 
 /**
  * A `<filter>` whose primitives run in sRGB whatever the display: on a P3

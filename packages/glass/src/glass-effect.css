@@ -95,7 +95,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  opacity: var(--glass-press, 0);
+  opacity: 0;
 }
 
 /* The light's backdrop layers (GlowLayer) only while it is up. */

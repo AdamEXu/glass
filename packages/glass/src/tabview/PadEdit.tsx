@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { GlassEffect } from "../GlassEffect";
 import type { MeasureText } from "./layout";
@@ -16,6 +16,24 @@ type Spring = { delay: number; response: number; damping: number };
  * Timing
  * --------------------------------------------------------------------------------------------- */
 
+type FrameSubscription = { paint: (time: number) => void; running: (now: number) => boolean; active: boolean };
+const frameSubscriptions = new Set<FrameSubscription>();
+let editFrame = 0;
+
+function editFrameTick(time: number) {
+  editFrame = 0;
+  const due = [...frameSubscriptions].filter((subscription) => subscription.active);
+  flushSync(() => {
+    for (const subscription of due) subscription.paint(time);
+  });
+  for (const subscription of due) subscription.active = subscription.running(time);
+  if (!editFrame && [...frameSubscriptions].some((subscription) => subscription.active)) editFrame = requestAnimationFrame(editFrameTick);
+}
+
+function scheduleEditFrame() {
+  if (!editFrame && frameSubscriptions.size) editFrame = requestAnimationFrame(editFrameTick);
+}
+
 /**
  * Re-renders every animation frame from when any of `tokens` changes (an
  * animation starts) for as long as `running(time)` holds; returns the time of
@@ -29,13 +47,16 @@ export function useFrame(tokens: readonly unknown[], running: (now: number) => b
   });
   useEffect(() => {
     if (tokens.every((token) => token === null || token === undefined)) return;
-    let frame = 0;
-    const tick = (time: number) => {
-      flushSync(() => setNow(time));
-      if (keepGoing.current(time)) frame = requestAnimationFrame(tick);
+    const subscription: FrameSubscription = { paint: setNow, running: (time) => keepGoing.current(time), active: true };
+    frameSubscriptions.add(subscription);
+    scheduleEditFrame();
+    return () => {
+      frameSubscriptions.delete(subscription);
+      if (!frameSubscriptions.size && editFrame) {
+        cancelAnimationFrame(editFrame);
+        editFrame = 0;
+      }
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
     // The tokens are the dependencies.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, tokens);
@@ -224,17 +245,14 @@ export function EditTopBar({
   const item = (key: string) => pool.find((i) => i.key === key) ?? items.find((i) => i.key === key);
   const moving = drag !== null && drag.moved !== null;
   // Over the bar the item keeps a gap; off it, a cell has left (a row's tab stays where it is till it's dropped there).
-  const keys = !moving || !drag ? items.map((i) => i.key) : drag.over ? drag.order : items.map((i) => i.key);
-  const ordered = keys.map((key) => item(key)!).filter(Boolean);
-  const bar = topBarLayout(
-    ordered.map((i) => ({ title: i.title, badge: i.badge })),
-    { toggle: false, search },
-    { width },
-    safeTop,
-    measure,
-    0,
-    ordered.map((i) => i.cellWidth ?? ceilPixel(m.sfScale * measure(i.title, m.selectedTitleWeight, m.titleSize) + m.sfMargin) + (i.fixed ? 0 : e.cellExtra)),
+  const keys = useMemo(() => (!moving || !drag ? items.map((i) => i.key) : drag.over ? drag.order : items.map((i) => i.key)), [moving, drag, items]);
+  const ordered = useMemo(() => keys.map((key) => (pool.find((i) => i.key === key) ?? items.find((i) => i.key === key))!).filter(Boolean), [keys, pool, items]);
+  const layoutItems = useMemo(() => ordered.map((i) => ({ title: i.title, badge: i.badge })), [ordered]);
+  const layoutWidths = useMemo(
+    () => ordered.map((i) => i.cellWidth ?? ceilPixel(m.sfScale * measure(i.title, m.selectedTitleWeight, m.titleSize) + m.sfMargin) + (i.fixed ? 0 : e.cellExtra)),
+    [ordered, measure, m.sfScale, m.selectedTitleWeight, m.titleSize, m.sfMargin, e.cellExtra],
   );
+  const bar = useMemo(() => topBarLayout(layoutItems, { toggle: false, search }, { width }, safeTop, measure, 0, layoutWidths), [layoutItems, search, width, safeTop, measure, layoutWidths]);
   const target: Placed = {
     platter: { x: bar.platter.x, width: bar.platter.width },
     cells: new Map(bar.cells.map((c) => [ordered[c.index].key, { x: c.frame.x, width: c.frame.width }])),
@@ -449,6 +467,7 @@ export function EditTopBar({
   // they are this frame (one each was 25 passes a frame more, under everything else Edit mode redraws); the titles follow.
   const pillLayer = useRef<HTMLDivElement>(null);
   const jiggled = useRef(new Map<string, HTMLDivElement>());
+  const phases = useRef(new Map<string, [number, number, number]>());
   const placedPills = useRef<{ key: string; x: number; y: number; width: number; alpha: number }[]>([]);
   const layerAt = useRef({ x: 0, y: 0 });
   const jiggleRef = (key: string, element: HTMLDivElement | null) => {
@@ -459,15 +478,19 @@ export function EditTopBar({
   useEffect(() => {
     if (!barShown) return;
     const j = e.jiggle;
-    const wave = (hz: number, key: string, salt: number, seconds: number) => -Math.cos(2 * Math.PI * (hz * seconds + phase(key, salt)));
     let frame = 0;
     const tick = (time: number) => {
       const seconds = time / 1000;
       let path = "";
       for (const cell of placedPills.current) {
-        const dx = j.shift * wave(j.xHz, cell.key, 1, seconds);
-        const dy = j.shift * wave(j.yHz, cell.key, 2, seconds);
-        const degrees = j.degrees * wave(j.hz, cell.key, 3, seconds);
+        let own = phases.current.get(cell.key);
+        if (!own) {
+          own = [phase(cell.key, 1), phase(cell.key, 2), phase(cell.key, 3)];
+          phases.current.set(cell.key, own);
+        }
+        const dx = j.shift * -Math.cos(2 * Math.PI * (j.xHz * seconds + own[0]));
+        const dy = j.shift * -Math.cos(2 * Math.PI * (j.yHz * seconds + own[1]));
+        const degrees = j.degrees * -Math.cos(2 * Math.PI * (j.hz * seconds + own[2]));
         const element = jiggled.current.get(cell.key);
         if (element) element.style.transform = `translate(${dx.toFixed(3)}px, ${dy.toFixed(3)}px) rotate(${degrees.toFixed(3)}deg)`;
         if (cell.alpha < 1) continue;

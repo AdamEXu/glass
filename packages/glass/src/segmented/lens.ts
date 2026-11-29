@@ -55,7 +55,7 @@ const read = (table: number[], step: number, depth: number) => {
   return table[i] + (table[i + 1] - table[i]) * (x - i);
 };
 
-export type SegmentedMaps = { width: number; height: number; redX: string; redY: string; greenX: string; greenY: string; blueX: string; blueY: string; copyRedX: string; copyRedY: string; copyGreenX: string; copyGreenY: string; copyBlueX: string; copyBlueY: string; band: string; gain: string; filmR: string; filmG: string; filmB: string; shade: { light: string; dark: string } };
+export type SegmentedMaps = { width: number; height: number; density: number; redX: string; redY: string; greenX: string; greenY: string; blueX: string; blueY: string; copyRedX: string; copyRedY: string; copyGreenX: string; copyGreenY: string; copyBlueX: string; copyBlueY: string; band: string; gain: string; filmR: string; filmG: string; filmB: string; shade: { light: string; dark: string } };
 export type SegmentedMapRequest = { id: number; width: number; height: number; optics: SegmentedOptics; density: number };
 
 /** The outward field and the channels' parting at a point of a capsule width x height, from its middle. */
@@ -186,7 +186,7 @@ export async function encodeSegmentedMaps({ width, height, optics, density }: Se
   const shadeImage = thumbShadeImage(width, height, shade, optics.shade, none);
   const urls = await Promise.all([...images, shadeImage].map(encodePng));
   const [redX, redY, greenX, greenY, blueX, blueY, copyRedX, copyRedY, copyGreenX, copyGreenY, copyBlueX, copyBlueY, band, filmR, filmG, filmB, gainUrl, shadeUrl] = urls;
-  return { width, height, redX, redY, greenX, greenY, blueX, blueY, copyRedX, copyRedY, copyGreenX, copyGreenY, copyBlueX, copyBlueY, band, filmR, filmG, filmB, gain: gainUrl, shade: { light: shadeUrl, dark: shadeUrl } };
+  return { width, height, density, redX, redY, greenX, greenY, blueX, blueY, copyRedX, copyRedY, copyGreenX, copyGreenY, copyBlueX, copyBlueY, band, filmR, filmG, filmB, gain: gainUrl, shade: { light: shadeUrl, dark: shadeUrl } };
 }
 
 const cache = new Map<string, Promise<SegmentedMaps>>();
@@ -203,12 +203,20 @@ export function segmentedMaps(width: number, height = 44, optics: SegmentedOptic
   const made = new Promise<SegmentedMaps>((resolve, reject) => {
     if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined") return reject(new Error("no worker"));
     if (!worker) {
-      worker = new Worker(new URL("./lens.worker.ts", import.meta.url), { type: "module" });
-      worker.onmessage = (event: MessageEvent<{ id: number; maps?: SegmentedMaps; error?: string }>) => {
+      const created = new Worker(new URL("./lens.worker.ts", import.meta.url), { type: "module" });
+      worker = created;
+      created.onmessage = (event: MessageEvent<{ id: number; maps?: SegmentedMaps; error?: string }>) => {
         const job = jobs.get(event.data.id);
         jobs.delete(event.data.id);
         if (event.data.maps) job?.resolve(event.data.maps);
         else job?.reject(new Error(event.data.error));
+      };
+      created.onerror = () => {
+        if (worker === created) worker = null;
+        created.terminate();
+        const error = new Error("segmented lens worker failed");
+        for (const job of jobs.values()) job.reject(error);
+        jobs.clear();
       };
     }
     const id = nextId++;
@@ -269,7 +277,7 @@ export function glassFilterUrl(maps: SegmentedMaps, scheme: "light" | "dark"): s
   void scheme; // The lens is the same in both.
   const p3 = filterSpace() === "p3";
   const { pad } = SEGMENTED_BOX;
-  const id = `glass-segmented-${maps.width}x${maps.height}${p3 ? "-p3" : ""}`;
+  const id = `glass-segmented-${maps.width}x${maps.height}@${maps.density}${p3 ? "-p3" : ""}`;
   const known = filters.get(id);
   if (known) return known;
   const width = maps.width + 2 * pad;
@@ -342,7 +350,7 @@ export function rimFilterUrl(): string {
 export function copyFilterUrl(maps: SegmentedMaps, scheme: "light" | "dark"): string {
   const p3 = filterSpace() === "p3";
   const { pad } = SEGMENTED_BOX;
-  const id = `glass-segmented-copy-${maps.width}x${maps.height}-${scheme}${p3 ? "-p3" : ""}`;
+  const id = `glass-segmented-copy-${maps.width}x${maps.height}@${maps.density}-${scheme}${p3 ? "-p3" : ""}`;
   const known = filters.get(id);
   if (known) return known;
   const { filter, add, map } = builder(id, maps.width + 2 * pad, maps.height + 2 * pad);

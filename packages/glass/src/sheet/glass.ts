@@ -7,6 +7,14 @@ const MARGIN = 16;
 
 export type SheetGlassOptions = { material: Material; width: number; tall: number; radius: number; bottomRadius: number; tableSize?: number; frostSize?: number };
 
+export function sheetGlassRequests({ width, tall, radius, bottomRadius, tableSize, frostSize }: Omit<SheetGlassOptions, "material">) {
+  const resolution = Math.max(1, Math.round(window.devicePixelRatio || 1));
+  const margins = { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN };
+  const shape = (r: number) => ({ width, height: tall, radius: r, continuous: true, lensGrid: 1, ...(tableSize ? { tableSize } : null), ...(frostSize ? { frostSize } : null) });
+  const request = (r: number) => ({ shape: shape(r), margins, resolution, tiled: true });
+  return [request(radius), request(bottomRadius)] as const;
+}
+
 /** The top's pieces from one shape's maps, the bottom's from the other's (its corners, of another radius, drawn last). */
 function joined(top: MaterialMaps, bottom: MaterialMaps, middle: number): MaterialMaps {
   const channels: Record<string, ChannelMap> = {};
@@ -25,9 +33,7 @@ function joined(top: MaterialMaps, bottom: MaterialMaps, middle: number): Materi
  * does the same, so the stack only moves by whole device pixels.
  */
 export function createSheetGlass(host: HTMLElement, { material, width, tall, radius, bottomRadius, tableSize, frostSize }: SheetGlassOptions, ready: () => void) {
-  const resolution = Math.max(1, Math.round(window.devicePixelRatio || 1));
-  const margins = { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN };
-  const shape = (r: number) => ({ width, height: tall, radius: r, continuous: true, lensGrid: 1, ...(tableSize ? { tableSize } : null), ...(frostSize ? { frostSize } : null) });
+  const [topRequest, bottomRequest] = sheetGlassRequests({ width, tall, radius, bottomRadius, tableSize, frostSize });
   const id = `sheet-glass-${Math.random().toString(36).slice(2)}`;
   const moved: { el: Element; y: number }[] = [];
   const stretched: { el: Element; height: number }[] = [];
@@ -48,7 +54,7 @@ export function createSheetGlass(host: HTMLElement, { material, width, tall, rad
     const defs = document.createElement("div");
     defs.className = "glass-effect__defs";
     defs.setAttribute("aria-hidden", "true");
-    const svg = glassFilters(id, material, maps, null, width + 2 * MARGIN, full);
+    const svg = glassFilters(id, material, maps, null, width + 2 * MARGIN, full, { once: true });
     defs.append(svg);
     for (const el of svg.querySelectorAll("feImage, feTile, feFlood[x]")) {
       const y = Number(el.getAttribute("y"));
@@ -73,12 +79,11 @@ export function createSheetGlass(host: HTMLElement, { material, width, tall, rad
     host.replaceChildren(defs, ...spans);
     ready();
   };
-  const request = (r: number) => ({ shape: shape(r), margins, resolution, tiled: true });
-  const releaseTop = acquireMaps(material, request(radius), (maps) => {
+  const releaseTop = acquireMaps(material, topRequest, (maps) => {
     topMaps = maps;
     build();
   });
-  const releaseBottom = acquireMaps(material, request(bottomRadius), (maps) => {
+  const releaseBottom = acquireMaps(material, bottomRequest, (maps) => {
     bottomMaps = maps;
     build();
   });

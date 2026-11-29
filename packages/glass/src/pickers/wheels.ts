@@ -1,4 +1,4 @@
-import { dateOrder, dayNumber, dayPeriods, fromDayNumber, monthNames, numeral, numeral2, sameDay, textWidth, uses12Hours, wheelDayText, wheelWeekdayText } from "./date";
+import { dateOrder, dayNumber, dayPeriods, fromDayNumber, monthNames, numeral, numeral2, sameDay, spokenDay, textWidth, uses12Hours, wheelDayText, wheelWeekdayText } from "./date";
 import { WHEEL } from "./metrics";
 import type { WheelColumn } from "./Wheel";
 
@@ -61,7 +61,7 @@ export function dateTimeColumns(locale: string, width: number, today: Date, min?
     lone: { index: dayNumber(today), end: 105.33 + o },
     before: (i) => (sameDay(fromDayNumber(i), today) ? "Today" : wheelWeekdayText(locale, fromDayNumber(i))),
     text: (i) => (sameDay(fromDayNumber(i), today) ? "" : wheelDayText(locale, fromDayNumber(i))),
-    valueText: (i) => fromDayNumber(i).toLocaleDateString(locale, { dateStyle: "full" }),
+    valueText: (i) => spokenDay(locale, fromDayNumber(i)),
   };
   const h12 = uses12Hours(locale);
   return h12 ? [days, hourColumn(locale, 152 + o), minuteColumn(locale, 227.17 + o), periodColumn(locale, 282.5 + o)] : [days, hourColumn(locale, 170 + o), minuteColumn(locale, 250 + o)];

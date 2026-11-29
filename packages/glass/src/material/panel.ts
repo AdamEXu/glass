@@ -1,4 +1,4 @@
-import type { Material, PanelLens, SizeTables } from "./index";
+import { isStockMaterial, markStockMaterial, type Material, type PanelLens, type SizeTables } from "./index";
 import lens from "./panel-lens.json";
 
 /**
@@ -30,11 +30,13 @@ function lensFor(size: number): number[] {
   return lens[upper].map((value, i) => lens[lower][i] + (value - lens[lower][i]) * t);
 }
 
-const panels = new WeakMap<Material, Material>();
+const panels = new WeakMap<Material, Map<number, Material>>();
 
 /** `rounding`: see PanelLens; tone tables fit on solids through the lighten lose this much without it (tools/panelglass/solids.py). */
 export function panelGlass(material: Material, rounding = 0): Material {
-  let panel = panels.get(material);
+  let byRounding = panels.get(material);
+  if (!byRounding) panels.set(material, (byRounding = new Map()));
+  let panel = byRounding.get(rounding);
   if (panel) return panel;
   const sizes: Record<string, SizeTables> = {};
   const lensOf: PanelLens = { refracted: REFRACTED, sigma: WIDE, rounding, scale: MAP_SCALE, bleed: BLEED };
@@ -42,6 +44,8 @@ export function panelGlass(material: Material, rounding = 0): Material {
   for (const [size, tables] of Object.entries(material.sizes)) {
     sizes[size] = Number(size) >= 66 ? { ...tables, displacement: lensFor(Number(size)), blur: Number(size) < 135 ? FROST_SMALL : FROST, glow: NO_GLOW, panel: lensOf } : tables;
   }
-  panels.set(material, (panel = { ...material, config: `${material.config}-panel`, sizes }));
+  const derived = { ...material, config: `${material.config}-panel`, sizes };
+  panel = isStockMaterial(material) ? markStockMaterial(derived) : derived;
+  byRounding.set(rounding, panel);
   return panel;
 }

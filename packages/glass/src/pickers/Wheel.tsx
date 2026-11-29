@@ -56,6 +56,8 @@ class ColumnEngine {
   /** The row it last rested on. */
   rested: number | null = null;
   slots: { el: HTMLElement; side: boolean; shown: number; d: number }[] = [];
+  sideSlots: ColumnEngine["slots"] = [];
+  bandSlots: ColumnEngine["slots"] = [];
   constructor(
     public ROW: number,
     public col: () => WheelColumn,
@@ -71,14 +73,12 @@ class ColumnEngine {
     window.__wheelTrace?.push([performance.now(), col.id, this.y]);
     const center = Math.round(this.y / this.ROW);
     // The band's rows around the middle; each side's outward from there.
-    const sideRows: number[] = [];
-    for (let i = center - SLOTS.side; i <= center + SLOTS.side; i++) sideRows.push(i);
     let side = 0;
     // (The rows above and those below are two clips of the same cylinder.)
-    const count = sideRows.length;
+    const count = SLOTS.side * 2 + 1;
     let band = 0;
-    const sides = this.slots.filter((s) => s.side);
-    const bands = this.slots.filter((s) => !s.side);
+    const sides = this.sideSlots;
+    const bands = this.bandSlots;
     const put = (s: ColumnEngine["slots"][number], i: number) => {
       const ok = (col.min === undefined || i >= col.min) && (col.max === undefined || i <= col.max);
       const d = i * this.ROW - this.y;
@@ -110,7 +110,7 @@ class ColumnEngine {
       }
     };
     while (side < sides.length) {
-      put(sides[side], sideRows[side % count]);
+      put(sides[side], center - SLOTS.side + (side % count));
       side++;
     }
     for (let i = center - 1; i <= center + 1; i++) if (bands[band]) put(bands[band++], i);
@@ -268,6 +268,8 @@ export function Wheel({ columns, values, onChange, onCommit, width, height = WHE
       if (el) {
         const sides = [...root.current!.querySelectorAll<HTMLElement>(`[data-col-rows="${c.id}"]`)];
         e.slots = sides.flatMap((s) => [...s.querySelectorAll<HTMLElement>("[data-slot]")].map((node) => ({ el: node, side: node.dataset.slot === "side", shown: NaN, d: NaN })));
+        e.sideSlots = e.slots.filter((slot) => slot.side);
+        e.bandSlots = e.slots.filter((slot) => !slot.side);
       }
       if (e.run.kind === "idle" && e.rested === null) {
         e.y = values[c.id] * ROW;

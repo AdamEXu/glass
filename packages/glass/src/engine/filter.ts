@@ -25,25 +25,49 @@ export const stagesFor = (maps: MaterialMaps): Stage[] => [...(maps.blur.length 
 /**
  * The filters of one glass as an `<svg>` (filters `${id}-${stage}`), built
  * as DOM directly: a glass's filters are hundreds of elements, and every
- * glass of the same maps, material and tint shares one template, cloned.
+ * glass of the same maps, material and tint shares one template, cloned. Maps
+ * used once can skip that template.
  */
-export function glassFilters(id: string, material: Material, maps: MaterialMaps, tint: Rgba | Rgba[] | null, width: number, height: number): SVGSVGElement {
+export function glassFilters(id: string, material: Material, maps: MaterialMaps, tint: Rgba | Rgba[] | null, width: number, height: number, options?: { once?: boolean }): SVGSVGElement {
   const tints = Array.isArray(tint) ? tint : tint ? [tint] : [];
   const space = filterSpace();
-  const key = `${space}|${material.config}|${tints.map((t) => `${t.r},${t.g},${t.b},${t.a}`).join(";")}|${width}|${height}`;
-  let byKey = templates.get(maps);
-  if (!byKey) templates.set(maps, (byKey = new Map()));
-  let template = byKey.get(key);
-  if (!template) {
-    template = el("svg", { "aria-hidden": "true", width: "0", height: "0" }, ...stagesFor(maps).map((stage) => glassStage(stage, material, maps, tints, width, height, space))) as SVGSVGElement;
-    byKey.set(key, template);
-  }
-  const svg = template.cloneNode(true) as SVGSVGElement;
+  const build = () => el("svg", { "aria-hidden": "true", width: "0", height: "0" }, ...stagesFor(maps).map((stage) => glassStage(stage, material, maps, tints, width, height, space))) as SVGSVGElement;
+  const svg = options?.once ? build() : fromTemplate(maps, `${space}|${material.config}|${tintKey(tints)}|${width}|${height}`, build);
   stagesFor(maps).forEach((stage, i) => (svg.children[i].id = `${id}-${stage}`));
   return svg;
 }
 
+const tintKey = (tints: Rgba[]) => tints.map((t) => `${t.r},${t.g},${t.b},${t.a}`).join(";");
+
+function fromTemplate(maps: MaterialMaps, key: string, build: () => SVGSVGElement): SVGSVGElement {
+  let byKey = templates.get(maps);
+  if (!byKey) templates.set(maps, (byKey = new Map()));
+  let template = byKey.get(key);
+  if (template) {
+    byKey.delete(key);
+    byKey.set(key, template);
+  } else {
+    template = build();
+    byKey.set(key, template);
+    while (byKey.size > TEMPLATES_PER_MAP) byKey.delete(byKey.keys().next().value!);
+  }
+  return template.cloneNode(true) as SVGSVGElement;
+}
+
 const templates = new WeakMap<MaterialMaps, Map<string, SVGSVGElement>>();
+const TEMPLATES_PER_MAP = 8;
+
+const tintLayerVariants = new WeakMap<MaterialMaps, MaterialMaps>();
+
+export function asTintLayer(maps: MaterialMaps): MaterialMaps {
+  if (maps.tintLayer) return maps;
+  let own = tintLayerVariants.get(maps);
+  if (!own) {
+    own = { ...maps, tintLayer: true };
+    tintLayerVariants.set(maps, own);
+  }
+  return own;
+}
 
 /** A tint alone as a filter `id` (a layer of its own, over glass already drawn; `maps.tints` is 1). */
 export function tintStageFilter(id: string, material: Material, maps: MaterialMaps, tint: Rgba, width: number, height: number): SVGSVGElement {
@@ -108,7 +132,7 @@ function glassStage(stage: Stage, material: Material, maps: MaterialMaps, tints:
     },
     [...STAGE_CHANNELS[stage], ...tintChannels].map((channel) => channelPrimitives(channel, maps.channels[channel])),
     // Coverage in alpha (color 0), for `in` / `over`: one use of the map per blend.
-    el("feColorMatrix", { in: "cover", type: "matrix", values: maps.coverAlphaMatrix, result: "maskAlpha" }),
+    stage === "tint" ? null : el("feColorMatrix", { in: "cover", type: "matrix", values: maps.coverAlphaMatrix, result: "maskAlpha" }),
     p3 ? linearMatrix(P3_TO_SRGB, "SourceGraphic", "source") : null,
     stage === "frost"
       ? frostStage(maps, source, toDisplay)
@@ -173,6 +197,9 @@ function frostOption(blurs: { std: number; weight: number }[]) {
     for (const b of blurs) if (b.weight < 0.03) kept.reduce((best, k) => (Math.abs(Math.log(k.std / b.std)) < Math.abs(Math.log(best.std / b.std)) ? k : best)).weight += b.weight;
     return kept;
   }
+  const fitKey = `${mode}|${blurs.map((blur) => `${blur.std}:${blur.weight}`).join(";")}`;
+  const cached = frostFits.get(fitKey);
+  if (cached) return cached;
   // Fit Σ w exp(-σ² ω²/2) over ω (per CSS px) with `count` Gaussians, weights summing to the same total.
   const total = blurs.reduce((s, b) => s + b.weight, 0);
   const omegas = Array.from({ length: 200 }, (_, i) => (i + 1) * 0.01);
@@ -184,8 +211,11 @@ function frostOption(blurs: { std: number; weight: number }[]) {
   if (mode === "one") for (const std of grid) { const fit = [{ std, weight: total }]; const e = error(fit); if (e < bestError) [best, bestError] = [fit, e]; }
   if (mode === "two")
     for (const a of grid) for (const b of grid) if (b > a) for (let k = 1; k < 20; k++) { const fit = [{ std: a, weight: (total * k) / 20 }, { std: b, weight: (total * (20 - k)) / 20 }]; const e = error(fit); if (e < bestError) [best, bestError] = [fit, e]; }
+  frostFits.set(fitKey, best);
   return best;
 }
+
+const frostFits = new Map<string, { std: number; weight: number }[]>();
 
 /**
  * Lens: refract the frosted backdrop along the inward normal. Glow: lighten

@@ -29,6 +29,8 @@ const checker = (scheme: string) => {
   return `repeating-conic-gradient(${a} 0 25%, ${b} 0 50%) 0 0 / ${COLOR.check * 2}px ${COLOR.check * 2}px`;
 };
 
+let spectrumImage: { width: number; height: number; image: ImageData } | null = null;
+
 /** The spectrum, drawn once per pixel on a canvas that's plain sRGB: Chrome manages it into the display's colors, so it's the same color on a P3 screen as an sRGB one. */
 function SpectrumCanvas({ radius }: { radius: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -37,18 +39,21 @@ function SpectrumCanvas({ radius }: { radius: number }) {
     const ctx = el?.getContext("2d", { colorSpace: "srgb" });
     if (!el || !ctx) return;
     const { width: w, height: h } = el;
-    const image = ctx.createImageData(w, h, { colorSpace: "srgb" });
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const [r, g, b] = spectrumAt((x + 0.5) / w, (y + 0.5) / h);
-        const o = (y * w + x) * 4;
-        image.data[o] = r;
-        image.data[o + 1] = g;
-        image.data[o + 2] = b;
-        image.data[o + 3] = 255;
+    if (!spectrumImage || spectrumImage.width !== w || spectrumImage.height !== h) {
+      const image = ctx.createImageData(w, h, { colorSpace: "srgb" });
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const [r, g, b] = spectrumAt((x + 0.5) / w, (y + 0.5) / h);
+          const o = (y * w + x) * 4;
+          image.data[o] = r;
+          image.data[o + 1] = g;
+          image.data[o + 2] = b;
+          image.data[o + 3] = 255;
+        }
       }
+      spectrumImage = { width: w, height: h, image };
     }
-    ctx.putImageData(image, 0, 0);
+    ctx.putImageData(spectrumImage.image, 0, 0);
   }, []);
   return <canvas ref={canvas} className="color-spectrum__canvas" width={372} height={308} style={{ borderRadius: radius }} aria-hidden="true" />;
 }

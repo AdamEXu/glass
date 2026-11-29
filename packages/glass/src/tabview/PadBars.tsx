@@ -1,6 +1,6 @@
 "use client";
 
-import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref, type RefObject, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { GlassEffect } from "../GlassEffect";
 import { GlassEffectContainer } from "../GlassEffectContainer";
@@ -8,7 +8,7 @@ import { glassShadow } from "../container/motion";
 import { type DragFrame, DragPhysics, PAD_DRAG, PAD_TAP, padTapBump } from "./dragPhysics";
 import { useGlassSettings } from "../GlassProvider";
 import type { MeasureText } from "./layout";
-import { DUO_SIDEBAR, INTER_ASCENT, inkMatrix, PAD_EDIT, PAD_PAGING, PAD_SIDEBAR, PAD_TOP_BAR, PILL_BLUR, pillMatrix, pillTable, SIDEBAR_MORPH } from "./metrics";
+import { DUO_SIDEBAR, INTER_ASCENT, inkMatrix, PAD_EDIT, PAD_PAGING, PAD_SIDEBAR, PAD_TOP_BAR, SIDEBAR_MORPH } from "./metrics";
 import {
   CheckGlyph,
   type EditBarHandle,
@@ -26,7 +26,7 @@ import { glowLevel } from "../container/motion";
 import { PAD_LENS_OPTICS } from "./lens";
 import { type Insets, type PadMode, padMode, type SidebarLayout, type SidebarRow, sidebarLayout, type TopBarCell, type TopBarLayout, topBarLayout } from "./padLayout";
 import { springProgress, springSettled } from "./spring";
-import { CopyLayer, FlatGlow, LensLayer, LensShadow, titleImage, useInterMeasure, useLensMaps, useWarmUp, WARM } from "./TabBar";
+import { CopyLayer, FlatGlow, LensLayer, LensShadow, PillFilter, titleImage, useInterMeasure, useLensMaps, useWarmUp, WARM } from "./TabBar";
 import type { TabItem, TabViewStyle } from "./TabView";
 import { PAD_TAP_DURATION, type Rect, samplePadTap } from "./tapAnimation";
 import { SrgbFilter } from "../SrgbFilter";
@@ -97,7 +97,7 @@ export function PadTabBar({
   const firstVisible = page.width === width ? page.first : 0;
   const [morph, setMorph] = useState<{ kind: "open" | "close"; start: number } | null>(null);
   const [now, setNow] = useState(0);
-  const [swell, setSwell] = useState({ dw: 0, dh: 0, dx: 0, dy: 0 });
+  const platterGlass = useRef<MorphGlassHandle>(null);
 
   // Edit mode (`.tabViewCustomization`): tabs unchecked there leave the bar and the sidebar; the bar's items can be reordered.
   const [editing, setEditing] = useState(debugEditing && style === "sidebarAdaptable");
@@ -131,8 +131,8 @@ export function PadTabBar({
   const settledOut = !editing && (editAnim === null || editSettled(editAnim, frameNow));
   if (settledOut && (applied.hidden !== hidden || applied.order !== order || applied.offBar !== offBar)) setApplied({ hidden, order, offBar });
 
-  const regular = tabs.filter((tab) => tab.role !== "search");
-  const search = tabs.find((tab) => tab.role === "search");
+  const regular = useMemo(() => tabs.filter((tab) => tab.role !== "search"), [tabs]);
+  const search = useMemo(() => tabs.find((tab) => tab.role === "search"), [tabs]);
   // Top bar: a section is one item (its title), ahead of the loose tabs (iPadOS 27.2 puts it first).
   const allTopItems = useMemo(() => topBarItems(regular), [regular]);
   const topItems = useMemo(() => customizedTopItems(regular, applied), [regular, applied]);
@@ -220,6 +220,29 @@ export function PadTabBar({
     const first = sidebarItems.find((t) => !hidden.has(tabKey(t)));
     if (tab && hidden.has(tabKey(tab)) && first) onSelect(first.value);
   }, [editing, hidden, selection, sidebarItems, onSelect]);
+
+  const editBarItems = useMemo(
+    () =>
+      editItems.map((item, i) => ({
+        key: item.key,
+        title: item.title,
+        badge: badgeText(item.badge),
+        cellWidth: cellWidths ? comparisonWidth(cellWidths, editItems, allTopItems, item, i) : undefined,
+        fixed: item.fixed,
+      })),
+    [editItems, cellWidths, allTopItems],
+  );
+  const editPoolItems = useMemo(
+    () =>
+      editPool.map((item, i) => ({
+        key: item.key,
+        title: item.title,
+        badge: badgeText(item.badge),
+        cellWidth: cellWidths ? comparisonWidth(cellWidths, editPool, allTopItems, item, i) : undefined,
+        fixed: item.fixed,
+      })),
+    [editPool, cellWidths, allTopItems],
+  );
 
   const editControls: EditControls = {
     available: customizable,
@@ -343,10 +366,10 @@ export function PadTabBar({
         />
       ) : null}
       <MorphGlass
+        ref={platterGlass}
         bar={bar.platter}
         panel={side.panel}
         state={barEditing ? { ...state, barGlass: 0 } : state}
-        swell={geometry ? undefined : swell}
         adaptable={adaptable}
         scheme={scheme}
         variant={side.variant}
@@ -427,7 +450,8 @@ export function PadTabBar({
           search={search}
           scheme={scheme}
           glass={false}
-          onSwell={setSwell}
+          swellRef={platterGlass}
+          swellSuppressed={Boolean(geometry)}
           onSelect={(index) => onSelect(topItems[index].values[0])}
           onSearch={search ? () => onSelect(search.value) : undefined}
           onToggle={adaptable ? (time) => toggle(true, time) : undefined}
@@ -448,20 +472,8 @@ export function PadTabBar({
       {measure ? (
         <EditTopBar
           ref={editBar}
-          items={editItems.map((item, i) => ({
-            key: item.key,
-            title: item.title,
-            badge: badgeText(item.badge),
-            cellWidth: cellWidths ? comparisonWidth(cellWidths, editItems, allTopItems, item, i) : undefined,
-            fixed: item.fixed,
-          }))}
-          pool={editPool.map((item, i) => ({
-            key: item.key,
-            title: item.title,
-            badge: badgeText(item.badge),
-            cellWidth: cellWidths ? comparisonWidth(cellWidths, editPool, allTopItems, item, i) : undefined,
-            fixed: item.fixed,
-          }))}
+          items={editBarItems}
+          pool={editPoolItems}
           sidebarWidth={side.panel.width}
           search={Boolean(search)}
           width={width}
@@ -567,8 +579,14 @@ function useContentInsets(content: RefObject<HTMLElement | null> | undefined, ta
   useLayoutEffect(() => {
     const element = content?.current;
     if (!element || !target) return;
+    const written = new Map<string, string>();
     const write = (insets: Insets) => {
-      for (const side of ["top", "left", "right", "bottom"] as const) element.style.setProperty(`--tab-view-inset-${side}`, `${insets[side]}px`);
+      for (const side of ["top", "left", "right", "bottom"] as const) {
+        const value = `${insets[side]}px`;
+        if (written.get(side) === value) continue;
+        element.style.setProperty(`--tab-view-inset-${side}`, value);
+        written.set(side, value);
+      }
     };
     const last = state.current;
     if (!last || start === null) {
@@ -912,7 +930,8 @@ function TopBar({
   onToggle,
   onToggleHold,
   glass = true,
-  onSwell,
+  swellRef,
+  swellSuppressed = false,
   onPage,
   onHold,
   fade = 1,
@@ -929,8 +948,8 @@ function TopBar({
   onToggleHold?: (time: number) => void;
   /** Draw the platter's glass (PadTabBar draws it itself, to morph it). */
   glass?: boolean;
-  /** The platter's growth while a tap's selection moves (for glass drawn elsewhere). */
-  onSwell?: (growth: { dw: number; dh: number; dx: number; dy: number }) => void;
+  swellRef?: RefObject<MorphGlassHandle | null>;
+  swellSuppressed?: boolean;
   /** The page buttons: show the cells from this index. */
   onPage?: (first: number) => void;
   /** A cell held still (PAD_EDIT.hold): customize the bar; `time` is when the hold was up. */
@@ -1213,7 +1232,14 @@ function TopBar({
   const dh = (shownDrag ? shownDrag.platter.dh : state ? state.platter.dh : 0) + bar.platter.height * (swellScale - 1);
   const leanX = shownDrag?.platter.dx ?? 0;
   const leanY = shownDrag?.platter.dy ?? 0;
-  useEffect(() => onSwell?.({ dw, dh, dx: leanX, dy: leanY }), [dw, dh, leanX, leanY, onSwell]);
+  useLayoutEffect(() => {
+    if (swellSuppressed) return;
+    if (!(dw || dh)) {
+      swellRef?.current?.clearSwell();
+    } else {
+      swellRef?.current?.writeSwell({ dw, dh, dx: leanX, dy: leanY });
+    }
+  }, [dw, dh, leanX, leanY, swellRef, swellSuppressed, bar.platter.width, bar.platter.height]);
   // Under a finger the labels go with the glass (the lens and its fill are already drawn in its frame).
   const inkW = shownDrag ? shownDrag.platter.dw : state ? state.platter.dw : 0;
   const inkH = shownDrag ? shownDrag.platter.dh : state ? state.platter.dh : 0;
@@ -1228,7 +1254,6 @@ function TopBar({
   const inkedCell = drawn.cells.find((c) => c.index === inked);
   const origin = bar.platter;
   const center = { x: origin.x + origin.width / 2, y: origin.y + origin.height / 2 };
-  const warming = useWarmUp(`pad ${scheme}`, Boolean(drag || animation));
   const lensMaps = useLensMaps(padLensSize(bar, target?.height ?? 36), PAD_LENS_OPTICS);
   // The titles' copy (a filter that changes every frame anyway) and the shadow are scaled, from a size of their own, the cell's: the lens's but for its stretch and the step between cells.
   const lensShape = shownDrag?.shape;
@@ -1240,7 +1265,7 @@ function TopBar({
   const leanTitle = (title: ReturnType<typeof lensTitles>[number]) => ({ ...title, x: center.x + leanX + (title.x - center.x) * inkScaleX, y: center.y + leanY + (title.y - center.y) * inkScaleY, size: title.size * inkScaleX, sizeY: title.size * inkScaleY });
   return (
     <>
-      {warming !== null && target ? <PadRehearsal step={warming} bar={bar} target={target} items={items} selected={selected} search={search} scheme={scheme} /> : null}
+      <PadWarmUp busy={Boolean(drag || animation)} layoutKey={`pad ${scheme}`} bar={bar} target={target} items={items} selected={selected} search={search} scheme={scheme} />
       {glass ? (
         <GlassEffect width={origin.width} height={origin.height} className="tab-bar pad-top-bar" style={{ position: "absolute", left: origin.x, top: origin.y, boxShadow: glassShadow(origin.height, scheme) }} />
       ) : null}
@@ -1373,6 +1398,12 @@ const padLifted = (cellWidth: number, cellHeight: number) => ({ width: cellWidth
 function padLensSize(bar: TopBarLayout, cellHeight: number) {
   const { width, height } = padLifted(Math.max(0, ...bar.cells.map((c) => c.frame.width)), cellHeight);
   return { width: Math.ceil(width / 10) * 10 + 10, height };
+}
+
+/** Runs the iPad bar's rehearsal without making the real bar render for its frames. */
+function PadWarmUp({ busy, layoutKey, bar, target, items, selected, search, scheme }: { busy: boolean; layoutKey: string; bar: TopBarLayout; target: Rect | null; items: TopItem[]; selected: number; search: TabItem | undefined; scheme: Scheme }) {
+  const warming = useWarmUp(layoutKey, busy);
+  return warming === null || !target ? null : <PadRehearsal step={warming} bar={bar} target={target} items={items} selected={selected} search={search} scheme={scheme} />;
 }
 
 function PadRehearsal({ step, bar, target, items, selected, search, scheme }: { step: number; bar: TopBarLayout; target: Rect; items: TopItem[]; selected: number; search: TabItem | undefined; scheme: Scheme }) {
@@ -1677,12 +1708,29 @@ function SelectedTitle({
   const m = PAD_TOP_BAR;
   const image = titleImage(title, m.selectedTitleWeight);
   const k = m.titleSize / TITLE_IMAGE_SIZE;
-  const area = { x: clip ? clip.x - box.x : 0, y: 0, width: clip ? clip.width : box.width, height: box.height };
   // The ink only through the title, in one filter: no way to draw it without it (a CSS mask is a tile of its own, and without it some
   // Chromium builds draw the whole box solid). The lens's hole is a clip of this box.
   const holePath = hole
     ? `M0 0H${box.width}V${box.height}H0Z M${hole.x - box.x + hole.height / 2} ${hole.y - box.y}h${hole.width - hole.height}a${hole.height / 2} ${hole.height / 2} 0 0 1 0 ${hole.height}h${hole.height - hole.width}a${hole.height / 2} ${hole.height / 2} 0 0 1 0 ${-hole.height}Z`
     : null;
+  const filter = useMemo(
+    () => (
+      <SrgbFilter id={`ink-${id}`} x={clip ? clip.x - box.x : 0} y={0} width={clip ? clip.width : box.width} height={box.height} filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse">
+        <feColorMatrix type="matrix" values={inkMatrix(scheme)} result="ink" />
+        <feImage
+          href={image.url}
+          x={x - box.x - TITLE_IMAGE_PAD * k}
+          y={baselineOf(y, m.titleSize) - box.y - m.titleSize * TITLE_MIDDLE - (image.height * k) / 2}
+          width={image.width * k}
+          height={image.height * k}
+          preserveAspectRatio="none"
+          result="title"
+        />
+        <feComposite in="ink" in2="title" operator="in" />
+      </SrgbFilter>
+    ),
+    [id, scheme, image, x, y, box.x, box.y, box.width, box.height, clip, k, m.titleSize],
+  );
   return (
     <div
       className="tab-bar__ink"
@@ -1698,19 +1746,7 @@ function SelectedTitle({
       }}
     >
       <svg className="tab-bar__defs" width="0" height="0" aria-hidden="true">
-        <SrgbFilter id={`ink-${id}`} {...area} filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse">
-          <feColorMatrix type="matrix" values={inkMatrix(scheme)} result="ink" />
-          <feImage
-            href={image.url}
-            x={x - box.x - TITLE_IMAGE_PAD * k}
-            y={baselineOf(y, m.titleSize) - box.y - m.titleSize * TITLE_MIDDLE - (image.height * k) / 2}
-            width={image.width * k}
-            height={image.height * k}
-            preserveAspectRatio="none"
-            result="title"
-          />
-          <feComposite in="ink" in2="title" operator="in" />
-        </SrgbFilter>
+        {filter}
       </svg>
     </div>
   );
@@ -1725,18 +1761,7 @@ function SelectionPill({ rect, radius, scheme, opacity = 1 }: { rect: Rect; radi
       style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height, borderRadius: radius, backdropFilter: `url(#${id})`, opacity }}
     >
       <svg className="tab-bar__defs" width="0" height="0" aria-hidden="true">
-        <SrgbFilter id={id}>
-          <feGaussianBlur stdDeviation={PILL_BLUR} edgeMode="duplicate" />
-          {scheme === "light" ? (
-            <feColorMatrix type="matrix" values={pillMatrix()} />
-          ) : (
-            <feComponentTransfer>
-              <feFuncR type="table" tableValues={pillTable()} />
-              <feFuncG type="table" tableValues={pillTable()} />
-              <feFuncB type="table" tableValues={pillTable()} />
-            </feComponentTransfer>
-          )}
-        </SrgbFilter>
+        <PillFilter id={id} scheme={scheme} />
       </svg>
     </div>
   );
@@ -2439,19 +2464,20 @@ function morphGeometry(kind: "open" | "close", elapsed: number, from: Rect, to: 
  * rounded clip as the morph grows. Faded through their filter layers only
  * (`.pad-fade`): an opacity or clip-path group around glass is a backdrop root.
  */
+type MorphGlassHandle = { writeSwell: (swell: { dw: number; dh: number; dx?: number; dy?: number }) => void; clearSwell: () => void };
+
 function MorphGlass({
+  ref,
   bar,
   panel,
   state,
-  swell,
   adaptable,
   scheme,
 }: {
+  ref?: Ref<MorphGlassHandle>;
   bar: Rect;
   panel: Rect;
   variant: "pad" | "duo";
-  /** The bar's swell under a tap (pt). */
-  swell?: { dw: number; dh: number; dx?: number; dy?: number };
   state: Partial<MorphState> & { barGlass: number; capsuleGlass: number; panelGlass: number };
   adaptable: boolean;
   scheme: Scheme;
@@ -2467,22 +2493,34 @@ function MorphGlass({
           transform: `scale(${rect.width / base.width}, 1)`,
         }
       : null;
+  const glassHost = useRef<HTMLDivElement>(null);
+  useImperativeHandle(ref, () => ({
+    writeSwell: (swell) => {
+      const element = glassHost.current?.firstElementChild as HTMLElement | null;
+      if (element) element.style.transform = `translate(${swell.dx ?? 0}px, ${swell.dy ?? 0}px) scale(${1 + swell.dw / bar.width}, ${1 + swell.dh / bar.height})`;
+    },
+    clearSwell: () => {
+      const element = glassHost.current?.firstElementChild as HTMLElement | null;
+      if (element) element.style.transform = "";
+    },
+  }));
   return (
     <>
-      <GlassEffect
-        width={bar.width}
-        height={bar.height}
-        className="tab-bar pad-top-bar pad-fade"
-        scales
-        style={{
-          position: "absolute",
-          left: bar.x,
-          top: bar.y,
-          transform: swell && (swell.dw || swell.dh) ? `translate(${swell.dx ?? 0}px, ${swell.dy ?? 0}px) scale(${1 + swell.dw / bar.width}, ${1 + swell.dh / bar.height})` : undefined,
-          ...scaled(bar),
-          ...fade(state.barGlass),
-        }}
-      />
+      <div ref={glassHost} style={{ display: "contents" }}>
+        <GlassEffect
+          width={bar.width}
+          height={bar.height}
+          className="tab-bar pad-top-bar pad-fade"
+          scales
+          style={{
+            position: "absolute",
+            left: bar.x,
+            top: bar.y,
+            ...scaled(bar),
+            ...fade(state.barGlass),
+          }}
+        />
+      </div>
       {adaptable ? (
         <GlassEffect
           width={capsule.width}

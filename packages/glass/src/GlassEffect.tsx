@@ -27,16 +27,18 @@ import {
 import { parseColor } from "./engine/color";
 import { type BakeApi, useBake } from "./engine/bake";
 import { exposureFilter } from "./engine/colorSpace";
-import { acquireMaps } from "./engine/mapCache";
+import { acquireMaps, promoteMaps } from "./engine/mapCache";
 import type { Tail } from "./engine/shape";
-import { glassFilters, stagesFor } from "./engine/filter";
+import { asTintLayer, glassFilters, stagesFor } from "./engine/filter";
+import type { MapPriority } from "./engine/mapBuilder";
 import type { Margins, MaterialMaps } from "./engine/maps";
+import type { MapRequest } from "./engine/rasterize";
 import { fitMargins } from "./engine/viewportMargins";
 import { touched } from "./engine/warmup";
 import { useGlassSettings } from "./GlassProvider";
 import { type Material, materialFor } from "./material";
 import { type GroupApi, useGlassGroup } from "./group/GlassGroup";
-import { SrgbBlend, useFilterSpace } from "./SrgbFilter";
+import { NeutralBackdrop, SrgbBlend, useFilterSpace } from "./SrgbFilter";
 import "./glass-effect.css";
 
 /** SwiftUI `Glass`: `.regular`, `.clear`, or `.identity`, plus modifiers. */
@@ -77,6 +79,8 @@ type GlassEffectProps = Omit<HTMLAttributes<HTMLDivElement>, "children" | "class
   lensGrid?: number;
   /** Draw in this material, not the one of its variant and the provider's settings. */
   material?: Material;
+  /** How soon its maps are needed: "speculative" for glass prepared before it is shown (a closed menu). */
+  need?: MapPriority;
   width: number;
   height: number;
   children?: ReactNode;
@@ -148,6 +152,7 @@ function ContainerMember({
   tableSize: _tableSize,
   material: _material,
   lensGrid: _lensGrid,
+  need: _need,
   margin: _margin,
   scales: _scales,
   ...rest
@@ -197,7 +202,7 @@ function ContainerMember({
     >
       {glass.interactive ? <GlowLayer layerRef={highlight} radius={radius} width={width} height={height} /> : null}
       <div ref={content} className="glass-effect__content" style={{ color: scheme === "dark" ? "#fff" : "#000" }}>
-        {children}
+        <NeutralBackdrop.Provider value={false}>{children}</NeutralBackdrop.Provider>
         {glass.interactive ? <GlowLayer layerRef={over} radius={radius} width={width} height={height} over /> : null}
       </div>
     </div>
@@ -217,6 +222,7 @@ function StandaloneGlass({
   tableSize,
   material: givenMaterial,
   lensGrid,
+  need = "visible",
   margin,
   scales = false,
   standalone = false,
@@ -245,13 +251,14 @@ function StandaloneGlass({
   // A new space (the window moved to another display) builds new filters, under new ids.
   const filterId = `glass-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}-${useFilterSpace()}`;
   const tint = useMemo(() => (glass.tint ? parseColor(glass.tint) : null), [glass.tint]);
+  const separateTint = !!tint && tint.a > 0;
   const prepared = useRef<(maps: ShownMaps) => void>(() => {});
   const interactive = !!glass.interactive && variant !== "identity";
   const highlight = useRef<HTMLDivElement>(null);
   const over = useRef<HTMLDivElement>(null);
   const press = usePress(root, over, width, height, interactive, batched ? group : null, bake);
   // Interactive glass is drawn scaled when pressed: whole maps, which a scale resamples smoothly.
-  const shown = useMaterialMaps(stale ? null : material, width, height, radius, continuous, margins, margin === undefined && !scales && !interactive, prepared, tableSize, frostSize, tail, lensGrid);
+  const shown = useMaterialMaps(stale ? null : material, width, height, radius, continuous, margins, margin === undefined && !scales && !interactive, prepared, tableSize, frostSize, tail, lensGrid, separateTint, need);
   const [groupReady, setGroupReady] = useState(false);
   useLayoutEffect(() => {
     if (!batched || !material || !root.current) return;
@@ -278,6 +285,8 @@ function StandaloneGlass({
     undefined,
     tail && { side: tail.side, at: tail.at * pressedScale },
     lensGrid,
+    separateTint,
+    need,
   );
   const bakeHost = useRef<HTMLDivElement>(null);
   const shownExact = useRef(false);
@@ -371,7 +380,7 @@ function StandaloneGlass({
       {interactive ? <GlowLayer layerRef={highlight} radius={radius} width={width} height={height} /> : null}
       {/* SwiftUI's primary label color on glass: black in light, white in dark. */}
       <div className="glass-effect__content" style={{ color: scheme === "dark" ? "#fff" : "#000" }}>
-        {children}
+        <NeutralBackdrop.Provider value={false}>{children}</NeutralBackdrop.Provider>
         {interactive ? <GlowLayer layerRef={over} radius={radius} width={width} height={height} over /> : null}
       </div>
     </div>
@@ -592,7 +601,7 @@ function GlowLayer({ layerRef, radius, width, height, over = false }: { layerRef
   const space = useFilterSpace();
   const { scheme } = useGlassSettings();
   const { g, s, t } = pressGlow(width, height, scheme);
-  const exposure = `url(#${over ? exposureFilter(0, 0, t * LABEL_EXPOSURE, space) : exposureFilter(g, s, t * (1 - LABEL_EXPOSURE), space)})`;
+  const exposure = useMemo(() => `url(#${over ? exposureFilter(0, 0, t * LABEL_EXPOSURE, space) : exposureFilter(g, s, t * (1 - LABEL_EXPOSURE), space)})`, [over, g, s, t, space]);
   return (
     <div ref={layerRef} aria-hidden="true" className={`glass-effect__highlight${over ? " glass-effect__highlight--over" : ""}`} style={{ borderRadius: radius }}>
       <div className="glass-effect__exposure" style={{ backdropFilter: exposure, WebkitBackdropFilter: exposure }} />
@@ -606,12 +615,18 @@ function GlowLayer({ layerRef, radius, width, height, over = false }: { layerRef
 }
 
 const glowOf = (layer: HTMLElement) => layer.querySelector<HTMLElement>(".glass-effect__glow")!;
+const glowBackgrounds = new WeakMap<HTMLElement, string>();
 
 /** The spot, for the finger at `event` (null: a press from the center). */
 function glow(root: HTMLElement | null, over: HTMLElement | null, width: number, height: number, event: { clientX: number; clientY: number } | null) {
   if (!root || !over) return;
   const at: GlowTouch = event ? localPoint(root, width, height, event.clientX, event.clientY) : null;
-  glowOf(over).style.background = glowBackground(width, height, at);
+  const element = glowOf(over);
+  const background = glowBackground(width, height, at);
+  if (glowBackgrounds.get(element) !== background) {
+    element.style.background = background;
+    glowBackgrounds.set(element, background);
+  }
 }
 
 /** Press (or release) glass drawn by `element`, animating its scale and glow until they rest. */
@@ -738,26 +753,37 @@ function useMaterialMaps(
   frostSize?: number,
   tail?: Tail,
   lensGrid?: number,
+  tintLayer = false,
+  need: MapPriority = "visible",
 ): ShownMaps | null {
   const [shown, setShown] = useState<ShownMaps | null>(null);
+  const held = useRef<{ material: Material; request: MapRequest } | null>(null);
+  const needNow = useRef(need);
+  useLayoutEffect(() => {
+    needNow.current = need;
+    if (need === "visible" && held.current) promoteMaps(held.current.material, held.current.request);
+  }, [need]);
 
   useEffect(() => {
     if (!material) return;
     let cancelled = false;
     const resolution = Math.max(1, Math.round(window.devicePixelRatio || 1));
     const shape = { width, height, radius, continuous, ...(tableSize === undefined ? null : { tableSize }), ...(frostSize === undefined ? null : { frostSize }), ...(tail ? { tail } : null), ...(lensGrid ? { lensGrid } : null) };
-    const release = acquireMaps(material, { shape, margins, resolution, tiled }, (maps) => {
+    const request = { shape, margins, resolution, tiled };
+    held.current = { material, request };
+    const release = acquireMaps(material, request, (maps) => {
       if (cancelled) return;
-      const next = { maps, width, height, margins, version: nextVersion++ };
+      const next = { maps: tintLayer ? asTintLayer(maps) : maps, width, height, margins, version: nextVersion++ };
       prepare.current(next);
       // A transition: rendered in slices between frames (the old maps stay up meanwhile).
       startTransition(() => setShown(next));
-    });
+    }, needNow.current);
     return () => {
       cancelled = true;
+      held.current = null;
       release();
     };
-  }, [material, width, height, radius, continuous, margins, tiled, prepare, tableSize, frostSize, tail?.side, tail?.at, lensGrid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [material, width, height, radius, continuous, margins, tiled, prepare, tableSize, frostSize, tail?.side, tail?.at, lensGrid, tintLayer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return shown;
 }

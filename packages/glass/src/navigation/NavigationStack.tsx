@@ -7,10 +7,12 @@ import {
   type CSSProperties,
   Fragment,
   isValidElement,
+  memo,
   type MouseEvent,
   type PointerEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useCallback,
   useContext,
   useEffect,
@@ -171,12 +173,18 @@ let measuring = false;
 
 const textWidth = (() => {
   let ctx: CanvasRenderingContext2D | null = null;
+  const widths = new Map<string, number>();
   return (text: string, font: string) => {
     if (!measuring) return 0;
+    const key = `${font}\0${text}`;
+    const cached = widths.get(key);
+    if (cached !== undefined) return cached;
     ctx ??= document.createElement("canvas").getContext("2d");
     ctx!.font = font;
     // SwiftUI's labels are as wide as their ceil to the device's pixels (3x).
-    return Math.ceil(ctx!.measureText(text).width * 3) / 3;
+    const width = Math.ceil(ctx!.measureText(text).width * 3) / 3;
+    widths.set(key, width);
+    return width;
   };
 })();
 
@@ -235,6 +243,7 @@ const barReach = (icon: boolean, lone: boolean) => ({ x: icon ? (lone ? 34 : 26)
 const PAD_BAR_TRAVEL = 10;
 /** A bar button's box when the press began (it swells and leans under the finger), where it began, and whether it has been cancelled. */
 const pressedAt = new WeakMap<HTMLElement, { box: DOMRect; x: number; y: number; gone: boolean }>();
+const pageDims = new WeakMap<HTMLElement, HTMLElement | null>();
 /** What a TabView's bar at the bottom of a phone takes off a page's scroll view (the sim's last row ends 20 above this). */
 const TAB_BAR_INSET = 83;
 const PAD_BOTTOM_INSET = 20;
@@ -247,6 +256,23 @@ const PUSHED_BAR_BOTTOM = 139;
 const PAD_SAFE_TOP = 32;
 /** An icon button's width in a capsule. */
 const ICON_TARGET = 38;
+
+type BarsProps = {
+  backIcon?: IconComponent;
+  tools: Tool[];
+  toTools: Tool[] | null;
+  morph: number | null;
+  depth: number;
+  metrics: Metrics;
+  size: { width: number; height: number };
+  scheme: "light" | "dark";
+  onBack: () => void;
+  backTitle?: string;
+  title?: string;
+  backHidden?: boolean;
+};
+
+type MorphControl = RefObject<(value: number | null) => void>;
 
 /**
  * Replica of SwiftUI's `NavigationStack` in iOS 27.2: a bar of glass over the page's scrolling content, large titles that scroll away and hand over to an inline one,
@@ -297,6 +323,10 @@ export function NavigationStack({ root, destination, path: controlled, onPathCha
   /** Pages drawn: leaving ones stay until they've slid out. */
   const [leaving, setLeaving] = useState<Entry[]>([]);
   const elements = useRef(new Map<number, HTMLElement>());
+  const registerPage = useCallback((key: number, el: HTMLElement | null) => {
+    if (el) elements.current.set(key, el);
+    else elements.current.delete(key);
+  }, []);
   const transition = useRef({ frame: 0 });
   /** A page is sliding: the one beneath the top is drawn too. */
   const [sliding, setSliding] = useState(false);
@@ -310,7 +340,11 @@ export function NavigationStack({ root, destination, path: controlled, onPathCha
       if (a) a.style.transform = r ? `translate3d(${W * r}px,0,0)` : "";
       if (b) {
         b.style.transform = r < 1 ? `translate3d(${-PARALLAX * W * (1 - r)}px,0,0)` : "";
-        const dim = b.querySelector<HTMLElement>(":scope > .nav-page__dim");
+        let dim = pageDims.get(b);
+        if (dim === undefined) {
+          dim = b.querySelector<HTMLElement>(":scope > .nav-page__dim");
+          pageDims.set(b, dim);
+        }
         if (dim) dim.style.opacity = String(DIM[scheme] * (1 - r));
       }
     },
@@ -374,7 +408,7 @@ export function NavigationStack({ root, destination, path: controlled, onPathCha
 
   // Swipe back: from the leading edge, the page follows the finger; let go, it goes on or springs back.
   const swipe = useRef<{ id: number; x: number; y: number; last: number; lastT: number; v: number; active: boolean } | null>(null);
-  const [morph, setMorph] = useState<number | null>(null);
+  const morphRef = useRef<(value: number | null) => void>(() => {});
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || wanted.length < 2) return;
     // From anywhere but the bar's buttons (the sim's content swipe goes back too).
@@ -413,7 +447,7 @@ export function NavigationStack({ root, destination, path: controlled, onPathCha
     s.lastT = event.timeStamp;
     const r = Math.max(0, Math.min(1, dx / W));
     place(wanted[wanted.length - 1], wanted[wanted.length - 2], r);
-    setMorph(r);
+    morphRef.current(r);
   };
   const [swipePages, setSwipePages] = useState<{ over: Entry; under: Entry } | null>(null);
   const endSwipe = (event: PointerEvent<HTMLDivElement>) => {
@@ -426,7 +460,7 @@ export function NavigationStack({ root, destination, path: controlled, onPathCha
     const go = event.type !== "pointercancel" && (r > 0.5 || s.v > 1);
     const over = wanted[wanted.length - 1];
     const under = wanted[wanted.length - 2];
-    setMorph(null);
+    morphRef.current(null);
     if (go) {
       setLeaving([over]);
       setBarDepth(wanted.length - 2);
@@ -459,11 +493,9 @@ export function NavigationStack({ root, destination, path: controlled, onPathCha
   };
   const topIndex = wanted.length - 1;
   const barEntry = wanted[Math.min(barDepth, topIndex)] ?? wanted[topIndex];
-  const swipeTo = swipePages && morph !== null ? swipePages.under : null;
+  const swipeTo = swipePages?.under ?? null;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const tools = useMemo(() => toolsOfPage(barEntry.page.props, m), [barEntry.page.props, m, fontEpoch]);
-  const toProps = swipeTo?.page.props;
-  const toTools = useMemo(() => (toProps ? toolsOfPage(toProps, m) : null), [toProps, m]);
 
   return (
     <NavContext.Provider value={api}>
@@ -498,17 +530,28 @@ export function NavigationStack({ root, destination, path: controlled, onPathCha
               zIndex={depth < 0 ? wanted.length + index : depth}
               tabBar={tabBar}
               inlineTitleOffset={inlineTitleOffset}
-              register={(el) => {
-                if (el) elements.current.set(entry.key, el);
-                else elements.current.delete(entry.key);
-              }}
+              fontEpoch={fontEpoch}
+              register={registerPage}
             />
           );
         })}
-{measured ? <Bars backIcon={backIcon} tools={tools} toTools={toTools} morph={morph} depth={barDepth} metrics={m} size={size} scheme={scheme} onBack={() => setPath(path.slice(0, -1))} backTitle={barDepth > 0 ? wanted[barDepth - 1]?.page.props.title : undefined} title={barEntry.page.props.title} backHidden={barEntry.page.props.backButtonHidden} /> : null}
+        {measured ? <MorphingBars morphRef={morphRef} swipeTo={swipeTo} backIcon={backIcon} tools={tools} depth={barDepth} metrics={m} size={size} scheme={scheme} onBack={() => setPath(path.slice(0, -1))} backTitle={barDepth > 0 ? wanted[barDepth - 1]?.page.props.title : undefined} title={barEntry.page.props.title} backHidden={barEntry.page.props.backButtonHidden} /> : null}
       </div>
     </NavContext.Provider>
   );
+}
+
+function MorphingBars({ morphRef, swipeTo, metrics: m, ...rest }: Omit<BarsProps, "toTools" | "morph"> & { morphRef: MorphControl; swipeTo: Entry | null }) {
+  const [morph, setMorph] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    morphRef.current = setMorph;
+    return () => {
+      morphRef.current = () => {};
+    };
+  }, [morphRef]);
+  const toProps = swipeTo && morph !== null ? swipeTo.page.props : null;
+  const toTools = useMemo(() => (toProps ? toolsOfPage(toProps, m) : null), [toProps, m]);
+  return <Bars {...rest} metrics={m} morph={morph} toTools={toTools} />;
 }
 
 /** Every capsule swells through a push or pop: a scale on its member, which its container follows. */
@@ -527,8 +570,9 @@ function swellChanged(root: HTMLElement | null) {
 }
 
 /** One page: its content scrolling under the bars, the large title with it, the inline title and the edge effects. */
-function PageView({ inheritedLarge, idiom, entry, metrics: m, size, scheme, back, hidden, zIndex, register, tabBar, inlineTitleOffset }: { inlineTitleOffset: number; inheritedLarge: boolean; idiom: Idiom; entry: Entry; metrics: Metrics; size: { width: number; height: number }; scheme: "light" | "dark"; back: boolean; hidden: boolean; zIndex: number; register: (el: HTMLElement | null) => void; tabBar?: "top" | "bottom" }) {
+const PageView = memo(function PageView({ inheritedLarge, idiom, entry, metrics: m, size, scheme, back, hidden, zIndex, register, tabBar, inlineTitleOffset, fontEpoch }: { inlineTitleOffset: number; inheritedLarge: boolean; idiom: Idiom; entry: Entry; metrics: Metrics; size: { width: number; height: number }; scheme: "light" | "dark"; back: boolean; hidden: boolean; zIndex: number; register: (key: number, el: HTMLElement | null) => void; tabBar?: "top" | "bottom"; fontEpoch: number }) {
   const p = entry.page.props;
+  const pageRef = useCallback((el: HTMLElement | null) => register(entry.key, el), [register, entry.key]);
   // Pushed under an iPad's top tabs a page's title is inline, in a row of its own below them (real tab: not large, whatever a phone does).
   const pushedUnderTabs = tabBar === "top" && back;
   const wantsLarge = inheritedLarge && !pushedUnderTabs;
@@ -636,11 +680,14 @@ function PageView({ inheritedLarge, idiom, entry, metrics: m, size, scheme, back
   const edgeHeight = edge === "soft" ? 128 : edge === "blur" ? m.safeTop : barBottom;
   // (Pocket: the bar's bottom, whose 10 pt below the glass are in `barHeight`.)
   const keylineHidden = style === "automatic" && !scrolledOver;
-  const tools = toolsOfPage(p, m);
+  const tools = useMemo(() => {
+    void fontEpoch;
+    return toolsOfPage(p, m);
+  }, [p, m, fontEpoch]);
   const hasTop = !!p.title || tools.some((t) => t.placement !== "bottomBar" && t.placement !== "status") || back;
   // (The Duo's bottom items are in its column, a search field floats free, and `automatic` leaves bottom bars without one: no pocket.)
   const hasBottom = !m.column && style !== "automatic" && tools.some((t) => !t.search && (t.placement === "bottomBar" || t.placement === "status"));
-  const layout = layoutBar(tools, back && !p.backButtonHidden, size.width, p.title ? textWidth(p.title, "600 17px Inter") : 0, m);
+  const layout = useMemo(() => layoutBar(tools, back && !p.backButtonHidden, size.width, p.title ? textWidth(p.title, "600 17px Inter") : 0, m), [tools, back, p.backButtonHidden, size.width, p.title, m]);
   const title = layout.title;
   // (Under an iPad's top tabs nothing's at the bottom but the home indicator's inset.)
   const bottomInset = (tabBar === "bottom" && !m.column ? TAB_BAR_INSET : tabBar === "top" ? PAD_BOTTOM_INSET : m.contentBottom) + (hasBottom ? m.bottomHeight : 0);
@@ -650,7 +697,7 @@ function PageView({ inheritedLarge, idiom, entry, metrics: m, size, scheme, back
   });
   return (
     <section
-      ref={register}
+      ref={pageRef}
       className="nav-page"
       data-covered={hidden || undefined}
       style={{ zIndex, ["--nav-background" as string]: background, ["--nav-corner" as string]: `${m.pageCorner}px`, ["--nav-bar-bottom" as string]: `${barBottom}px` }}
@@ -704,14 +751,14 @@ function PageView({ inheritedLarge, idiom, entry, metrics: m, size, scheme, back
       <div className="nav-page__dim" />
     </section>
   );
-}
+});
 
 /** The top bar's and the bottom bar's glass, one container each, as iOS draws them (and the Duo's column, by region). */
-function Bars({ backIcon, tools, toTools, morph, depth, metrics: m, size, scheme, onBack, backTitle, title, backHidden }: { backIcon?: IconComponent; tools: Tool[]; toTools: Tool[] | null; morph: number | null; depth: number; metrics: Metrics; size: { width: number; height: number }; scheme: "light" | "dark"; onBack: () => void; backTitle?: string; title?: string; backHidden?: boolean }) {
+function Bars({ backIcon, tools, toTools, morph, depth, metrics: m, size, scheme, onBack, backTitle, title, backHidden }: BarsProps) {
   const titleWidth = title ? textWidth(title, "600 17px Inter") : 0;
-  const layout = layoutBar(tools, depth > 0 && !backHidden, size.width, titleWidth, m);
-  const toLayout = toTools ? layoutBar(toTools, depth > 1, size.width, 0, m) : null;
-  const bottom = layoutBottom(tools, size.width, size.height, m);
+  const layout = useMemo(() => layoutBar(tools, depth > 0 && !backHidden, size.width, titleWidth, m), [tools, depth, backHidden, size.width, titleWidth, m]);
+  const toLayout = useMemo(() => (toTools ? layoutBar(toTools, depth > 1, size.width, 0, m) : null), [toTools, depth, size.width, m]);
+  const bottom = useMemo(() => layoutBottom(tools, size.width, size.height, m), [tools, size.width, size.height, m]);
   const lerped = (g: BarGroup, ox: number, oy: number) => {
     let f = g.frame;
     const to = morph !== null && toLayout ? toLayout.groups.find((o) => o.id === g.id) : null;
@@ -722,7 +769,7 @@ function Bars({ backIcon, tools, toTools, morph, depth, metrics: m, size, scheme
     }
     return { ...f, x: f.x - ox, y: f.y - oy };
   };
-  const shownIds = new Set([...layout.groups, ...bottom].flatMap((g: BarGroup) => g.items.map((i) => i.item.id)));
+  const shownIds = useMemo(() => new Set([...layout.groups, ...bottom].flatMap((g: BarGroup) => g.items.map((i) => i.item.id))), [layout, bottom]);
   const shared = { backIcon, tools, scheme, onBack, backTitle, column: !!m.column, shownIds };
   const rowGroups = layout.groups.filter((g) => !g.bare && !g.id.startsWith("column"));
   const columnGroups = layout.groups.filter((g) => !g.bare && g.id.startsWith("column"));
@@ -858,6 +905,8 @@ function GroupItems({ backIcon, group, tools, scheme, onBack, backTitle, column:
     before.current = now;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keyed, box]);
+  const shownKey = JSON.stringify([...rest]);
+  const overflow = useMemo(() => overflowMenu(tools, new Set(JSON.parse(shownKey) as string[])), [tools, shownKey]);
   return (
     <span ref={host} className="nav-group">
       {group.items.map(({ item, x, width }) => {
@@ -870,7 +919,7 @@ function GroupItems({ backIcon, group, tools, scheme, onBack, backTitle, column:
         const color = disabled ? DISABLED_INK[scheme] : group.prominent ? "#fff" : (tool?.tint ?? PRIMARY_INK[scheme]);
         const place: CSSProperties = column ? { left: 0, right: 0, top: x, height: width, bottom: "auto" } : { left: x, width };
         // What the bar has no room for goes in "More"; a tool can carry a menu of its own.
-        const menu = more ? overflowMenu(tools, rest) : tool?.menu;
+        const menu = more ? overflow : tool?.menu;
         if (menu) {
           return (
             <MenuAnchor key={item.id} items={menu} aria-label={label}>

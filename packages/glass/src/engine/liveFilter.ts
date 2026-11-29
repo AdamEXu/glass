@@ -14,9 +14,10 @@ export class LiveFilter {
   private readonly placed: string[] = [];
   private readonly slots: Map<string, Element[]>[] = [];
   private readonly filled: { patch: MaterialMaps; x: number; y: number }[] = [];
+  private readonly attributes = new WeakMap<Element, Record<string, string>>();
 
   constructor(id: string, material: Material, maps: MaterialMaps, tint: Rgba | Rgba[] | null, width: number, height: number) {
-    this.svg = glassFilters(id, material, maps, tint, width, height);
+    this.svg = glassFilters(id, material, maps, tint, width, height, { once: true });
     for (const element of this.svg.querySelectorAll("[data-owner]")) {
       const owner = Number(element.getAttribute("data-owner"));
       const n = (name: string) => Number(element.getAttribute(name));
@@ -40,18 +41,26 @@ export class LiveFilter {
     for (const { element, box } of this.owners[owner] ?? []) {
       const x0 = snap(x + box.x * sx);
       const y0 = snap(y + box.y * sy);
-      element.setAttribute("x", String(x0));
-      element.setAttribute("y", String(y0));
-      element.setAttribute("width", String(snap(x + (box.x + box.width) * sx) - x0));
-      element.setAttribute("height", String(snap(y + (box.y + box.height) * sy) - y0));
+      this.write(element, "x", String(x0));
+      this.write(element, "y", String(y0));
+      this.write(element, "width", String(snap(x + (box.x + box.width) * sx) - x0));
+      this.write(element, "height", String(snap(y + (box.y + box.height) * sy) - y0));
     }
+  }
+
+  private write(element: Element, name: string, value: string) {
+    let values = this.attributes.get(element);
+    if (!values) this.attributes.set(element, (values = {}));
+    if (values[name] === value) return;
+    values[name] = value;
+    element.setAttribute(name, value);
   }
 
   /** The filters' region, when the layer changes size. */
   resize(width: number, height: number) {
     for (const filter of this.svg.children) {
-      filter.setAttribute("width", String(width));
-      filter.setAttribute("height", String(height));
+      this.write(filter, "width", String(width));
+      this.write(filter, "height", String(height));
     }
   }
 
@@ -65,11 +74,11 @@ export class LiveFilter {
       const piece = patch.channels[channel]?.pieces[0];
       if (!piece) continue;
       for (const element of elements) {
-        if (shown?.patch !== patch) element.setAttribute("href", piece.image);
-        element.setAttribute("x", String(piece.box.x + x));
-        element.setAttribute("y", String(piece.box.y + y));
-        element.setAttribute("width", String(piece.box.width));
-        element.setAttribute("height", String(piece.box.height));
+        if (shown?.patch !== patch) this.write(element, "href", piece.image);
+        this.write(element, "x", String(piece.box.x + x));
+        this.write(element, "y", String(piece.box.y + y));
+        this.write(element, "width", String(piece.box.width));
+        this.write(element, "height", String(piece.box.height));
       }
     }
   }

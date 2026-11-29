@@ -1,6 +1,6 @@
 "use client";
 
-import { Children, type CSSProperties, Fragment, isValidElement, type ReactElement, type ReactNode, type Ref, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Children, type CSSProperties, Fragment, isValidElement, type ReactElement, type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { glassShadow } from "../container/motion";
 import { GlassEffect } from "../GlassEffect";
@@ -444,6 +444,7 @@ function MenuEngine({ nodes, order, align, defaultOpen, disabled, ariaLabel, mod
   const dwell = useRef(0);
 
   const height = natural ? Math.min(natural, maxHeightOf(env.idiom, win?.height ?? 874)) : 0;
+  const radii = useMemo(() => [...morphRadii(panelW, height, L.radius), L.radius], [panelW, height, L.radius]);
 
   /** The source in the window. */
   const sourceFrame = useCallback((): Frame => {
@@ -477,21 +478,21 @@ function MenuEngine({ nodes, order, align, defaultOpen, disabled, ariaLabel, mod
     const ty = f.cy - (pl.y + pl.height / 2);
     const transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
     const radius = f.radius ?? L.radius;
-    const radii = [...morphRadii(pl.width, pl.height, L.radius), L.radius];
-    const at = f.round ? -1 : stackFor(radius, sx, sy, radii);
+    const placedRadii = pl.width === panelW && pl.height === height ? radii : [...morphRadii(pl.width, pl.height, L.radius), L.radius];
+    const at = f.round ? -1 : stackFor(radius, sx, sy, placedRadii);
     const stacks = morph.current;
     const side = Math.min(pl.width, pl.height);
     round.current && show(round.current, at === -1, `translate(${(tx + (pl.width - side) / 2).toFixed(2)}px, ${(ty + (pl.height - side) / 2).toFixed(2)}px) scale(${(f.width / side).toFixed(4)}, ${(f.height / side).toFixed(4)})`);
-    for (let i = 0; i < radii.length - 1; i += 1) {
+    for (let i = 0; i < placedRadii.length - 1; i += 1) {
       const el = stacks[i];
       if (el) show(el, i === at, transform);
     }
-    if (rest.current) show(rest.current, at === radii.length - 1, transform);
+    if (rest.current) show(rest.current, at === placedRadii.length - 1, transform);
     if (f.glassAlpha !== undefined) panel.current?.style.setProperty("--glass-alpha", f.glassAlpha.toFixed(3));
     if (shadow.current) {
       shadow.current.style.transform = transform;
       shadow.current.style.opacity = (f.glassAlpha ?? Math.min(1, Math.max(0, (f.height - 50) / 40))).toFixed(3);
-      shadow.current.style.borderRadius = `${at === -1 ? side / 2 : radii[at]}px`;
+      shadow.current.style.borderRadius = `${at === -1 ? side / 2 : placedRadii[at]}px`;
     }
     const c = content.current;
     if (c) {
@@ -507,7 +508,7 @@ function MenuEngine({ nodes, order, align, defaultOpen, disabled, ariaLabel, mod
       const ib = ((pl.height - ch) / 2 + (f.contentY ?? 0) / f.content).toFixed(1);
       c.style.clipPath = `inset(${iy}px ${ix}px ${ib}px ${ix}px round ${r}px)`;
     }
-  }, [placedRef, L.radius]);
+  }, [placedRef, radii, panelW, height, L.radius]);
 
   const settleRest = useCallback(() => {
     [round.current, ...morph.current].forEach((el) => {
@@ -716,6 +717,16 @@ function MenuEngine({ nodes, order, align, defaultOpen, disabled, ariaLabel, mod
     };
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const rehearsals = useRef<(() => void)[]>([]);
+  const unmounted = useRef(false);
+  useEffect(() => {
+    const queued = rehearsals.current;
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      for (const cancel of queued.splice(0)) cancel();
+    };
+  }, []);
   // What a first open draws, drawn unseen once the page is idle: the first draw of each stack waits on its maps and Metal's pipelines.
   useEffect(() => {
     if (!height || !win) return;
@@ -724,7 +735,7 @@ function MenuEngine({ nodes, order, align, defaultOpen, disabled, ariaLabel, mod
     const bar = source.current?.closest(".tab-view")?.querySelector(".tab-bar")?.getBoundingClientRect();
     const barTop = bar && bar.height && bar.top - win.y > win.height / 2 ? bar.top - win.y : undefined;
     const pl = placeMenu(env.idiom, win, real?.width ? { x: real.x - win.x, y: Math.min(real.y - win.y, win.height - real.height - 1), width: real.width, height: real.height } : { x: win.width / 2 - 34, y: win.height / 2 - 17, width: 69, height: 35 }, height, 0, align, panelW, barTop);
-    rehearse({
+    rehearsals.current.push(rehearse({
       // (Each mount's own: the first draw of a new filter waits on its maps, whatever was drawn before.)
       key: `menu-${rehearsalId}-${scheme}-${height}-${env.idiom}`,
       frames: 120,
@@ -746,7 +757,8 @@ function MenuEngine({ nodes, order, align, defaultOpen, disabled, ariaLabel, mod
         layer.style.clipPath = opaque ? `inset(${my}px ${win.width - mx - px}px ${win.height - my - px}px ${mx}px)` : "";
         // Each of its stacks at the size it's drawn: the times of both motions, most of them where the radius is moving.
         const mid = { cx: win.width / 2, cy: win.height / 2, width: 69, height: 35 };
-        const f = u < 0.6 ? openFrame(rehearsalTime(u / 0.6, OPEN_END), mid, pl, L.radius) : u < 0.8 ? closeFrame(((u - 0.6) / 0.2) * CLOSE_END, mid, pl, L.radius) : null;
+        const at = u < 0.6 ? rehearsalTime(u / 0.6, OPEN_END) : ((u - 0.6) / 0.2) * CLOSE_END;
+        const f = u >= 0.8 ? null : mode === "lift" ? liftFrame(at, pl, u >= 0.6) : u < 0.6 ? openFrame(at, mid, pl, L.radius) : closeFrame(at, mid, pl, L.radius);
         // (Its alpha is the rehearsal's: a frame's own would bring the panel up over the page.)
         if (f) drawFrame({ ...f, glassAlpha: undefined });
         else settleRest();
@@ -764,7 +776,7 @@ function MenuEngine({ nodes, order, align, defaultOpen, disabled, ariaLabel, mod
       },
       done: () => {
         // Gone first, in this frame: clearing what kept it unseen and then waiting on React flashed the whole menu in the middle of the page.
-        if (phaseRef.current === "rehearsing") flushSync(() => setPhase("closed"));
+        if (phaseRef.current === "rehearsing" && !unmounted.current) flushSync(() => setPhase("closed"));
         const layer = panel.current?.parentElement;
         if (layer) {
           layer.style.removeProperty("--glass-alpha");
@@ -781,7 +793,7 @@ function MenuEngine({ nodes, order, align, defaultOpen, disabled, ariaLabel, mod
         if (rest.current) rest.current.dataset.shown = "false";
         if (shadow.current) shadow.current.style.opacity = "";
       },
-    });
+    }));
   }, [height, win, scheme, env.idiom]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const beginClose = useCallback((after: number) => {
@@ -1019,11 +1031,11 @@ function MenuEngine({ nodes, order, align, defaultOpen, disabled, ariaLabel, mod
       }
       if (dist > 4) p.moved = true;
       if (phaseRef.current === "open" || phaseRef.current === "opening") {
+        const row = rowAt(e.clientX, e.clientY);
         leanAt(e.clientX, e.clientY);
         // (A press that began on the source lights it once it moves.)
         if (!p.lit && p.moved) pressPanel(true, e);
         else if (p.lit) glowAt(e.clientX, e.clientY);
-        const row = rowAt(e.clientX, e.clientY);
         if (row && row.getAttribute("aria-disabled") !== "true") {
           p.canAct = true;
           if (row !== highlight.current.row) {
@@ -1264,11 +1276,31 @@ function MenuEngine({ nodes, order, align, defaultOpen, disabled, ariaLabel, mod
   const material = menuMaterial(scheme);
   const mounted = height > 0 && win;
   const box = placed ?? { x: 0, y: 0, width: panelW, height };
-  const shape = (ref: Ref<HTMLDivElement>, radius: number, w = panelW, h = height) => (
-    <div ref={ref} className="menu-shape" data-shown="false" style={{ width: w, height: h, transformOrigin: "50% 50%" }}>
-      <GlassEffect standalone shape={{ type: "rect", cornerRadius: radius }} width={w} height={h} margin={40} lensGrid={1} material={material} style={{ boxShadow: "none" }} />
-    </div>
-  );
+  // Until its first open, its ladder's maps wait behind on-screen glass; after it, they stay up front.
+  const [opened, setOpened] = useState(false);
+  if (!opened && phase !== "closed" && phase !== "rehearsing") setOpened(true);
+  const need = opened ? "visible" : "speculative";
+  const stacks = useMemo(() => {
+    const glass = (radius: number, w: number, h: number) => <GlassEffect standalone shape={{ type: "rect", cornerRadius: radius }} width={w} height={h} margin={40} lensGrid={1} material={material} need={need} style={{ boxShadow: "none" }} />;
+    const side = Math.min(panelW, height);
+    return {
+      round: (
+        <div ref={round} className="menu-shape" data-shown="false" style={{ width: side, height: side, transformOrigin: "50% 50%" }}>
+          {glass(side / 2, side, side)}
+        </div>
+      ),
+      morph: radii.slice(0, -1).map((r, i) => (
+        <div key={r} ref={(el) => void (morph.current[i] = el)} className="menu-shape" data-shown="false" style={{ width: panelW, height, transformOrigin: "50% 50%" }}>
+          {glass(r, panelW, height)}
+        </div>
+      )),
+      rest: (
+        <div ref={rest} className="menu-shape" data-shown="false" style={{ width: panelW, height, transformOrigin: "50% 50%" }}>
+          {glass(L.radius, panelW, height)}
+        </div>
+      ),
+    };
+  }, [panelW, height, L.radius, material, radii, need]);
   return (
     <>
       <div ref={measure} className="menu-measure" aria-hidden="true" style={{ width: panelW, color: "transparent" }}>
@@ -1298,11 +1330,9 @@ function MenuEngine({ nodes, order, align, defaultOpen, disabled, ariaLabel, mod
                 onKeyDown={onPanelKey}
               >
                 <div ref={shadow} className="menu-shadow" style={{ borderRadius: L.radius, boxShadow: glassShadow(Math.min(panelW, height), scheme) }} />
-                {shape(round, Math.min(panelW, height) / 2, Math.min(panelW, height), Math.min(panelW, height))}
-                {morphRadii(panelW, height, L.radius).map((r, i) => (
-                  <Fragment key={r}>{shape((el) => void (morph.current[i] = el), r)}</Fragment>
-                ))}
-                {shape(rest, L.radius)}
+                {stacks.round}
+                {stacks.morph}
+                {stacks.rest}
                 <div ref={content} className="menu-content" style={{ width: panelW, height, borderRadius: L.radius }}>
                   <div ref={glow} aria-hidden="true" style={{ position: "absolute", inset: 0, opacity: 0, background: glowFloor("under"), pointerEvents: "none" }}>
                     <div style={{ position: "absolute", left: 0, top: 0, width: 2 * GLOW.reach, height: 2 * GLOW.reach, background: glowSpot("under") }} />
@@ -1340,16 +1370,20 @@ function submenusOf(nodes: MenuNode[]): Extract<MenuNode, { kind: "menu" }>[] {
 function SubPrepare({ node, scheme, lineHeight, idiom, winHeight }: { node: Extract<MenuNode, { kind: "menu" }>; scheme: Scheme; lineHeight: number; idiom: Idiom; winHeight: number }) {
   const L = layoutOf(idiom);
   const measure = useRef<HTMLDivElement>(null);
+  const [measured, setMeasured] = useState<{ node: Extract<MenuNode, { kind: "menu" }>; idiom: Idiom; winHeight: number; height: number } | null>(null);
   const [height, setHeight] = useState(0);
   useLayoutEffect(() => {
     const h = measure.current?.getBoundingClientRect().height ?? 0;
     if (h) setHeight(Math.min(h + (idiom === "pad" ? 0 : SUB.headerHeight - L.pad), maxHeightOf(idiom, winHeight)));
+    setMeasured({ node, idiom, winHeight, height: h });
   }, [node, idiom, winHeight, L.pad]);
   return (
     <>
-      <div ref={measure} className="menu-measure" aria-hidden="true" style={{ width: L.width, color: "transparent" }}>
-        <Rows nodes={node.items} scheme={scheme} L={L} lineHeight={lineHeight} />
-      </div>
+      {!measured || measured.node !== node || measured.idiom !== idiom || measured.winHeight !== winHeight || !measured.height ? (
+        <div ref={measure} className="menu-measure" aria-hidden="true" style={{ width: L.width, color: "transparent" }}>
+          <Rows nodes={node.items} scheme={scheme} L={L} lineHeight={lineHeight} />
+        </div>
+      ) : null}
       {height ? (
         <div className="menu-shape" data-shown="false" aria-hidden="true" style={{ width: L.width, height, visibility: "hidden" }}>
           <GlassEffect standalone shape={{ type: "rect", cornerRadius: L.radius }} width={L.width} height={height} margin={40} lensGrid={1} material={menuMaterial(scheme)} style={{ boxShadow: "none" }} />
@@ -1365,13 +1399,17 @@ function SubPanel({ level, depth, node, top, left, scheme, lineHeight, idiom, wi
   const beside = idiom === "pad";
   const measure = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState(0);
+  const [measuredNode, setMeasuredNode] = useState<Extract<MenuNode, { kind: "menu" }> | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const glass = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const shadow = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const h = measure.current?.getBoundingClientRect().height ?? 0;
-    if (h) setNatural(h);
+    if (h) {
+      setNatural(h);
+      setMeasuredNode(node);
+    }
   }, [node]);
   const headerH = beside ? 0 : SUB.headerHeight;
   const height = natural ? Math.min(natural + (beside ? 0 : headerH - L.pad), maxHeightOf(idiom, winHeight)) : 0;
@@ -1421,9 +1459,11 @@ function SubPanel({ level, depth, node, top, left, scheme, lineHeight, idiom, wi
   const scale = (beside ? SUB.padParentScale : SUB.parentScale) ** depth;
   return (
     <>
-      <div ref={measure} className="menu-measure" aria-hidden="true" style={{ width: L.width, color: "transparent" }}>
-        <Rows nodes={node.items} scheme={scheme} L={L} lineHeight={lineHeight} />
-      </div>
+      {measuredNode !== node ? (
+        <div ref={measure} className="menu-measure" aria-hidden="true" style={{ width: L.width, color: "transparent" }}>
+          <Rows nodes={node.items} scheme={scheme} L={L} lineHeight={lineHeight} />
+        </div>
+      ) : null}
       {height ? (
         <div ref={box} className="menu-panel" data-menu-level={level} role="menu" aria-label={node.title} style={{ left, top: y, width: L.width, height, transform: scale === 1 ? undefined : `scale(${scale})`, transformOrigin: "50% 0" }} onPointerDown={onPointerDown}>
           <div ref={shadow} className="menu-shadow" style={{ borderRadius: L.radius, boxShadow: glassShadow(Math.min(L.width, height), scheme), opacity: 0, transformOrigin: "50% 0" }} />

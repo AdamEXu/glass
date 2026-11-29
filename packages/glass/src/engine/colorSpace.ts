@@ -22,15 +22,22 @@
 export type FilterSpace = "srgb" | "p3";
 
 const QUERY = "(color-gamut: p3)";
+let gamutQuery: MediaQueryList | null = null;
+
+const colorGamutQuery = () => {
+  if (typeof window === "undefined") return null;
+  gamutQuery ??= window.matchMedia(QUERY);
+  return gamutQuery;
+};
 
 export function filterSpace(): FilterSpace {
-  return typeof window !== "undefined" && window.matchMedia(QUERY).matches ? "p3" : "srgb";
+  return colorGamutQuery()?.matches ? "p3" : "srgb";
 }
 
 /** Calls `onChange` when the space changes (the window moved to another display); returns the unsubscribe. */
 export function subscribeFilterSpace(onChange: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  const query = window.matchMedia(QUERY);
+  const query = colorGamutQuery();
+  if (!query) return () => {};
   query.addEventListener("change", onChange);
   return () => query.removeEventListener("change", onChange);
 }

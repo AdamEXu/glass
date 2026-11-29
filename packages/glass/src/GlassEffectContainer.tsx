@@ -13,7 +13,7 @@ import {
 import { GlassEffect, type GlassShape } from "./GlassEffect";
 import { useGlassSettings } from "./GlassProvider";
 import { parseColor, type Rgba } from "./engine/color";
-import { glassFilters, stagesFor } from "./engine/filter";
+import { asTintLayer, glassFilters, stagesFor } from "./engine/filter";
 import { composeMaps, LiveFilter } from "./engine/liveFilter";
 import { warmWorkers } from "./engine/mapBuilder";
 import { acquireMaps } from "./engine/mapCache";
@@ -75,6 +75,7 @@ const LIVE_MARGIN = 12;
 const LIVE_HOLD = 120;
 /** Updates arriving closer than this (ms) mean something is moving members continuously: it stops being a morph to plan ahead. */
 const CONTINUOUS = 60;
+const SAMPLE_EDGE_STOP_DEVICE_PX = 0.02;
 /** Frames waiting for their merged regions, at most. */
 const LIVE_PENDING = 3;
 
@@ -119,6 +120,8 @@ type Member = MemberSpec & {
   /** Where the finger is on screen (px). */
   leanTo: { x: number; y: number };
 };
+
+type GeometryShape = { member: Member; frame: Frame };
 
 /** A frame of a moving container: its clusters of merging members, with the merged regions it can't be drawn without. */
 type LiveFrame = {
@@ -177,6 +180,7 @@ type Timeline = {
   samples: Sample[];
   /** Index of the sample shown, -1 for none yet. */
   shown: number;
+  retired: number;
   end: number;
 };
 
@@ -199,7 +203,7 @@ export function GlassEffectContainer({
   spacing = DEFAULT_SPACING,
   animation = "default",
   draggable = false,
-  tintLayer = false,
+  tintLayer = true,
   margin,
   children,
   className,
@@ -215,7 +219,7 @@ export function GlassEffectContainer({
    * first frame ~250 ms decoding their maps, with the finger already moving.
    */
   draggable?: boolean;
-  /** Members' tints drawn by a filter of their own: fewer passes, for glass that moves with what's under it. */
+  /** Members' tints drawn by a filter of their own (the default); false keeps them in the finish. */
   tintLayer?: boolean;
   children?: ReactNode;
   className?: string;
@@ -231,6 +235,7 @@ export function GlassEffectContainer({
   const [materializing, setMaterializing] = useState<Member[]>([]);
   const timeline = useRef<Timeline | null>(null);
   const frame = useRef(0);
+  const mounted = useRef(true);
   const settings = useRef({ spacing, animation, scheme, tintAmount });
   settings.current = { spacing, animation, scheme, tintAmount };
   const fixedMargin = useRef(margin);
@@ -296,10 +301,9 @@ export function GlassEffectContainer({
     });
   }, []);
 
-  /** The map request for the scene at `now` on `layer`, and the tints its members use. */
+  /** The map request for `shapes` on `layer`, and the tints its members use. */
   const requestAt = useCallback(
-    (now: number, layer: Frame, tints: string[], moving = false): MapRequest | null => {
-      const shapes = geometry(now);
+    (shapes: GeometryShape[], layer: Frame, tints: string[], moving = false): MapRequest | null => {
       if (!shapes.length) return null;
       const sceneShapes = shapes.map(({ member, frame: f }) => sceneShape(member, f, layer, tints));
       const resolution = Math.max(1, Math.round(window.devicePixelRatio || 1));
@@ -312,7 +316,7 @@ export function GlassEffectContainer({
         ...(moving ? { detail: 1 } : {}),
       };
     },
-    [geometry],
+    [],
   );
 
   /** Distinct tints of the members ("" for none), in member order. */
@@ -353,7 +357,14 @@ export function GlassEffectContainer({
     for (let t = now; t < end; t += 1000 / SAMPLE_RATE) times.push(t);
     times.push(end);
     // One layer for the whole run: every sample's members, plus margins cut to the viewport.
-    const boxes = times.flatMap((t) => geometry(t).map((g) => g.frame));
+    const geometries = times.map((t) => geometry(t));
+    const dpr = window.devicePixelRatio || 1;
+    const final = geometries[geometries.length - 1];
+    let cut = times.length - 1;
+    while (cut > 1 && edgeResidualDevicePx(geometries[cut - 1], final, dpr) <= SAMPLE_EDGE_STOP_DEVICE_PX && sameDeviceEdges(geometries[cut - 1], final, dpr)) cut -= 1;
+    times.length = cut + 1;
+    geometries.length = cut + 1;
+    const boxes = geometries.flatMap((shapes) => shapes.map((g) => g.frame));
     const old = timeline.current;
     if (!boxes.length || !mat) {
       if (old) retire(old, -1);
@@ -367,18 +378,20 @@ export function GlassEffectContainer({
     const tints = tintList();
     const tintColors = tints.filter(Boolean).map((t) => parseColor(t)).filter((c): c is Rgba => !!c);
     const tint = tints.length > 1 ? tintColors : tints[0] ? (tintColors[0] ?? null) : null;
+    const tinted = Array.isArray(tint) ? tint.some((c) => c.a > 0) : !!tint && tint.a > 0;
     const id = `glass-container-${nextTimeline++}`;
-    const next: Timeline = { layer, samples: [], shown: -1, end };
+    const next: Timeline = { layer, samples: [], shown: -1, retired: 0, end };
     next.samples = times.map((time, i) => {
-      const request = requestAt(time, layer, tints, times.length > 1 && i < times.length - 1);
+      const moving = times.length > 1 && i < times.length - 1;
+      const request = requestAt(geometries[i], layer, tints, moving);
       const sample: Sample = { time, request, maps: null, release: () => {}, filterId: `${id}-${i}` };
       if (request) {
         sample.release = acquireMaps(mat, request, (maps) => {
           if (timeline.current !== next) return;
           // (`tintLayer`: a tint in a filter of its own, not lerped in the finish, which evaluates all of it twice.)
-          const own = tintLayerRef.current && maps.tints > 0 ? { ...maps, tintLayer: true } : maps;
+          const own = tintLayerRef.current && tinted ? asTintLayer(maps) : maps;
           sample.maps = own;
-          host.appendChild(glassFilters(sample.filterId, mat, own, tint, layer.width, layer.height));
+          host.appendChild(glassFilters(sample.filterId, mat, own, tint, layer.width, layer.height, { once: moving }));
           tick();
         });
       }
@@ -391,8 +404,7 @@ export function GlassEffectContainer({
     if (old) {
       old.samples.forEach((s, i) => {
         if (i === old.shown) return;
-        s.release();
-        s.release = () => {};
+        releaseHold(s);
       });
       pending.current.push(old);
     }
@@ -440,7 +452,7 @@ export function GlassEffectContainer({
   function retire(t: Timeline, keep: number) {
     t.samples.forEach((s, i) => {
       if (i === keep) return;
-      s.release();
+      releaseHold(s);
       defsHost.current?.querySelector(`#${CSS.escape(`${s.filterId}-lens`)}`)?.parentElement?.remove();
     });
   }
@@ -514,13 +526,15 @@ export function GlassEffectContainer({
       plan();
       return;
     }
-    placeShadows(now);
+    const shapes = geometry(now);
+    placeShadows(shapes);
     if (live.current) {
-      if (liveStep(now)) frame.current = requestAnimationFrame(tick);
+      if (liveStep(now, shapes)) frame.current = requestAnimationFrame(tick);
       return;
     }
     // The map sample for now: the latest one ready at or before it.
     const t = timeline.current;
+    let settled = false;
     if (t) {
       let best = -1;
       for (let i = 0; i < t.samples.length; i += 1) {
@@ -528,10 +542,11 @@ export function GlassEffectContainer({
         if (t.samples[i].maps) best = i;
       }
       if (best >= 0 && best !== t.shown) show(t, best);
-      if (best < t.samples.length - 1 || t.shown < t.samples.length - 1) moving = true;
+      if (t.samples.some((sample) => sample.maps && sample.time > now + 4)) moving = true;
+      settled = best === t.samples.length - 1 && t.shown === t.samples.length - 1;
     }
     if (moving) frame.current = requestAnimationFrame(tick);
-    else if (t && t.samples.length > 1) plan(); // At rest: maps on a layer fitted to where things ended.
+    else if (t && settled && t.samples.length > 1) plan(); // At rest: maps on a layer fitted to where things ended.
   }
 
   /** Put sample `index` of `t` on screen. */
@@ -541,9 +556,15 @@ export function GlassEffectContainer({
     if (!layerEl || !sample.maps) return;
     const stages = stagesFor(sample.maps);
     const spans = [...layerEl.querySelectorAll<HTMLElement>(".glass-effect__layer")];
+    // Spans are kept, never replaced: menus and edit surfaces clip them in place (Menu setSourceHidden, EditSurface).
+    while (spans.length < stages.length) {
+      const span = document.createElement("span");
+      span.className = "glass-effect__layer";
+      span.style.inset = "0";
+      spans.push(layerEl.appendChild(span));
+    }
     stages.forEach((stage, i) => {
       const span = spans[i];
-      if (!span) return;
       span.style.backdropFilter = `url(#${sample.filterId}-${stage})`;
       span.style.setProperty("-webkit-backdrop-filter", `url(#${sample.filterId}-${stage})`);
       span.style.display = "";
@@ -563,17 +584,14 @@ export function GlassEffectContainer({
     if (index === t.samples.length - 1) setTimeout(warmLive);
     // Earlier samples, and earlier runs, are done with.
     t.samples.forEach((s, i) => {
-      if (i < index && i !== previous) {
-        s.release();
-        s.release = () => {};
-      }
+      if (i < index && i !== previous) releaseHold(s);
     });
     for (const old of pending.current.splice(0)) retire(old, -1);
     for (const element of liveLeftovers.current.splice(0)) element.remove();
+    const stale = t.retired;
+    t.retired = Math.max(t.retired, index);
     requestAnimationFrame(() => {
-      t.samples.forEach((s, i) => {
-        if (i < index) document.getElementById(`${s.filterId}-lens`)?.parentElement?.remove();
-      });
+      for (let i = stale; i < index; i += 1) document.getElementById(`${t.samples[i].filterId}-lens`)?.parentElement?.remove();
     });
   }
 
@@ -592,18 +610,17 @@ export function GlassEffectContainer({
       const t = timeline.current;
       t?.samples.forEach((sample, i) => {
         if (i === t.shown) return;
-        sample.release();
-        sample.release = () => {};
+        releaseHold(sample);
       });
     }
     tick();
   }
 
   /** One display frame of a moving container. False once it has gone back to rest. */
-  function liveStep(now: number): boolean {
+  function liveStep(now: number, at: GeometryShape[]): boolean {
     const L = live.current!;
     const mat = material();
-    const shapes = geometry(now).map(({ member, frame: f }) => ({ member, frame: snapFrame(f) }));
+    const shapes = at.map(({ member, frame: f }) => ({ member, frame: snapFrame(f) }));
     if (!mat || !defsHost.current || !root.current || !shapes.length) return endLive();
     const signature = JSON.stringify(shapes.map(({ member, frame: f }) => [member.id, f.x, f.y, f.width, f.height, member.glass.tint]));
     if (signature !== L.signature && L.resting) L.resting = false;
@@ -636,8 +653,8 @@ export function GlassEffectContainer({
     const L = live.current;
     live.current = null;
     if (L) {
-      for (const f of L.frames) for (const c of f.clusters) for (const p of c.patches) p.release();
-      for (const p of L.shownPatches) p.release();
+      for (const f of L.frames) for (const c of f.clusters) for (const p of c.patches) releaseHold(p);
+      for (const p of L.shownPatches) releaseHold(p);
       for (const stack of L.stacks.values()) liveLeftovers.current.push(stack.element);
     }
     for (const m of members.current.values()) m.drawn = null;
@@ -700,15 +717,16 @@ export function GlassEffectContainer({
     if (index < 0) return;
     const next = L.frames[index];
     if (!commitLive(L, next)) return;
-    for (const old of L.frames.splice(0, index)) for (const c of old.clusters) for (const p of c.patches) p.release();
+    for (const old of L.frames.splice(0, index)) for (const c of old.clusters) for (const p of c.patches) releaseHold(p);
     L.frames.shift();
-    for (const p of L.shownPatches) p.release();
+    for (const p of L.shownPatches) releaseHold(p);
     L.shownPatches = next.clusters.flatMap((c) => c.patches);
     L.shownSeq = next.seq;
   }
 
   /** At rest: every member's pieces ready for a drag. */
   function warmLive() {
+    if (!mounted.current) return;
     const mat = material();
     if (!mat || (live.current && !live.current.resting)) return;
     const resolution = Math.max(1, Math.round(window.devicePixelRatio || 1));
@@ -717,7 +735,7 @@ export function GlassEffectContainer({
     const warm = { scene: liveScene(mat, shapes.map(({ member, frame: f }) => sceneShape(member, f, { x: 0, y: 0 }, [])), resolution), pieces: warmPieces.current };
     // (A changed scene orphans the old ones: let them go now and then.)
     if (warm.pieces.size > 64) {
-      for (const p of warm.pieces.values()) p.release();
+      for (const p of warm.pieces.values()) releaseHold(p);
       warm.pieces.clear();
     }
     pieceEntries(warm, shapes, mat, resolution);
@@ -860,7 +878,7 @@ export function GlassEffectContainer({
       entries.map((e) => ({ maps: e.maps!, width: e.width, height: e.height, tint: weights ? tints.indexOf(e.member.glass.tint ?? "") : -1 })),
       cluster.patches.map((p) => p.maps!),
       weights,
-      tints.some(Boolean),
+      tints.some(Boolean) && tintLayerRef.current,
     );
     const id = `glass-container-${nextTimeline++}`;
     const filter = new LiveFilter(id, mat, composed, tint, 1, 1);
@@ -905,10 +923,9 @@ export function GlassEffectContainer({
    * shadow. Close enough to overlap, iOS has one shadow for their union, none of it under the glass: their shapes through
    * one filter, which blurs them together and keeps what falls outside them (Chrome adds overlapping box shadows up).
    */
-  function placeShadows(now: number) {
+  function placeShadows(shapes: GeometryShape[]) {
     const host = shadowHost.current;
     if (!host) return;
-    const shapes = geometry(now);
     const size = shapes.length ? Math.max(...shapes.map(({ member }) => Math.min(member.width, member.height))) : 0;
     const plain = variant() !== "regular";
     const params = shadowParams(size, settings.current.scheme);
@@ -1184,8 +1201,12 @@ export function GlassEffectContainer({
   const space = useFilterSpace();
   useLayoutEffect(() => {
     plan();
-  }, [scheme, tintAmount, spacing, margin, space, plan]);
+  }, [scheme, tintAmount, spacing, margin, space, plan, tintLayer]);
   useEffect(() => {
+    const element = root.current;
+    const pendingTimelines = pending.current;
+    const memberMap = members.current;
+    const warm = warmPieces.current;
     const onResize = () => requestAnimationFrame(() => plan());
     const onScrollEnd = () => scrolled();
     window.addEventListener("resize", onResize);
@@ -1195,8 +1216,23 @@ export function GlassEffectContainer({
       window.removeEventListener("scrollend", onScrollEnd, { capture: true });
       cancelAnimationFrame(frame.current);
       if (timeline.current) retire(timeline.current, -1);
-      for (const p of warmPieces.current.values()) p.release();
-      warmPieces.current.clear();
+      for (const p of warm.values()) releaseHold(p);
+      warm.clear();
+      // Still in the document (StrictMode's second setup, a hidden Activity): the live stacks and the shown run come back with it.
+      if (element?.isConnected) return;
+      mounted.current = false;
+      timeline.current = null;
+      for (const old of pendingTimelines.splice(0)) retire(old, -1);
+      const L = live.current;
+      live.current = null;
+      if (L) {
+        for (const f of L.frames) for (const c of f.clusters) for (const p of c.patches) releaseHold(p);
+        for (const p of L.shownPatches) releaseHold(p);
+      }
+      for (const m of memberMap.values()) {
+        clearTimeout(m.leanTimer);
+        m.leanTimer = 0;
+      }
     };
      
   }, [plan]);
@@ -1206,7 +1242,7 @@ export function GlassEffectContainer({
       <div ref={root} className={`glass-container${className ? ` ${className}` : ""}`} style={{ position: "relative", isolation: "isolate", ...style }}>
         <div ref={glassLayer} aria-hidden="true" className="glass-container__glass" style={{ position: "absolute", zIndex: -1, pointerEvents: "none", visibility: "hidden" }}>
           <div ref={defsHost} className="glass-effect__defs" />
-          {["frost", "lens", "finish"].map((stage) => (
+          {["frost", "lens", "finish", "tint"].map((stage) => (
             <span key={stage} className="glass-effect__layer" style={{ inset: 0 }} />
           ))}
         </div>
@@ -1325,6 +1361,43 @@ function shadowFilter(host: HTMLElement, { dy, sigma }: ReturnType<typeof shadow
 function restFrame(at: Frame, width: number, height: number): Frame {
   const dpr = window.devicePixelRatio || 1;
   return { x: Math.round((at.x + (at.width - width) / 2) * dpr) / dpr, y: Math.round((at.y + (at.height - height) / 2) * dpr) / dpr, width, height };
+}
+
+function edgeResidualDevicePx(at: GeometryShape[], end: GeometryShape[], dpr: number): number {
+  if (at.length !== end.length) return Infinity;
+  let residual = 0;
+  for (let i = 0; i < at.length; i += 1) {
+    if (at[i].member !== end[i].member) return Infinity;
+    const shape = at[i].frame;
+    const frame = end[i].frame;
+    residual = Math.max(
+      residual,
+      Math.abs((shape.x - frame.x) * dpr),
+      Math.abs((shape.y - frame.y) * dpr),
+      Math.abs((shape.x + shape.width - frame.x - frame.width) * dpr),
+      Math.abs((shape.y + shape.height - frame.y - frame.height) * dpr),
+    );
+  }
+  return residual;
+}
+
+function sameDeviceEdges(at: GeometryShape[], end: GeometryShape[], dpr: number): boolean {
+  if (at.length !== end.length) return false;
+  const snap = (v: number) => Math.round(v * dpr);
+  return at.every(({ member, frame: shape }, i) => {
+    const frame = end[i].frame;
+    return member === end[i].member &&
+      snap(shape.x) === snap(frame.x) &&
+      snap(shape.y) === snap(frame.y) &&
+      snap(shape.x + shape.width) === snap(frame.x + frame.width) &&
+      snap(shape.y + shape.height) === snap(frame.y + frame.height);
+  });
+}
+
+function releaseHold(held: { release: () => void }) {
+  const release = held.release;
+  held.release = () => {};
+  release();
 }
 
 /** A member's lean at `now`. */

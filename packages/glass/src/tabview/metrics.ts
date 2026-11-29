@@ -99,9 +99,12 @@ export const INK = {
   },
 };
 
+const matrixRows = (rows: readonly (readonly number[])[]) => `${rows.map(([r, g, b, k]) => `${r} ${g} ${b} 0 ${k}`).join("  ")}  0 0 0 1 0`;
+const INK_MATRIX = { light: matrixRows(INK.light.selected), dark: matrixRows(INK.dark.selected) };
+
 /** INK[scheme].selected as feColorMatrix values. */
 export function inkMatrix(scheme: "light" | "dark"): string {
-  return `${INK[scheme].selected.map(([r, g, b, k]) => `${r} ${g} ${b} 0 ${k}`).join("  ")}  0 0 0 1 0`;
+  return INK_MATRIX[scheme];
 }
 
 /** Inter's hhea ascender, per point of size: the baseline's depth below a line box's top. */
@@ -136,22 +139,26 @@ export const PILL = {
 /** The pill also blurs the glass under it (pt, Gaussian σ), fit on the stripes backdrop. */
 export const PILL_BLUR = 2;
 
+const PILL_MATRIX = matrixRows(PILL.light);
+
 /** `PILL.light` as feColorMatrix values. */
 export function pillMatrix(): string {
-  return `${PILL.light.map(([r, g, b, k]) => `${r} ${g} ${b} 0 ${k}`).join("  ")}  0 0 0 1 0`;
+  return PILL_MATRIX;
 }
+
+const PILL_TABLE = Array.from({ length: 18 }, (_, i) => {
+  const points = PILL.dark;
+  const x = (i * 255) / 17;
+  const j = Math.max(0, points.findIndex(([px]) => px >= x) - 1);
+  const [x0, y0] = points[j];
+  const [x1, y1] = points[j + 1] ?? points[j];
+  const y = x1 === x0 ? y0 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+  return (y / 255).toFixed(4);
+}).join(" ");
 
 /** `PILL.dark` as an feComponentTransfer table (17 even steps). */
 export function pillTable(): string {
-  const points = PILL.dark;
-  return Array.from({ length: 18 }, (_, i) => {
-    const x = (i * 255) / 17;
-    const j = Math.max(0, points.findIndex(([px]) => px >= x) - 1);
-    const [x0, y0] = points[j];
-    const [x1, y1] = points[j + 1] ?? points[j];
-    const y = x1 === x0 ? y0 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
-    return (y / 255).toFixed(4);
-  }).join(" ");
+  return PILL_TABLE;
 }
 
 /**

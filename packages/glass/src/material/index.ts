@@ -3,7 +3,7 @@ import regularDark from "./regular-dark.json";
 import regularDarkTint50 from "./regular-dark-t50.json";
 import regularLight from "./regular-light.json";
 import regularLightTint50 from "./regular-light-t50.json";
-import regularLightTint100 from "./regular-light-t100.json";
+import regularLightTint100Text from "./regular-light-t100-raw";
 
 /**
  * A Liquid Glass material measured from iOS (tools/fit_material.py, then
@@ -84,6 +84,17 @@ export type SizeTables = {
 
 export type GlassScheme = "light" | "dark";
 
+const stockMaterials = new WeakSet<Material>();
+
+export function markStockMaterial<T extends Material>(material: T): T {
+  stockMaterials.add(material);
+  return material;
+}
+
+export function isStockMaterial(material: Material): boolean {
+  return stockMaterials.has(material);
+}
+
 /**
  * iOS's Tint Amount when nothing was ever set (Settings › Appearance › Liquid
  * Glass; the setting is absent on a fresh device):
@@ -91,21 +102,31 @@ export type GlassScheme = "light" | "dark";
  */
 export const DEFAULT_TINT_AMOUNT = 0.5;
 
+const eager = (material: Material) => {
+  markStockMaterial(material);
+  return () => material;
+};
+
+const lazyMaterial = (text: string) => {
+  let material: Material | undefined;
+  return () => (material ??= markStockMaterial(JSON.parse(text) as Material));
+};
+
 /**
  * Measured materials. Regular light was captured at Tint Amount 0%, 50%, and
  * 100%, regular dark at 0% and 50% (at more than 50% it stays there). Clear
  * glass renders identically in both schemes.
  */
-const REGULAR_LIGHT_BY_TINT: [number, Material][] = [
-  [0, regularLight as Material],
-  [0.5, regularLightTint50 as Material],
-  [1, regularLightTint100 as Material],
+const REGULAR_LIGHT_BY_TINT: [number, () => Material][] = [
+  [0, eager(regularLight as Material)],
+  [0.5, eager(regularLightTint50 as Material)],
+  [1, lazyMaterial(regularLightTint100Text)],
 ];
-const REGULAR_DARK_BY_TINT: [number, Material][] = [
-  [0, regularDark as Material],
-  [0.5, regularDarkTint50 as Material],
+const REGULAR_DARK_BY_TINT: [number, () => Material][] = [
+  [0, eager(regularDark as Material)],
+  [0.5, eager(regularDarkTint50 as Material)],
 ];
-const CLEAR = clear as Material;
+const CLEAR = markStockMaterial(clear as Material);
 
 /**
  * The material for a variant in a color scheme at a Tint Amount (0 = most
@@ -117,11 +138,11 @@ export function materialFor(variant: "regular" | "clear", scheme: GlassScheme, t
   const measured = scheme === "dark" ? REGULAR_DARK_BY_TINT : REGULAR_LIGHT_BY_TINT;
   const amount = Math.min(measured[measured.length - 1][0], Math.max(0, tintAmount));
   const upper = measured.findIndex(([at]) => at >= amount);
-  if (upper <= 0) return measured[0][1];
+  if (upper <= 0) return measured[0][1]();
   const [lowAt, low] = measured[upper - 1];
   const [highAt, high] = measured[upper];
-  if (amount === highAt) return high;
-  return blendMaterials(low, high, (amount - lowAt) / (highAt - lowAt));
+  if (amount === highAt) return high();
+  return blendMaterials(low(), high(), (amount - lowAt) / (highAt - lowAt));
 }
 
 const blends = new Map<string, Material>();
@@ -148,7 +169,7 @@ function blendMaterials(a: Material, b: Material, t: number): Material {
       }),
     ) as unknown as SizeTables;
   }
-  const blended = { ...a, ...(b.curveRange ? { curveRange: b.curveRange } : null), config: key, sizes };
+  const blended = markStockMaterial({ ...a, ...(b.curveRange ? { curveRange: b.curveRange } : null), config: key, sizes });
   blends.set(key, blended);
   return blended;
 }

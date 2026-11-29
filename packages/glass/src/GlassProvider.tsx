@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { DEFAULT_TINT_AMOUNT, type GlassScheme } from "./material";
 
 /** System-wide inputs to every piece of glass, which SwiftUI reads from the environment and Settings. */
@@ -27,7 +27,8 @@ export function GlassProvider({
   idiom = DEFAULT_SETTINGS.idiom,
   children,
 }: Partial<GlassSettings> & { children?: ReactNode }) {
-  return <GlassSettingsContext.Provider value={{ scheme, tintAmount, idiom }}>{children}</GlassSettingsContext.Provider>;
+  const value = useMemo(() => ({ scheme, tintAmount, idiom }), [scheme, tintAmount, idiom]);
+  return <GlassSettingsContext.Provider value={value}>{children}</GlassSettingsContext.Provider>;
 }
 
 export function useGlassSettings(): GlassSettings {

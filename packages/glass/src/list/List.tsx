@@ -26,10 +26,12 @@ import { Link, type LinkProps, openLink } from "../controls/Link";
 import { Stepper } from "../controls/Stepper";
 import { useGlassSettings } from "../GlassProvider";
 import { OutOfGlassGroup } from "../group/GlassGroup";
+import { NeutralBackdrop } from "../SrgbFilter";
 import { useNavigation, useNavigationPage } from "../navigation/NavigationStack";
 import { Slider } from "../slider/Slider";
 import { Toggle } from "../switch/Switch";
 import { curveOf, progress } from "../container/motion";
+import { springSettled } from "../tabview/spring";
 import { cardMargin, COLORS, EDIT_CONTROL, EDIT_MOVE, type Idiom, LABEL_TEXT, listBackground, type ListStyle, POP_FADE, PRESS_DELAY, PUSH_FADE_IN, RELEASE_FADE, ROW_MOVE, SCROLL_SLOP, settleLeft, type StyleSpec, styleSpec, STYLED_TEXT, SWIPE } from "./metrics";
 import "./list.css";
 
@@ -462,7 +464,7 @@ function Row({ element, first, last, hasHeader, hasFooter, topOfList, rowKey, in
       {swipe.buttons}
       <div ref={slide} className="list-row__slide">
         <span ref={highlight} className="list-row__highlight" />
-        <div ref={contentRef} className="list-row__content">{inner}</div>
+        <div ref={contentRef} className="list-row__content"><NeutralBackdrop.Provider value={spec.card}>{inner}</NeutralBackdrop.Provider></div>
         {rowLink && !selecting ? (
           <a className="list-row__hit" href={props.disabled ? undefined : rowLink.destination} target="_blank" rel="noopener" draggable={false} aria-disabled={props.disabled || undefined} aria-label={typeof inner === "string" ? inner : undefined} onClick={(e) => {
             e.preventDefault();
@@ -543,15 +545,23 @@ function useMoves(root: React.RefObject<HTMLDivElement | null>, signature: strin
     const changed = last.current !== signature;
     last.current = signature;
     const y0 = el.getBoundingClientRect().top;
+    const parentTops = new Map<Element, number>();
     for (const node of el.querySelectorAll("[data-list=row], [data-list=header], [data-list=footer]")) {
-      if (node.closest(".list-ghost")) continue;
+      if (node.closest(".list-ghost, .glass-bake")) continue;
       // (Not its transform in flight: where the layout has it.)
-      const top = (node as HTMLElement).offsetTop + ((node as HTMLElement).offsetParent as HTMLElement | null ?? el).getBoundingClientRect().top - y0;
+      const parent = ((node as HTMLElement).offsetParent as HTMLElement | null) ?? el;
+      let parentTop = parentTops.get(parent);
+      if (parentTop === undefined) {
+        parentTop = parent.getBoundingClientRect().top;
+        parentTops.set(parent, parentTop);
+      }
+      const top = (node as HTMLElement).offsetTop + parentTop - y0;
       const was = tops.current.get(node);
       tops.current.set(node, top);
       if (changed && was !== undefined && Math.abs(was - top) > 0.5) {
         const d = was - top;
         (node as HTMLElement).animate(keyframes(ROW_MOVE.end, (t) => ({ transform: `translateY(${d * settleLeft(t, ROW_MOVE.w)}px)` })), { duration: ROW_MOVE.end, easing: "linear" });
+        parentTops.clear();
       }
     }
   });
@@ -616,9 +626,15 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
   const [side, setSide] = useState<0 | 1 | -1>(0);
   const list = side === -1 ? leading : trailing;
   const host = useRef<HTMLDivElement>(null);
-  const live = useRef({ x: 0, target: 0, frame: 0, widths: [] as number[], grown: [] as number[], open: 0, commit: false, mode: "idle" as "idle" | "drag" | "open" | "close" | "commit", from: 0, start: 0, fade: 0, fadeStart: 0, down: 0, want: 0 });
+  const live = useRef({ x: 0, target: 0, frame: 0, widths: [] as number[], grown: [] as number[], open: 0, commit: false, mode: "idle" as "idle" | "drag" | "open" | "close" | "commit", from: 0, start: 0, fade: 0, fadeStart: 0, down: 0, want: 0, asleep: false });
   const firedAction = useLatest(list[0]?.onAction);
   const curve = useMemo(() => curveOf(SWIPE.grow), []);
+  const growEnd = useMemo(() => {
+    // (Past the curve's own end the scale still moves in the fourth decimal that paint writes.)
+    let t = 50;
+    while (!springSettled(t, SWIPE.grow.response, SWIPE.grow.dampingFraction, 0.00004)) t += 50;
+    return t;
+  }, []);
 
   const paint = useCallback((now: number) => {
     const s = live.current;
@@ -661,6 +677,7 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
   }, []);
   const run = useCallback(() => {
     const s = live.current;
+    s.asleep = false;
     if (s.frame) return;
     const tick = (now: number) => {
       s.frame = 0;
@@ -687,10 +704,17 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
       // Dragged: on the finger; past the commit point it jumps ahead on a quick spring.
       if (s.mode === "drag") s.x = s.commit || Math.abs(s.x - s.want) > 8 ? s.x + (s.want - s.x) * 0.3 : s.want;
       paint(now);
+      const buttons = host.current ? [...host.current.children] : [];
+      const grown = buttons.every((_, i) => !s.grown[i] || now - s.grown[i] >= growEnd);
+      const still = (s.mode === "open" && s.x === s.target) || (s.mode === "drag" && !s.commit && s.x === s.want);
+      if (still && grown && now - s.fadeStart >= SWIPE.rowFade) {
+        s.asleep = true;
+        return;
+      }
       s.frame = requestAnimationFrame(tick);
     };
     s.frame = requestAnimationFrame(tick);
-  }, [paint, rowOf]);
+  }, [growEnd, paint, rowOf]);
 
   const animateTo = useCallback((target: number, mode: "open" | "close" | "commit") => {
     const s = live.current;
@@ -759,12 +783,20 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
       v = (e.clientX - lastX) / dt;
       lastX = e.clientX;
       lastT = e.timeStamp;
-      if (!s.open && host.current) s.open = openTotal(1);
+      if (!s.open && host.current) {
+        s.open = openTotal(1);
+        run();
+      }
       const off = startX + dx + (startX ? 0 : dx < 0 ? SWIPE.gate : -SWIPE.gate);
       const W = rowOf()?.offsetWidth ?? 370;
       const dist = Math.abs(off);
-      s.commit = dist > W * SWIPE.commit;
-      s.want = s.commit ? (off < 0 ? -1 : 1) * W * SWIPE.armed : off;
+      const commit = dist > W * SWIPE.commit;
+      const want = commit ? (off < 0 ? -1 : 1) * W * SWIPE.armed : off;
+      if (commit !== s.commit || want !== s.want) {
+        s.commit = commit;
+        s.want = want;
+        run();
+      }
     };
     const up = (e: PointerEvent) => {
       if (e.pointerId !== id) return;
@@ -817,6 +849,17 @@ function useSwipe(rowOf: () => HTMLElement | null, slideOf: () => HTMLElement | 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing]);
   useEffect(() => () => stop(), [stop]);
+  useLayoutEffect(() => {
+    const s = live.current;
+    if (!s.asleep) return;
+    const grown = [...s.grown];
+    paint(performance.now());
+    if (s.grown.length !== grown.length || s.grown.some((g, i) => g !== grown[i])) {
+      // (A new button starts growing on the next frame's clock, as it would have with the loop awake.)
+      s.grown = grown;
+      run();
+    }
+  });
 
   const buttons = side ? (
     <div ref={host} className="list-swipe" data-side={side === 1 ? "trailing" : "leading"}>

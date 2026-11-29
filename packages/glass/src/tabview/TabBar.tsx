@@ -2,6 +2,7 @@
 
 import {
   Fragment,
+  memo,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -12,6 +13,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useCallback,
 } from "react";
 import { flushSync } from "react-dom";
 import { GlassEffect } from "../GlassEffect";
@@ -184,6 +186,7 @@ function pressFrom(lift: number, time: number): LiftClock {
 const STRIP_FROST = 175;
 
 const rectOf = (r: Rect): Rect => ({ x: r.x, y: r.y, width: r.width, height: r.height });
+const pt3 = (n: number) => n.toFixed(3);
 
 /** The titles' images for the lens's copy, drawn once per text and weight, each stretched to its size now. */
 const titleCache = new Map<string, { url: string; width: number; height: number }>();
@@ -263,9 +266,11 @@ function AnimatedBar({
   const [glowClock, setGlowClock] = useState<GlowClock | null>(null);
   const [running, setRunning] = useState(false);
   const [now, setNow] = useState(0);
-  const warming = useWarmUp(`${bar.kind} ${scheme}`, running);
   const physics = useRef<DragPhysics | null>(null);
   const touch = useRef<Touch | null>(null);
+  const motionTuple = useRef("");
+  const glowPoint = useRef<{ x: number; y: number; early?: number } | null>(null);
+  const [glowFrame, setGlowFrame] = useState<{ x: number; y: number; early?: number } | null>(null);
   /** A selection made by a drag's lift-off: the physics animates it, not the tap morph. */
   const dragSelected = useRef<number | null>(null);
   /** A tap's morph, waiting for the selection it asked for: where it starts, and when. */
@@ -281,7 +286,7 @@ function AnimatedBar({
   const state = animation ? (vertical ? sampleVerticalTap : sampleTap)(animation.from, animation.to, now - animation.start) : null;
   // The Duo's strip runs the physics with x and y swapped (DUO_DRAG): what comes out is swapped back here.
   const dragPlatter = drag ? (vertical ? { dw: drag.platter.dh, dh: drag.platter.dw, dx: drag.platter.dy, dy: drag.platter.dx } : drag.platter) : null;
-  const stripExpand = vertical && glowClock ? stripExpandAt({ down: glowClock.touched, up: glowClock.up, early: glowClock.early }, now) : 0;
+  const stripExpand = vertical && glowClock ? stripExpandAt({ down: glowClock.touched, up: glowClock.up, early: glowFrame?.early }, now) : 0;
   const dragLens = drag ? (vertical ? stripLens(flipRect(drag.lens), bar.platter, dragPlatter!.dh, stripExpand) : drag.lens) : null;
   const pill = dragLens ?? (state ? state.lens : target);
   const lift = liftAt(liftClock, now);
@@ -324,6 +329,29 @@ function AnimatedBar({
     drawn.current = { rect: rectOf(pill), key: layoutKey, index: selectedIndex };
   });
 
+  const copyTuple = useCallback((frame: DragFrame, time: number) => {
+    const { liftClock: clock, glowClock: shine, animation: morph } = live.current;
+    const point = glowPoint.current;
+    const strip = vertical && shine ? stripExpandAt({ down: shine.touched, up: shine.up, early: point?.early }, time) : 0;
+    return [
+      frame.lens.x,
+      frame.lens.y,
+      frame.lens.width,
+      frame.lens.height,
+      frame.platter.dw,
+      frame.platter.dh,
+      frame.platter.dx,
+      frame.platter.dy,
+      frame.pillAlpha,
+      liftAt(clock, time),
+      shine ? glowAt(shine, time) : 0,
+      point?.x ?? 0,
+      point?.y ?? 0,
+      strip,
+      morph ? time - morph.start : 0,
+    ].map(pt3).join(",");
+  }, [vertical]);
+
   // One loop for the morph, the physics and the lift, every frame until all three rest.
   useEffect(() => {
     if (!running) return;
@@ -340,7 +368,21 @@ function AnimatedBar({
           select(list[released].value);
         }
       }
+      const tuple = next ? copyTuple(next, time) : "";
+      const quiet =
+        next !== null &&
+        tuple === motionTuple.current &&
+        !model?.settled &&
+        !(live.current.animation && time - live.current.animation.start >= TAP_DURATION) &&
+        !(live.current.liftClock && liftDone(live.current.liftClock, time)) &&
+        !(live.current.glowClock && glowDone(live.current.glowClock, time));
+      if (quiet) {
+        frame = requestAnimationFrame(tick);
+        return;
+      }
+      motionTuple.current = tuple;
       flushSync(() => {
+        setGlowFrame(glowPoint.current ? { ...glowPoint.current } : null);
         setNow(time);
         if (model && model.settled) {
           physics.current = null;
@@ -363,7 +405,7 @@ function AnimatedBar({
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [running]);
+  }, [running, copyTuple]);
 
   // The finger in the physics' axes (the Duo's strip: x along it).
   const point = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -419,6 +461,8 @@ function AnimatedBar({
       physics.current.input(event.timeStamp, x, y, "began");
       setLiftClock(pressFrom(liftAt(liftClock, event.timeStamp), event.timeStamp));
       const [gx, gy] = vertical ? [y, x] : [x, y];
+      glowPoint.current = { x: gx, y: gy };
+      setGlowFrame({ x: gx, y: gy });
       setGlowClock({ down: event.timeStamp - 100 * glowAt(glowClock, event.timeStamp), x: gx, y: gy, startX: gx, startY: gy, touched: event.timeStamp });
       setRunning(true);
     },
@@ -429,14 +473,25 @@ function AnimatedBar({
       active.moved = Math.max(active.moved, Math.hypot(x - active.downX, y - active.downY));
       physics.current.input(event.timeStamp, x, y, "moved");
       const early = vertical && x - active.downX >= STRIP_EXPAND.early;
-      setGlowClock((clock) => (clock ? { ...clock, x: vertical ? y : x, y: vertical ? x : y, early: clock.early ?? (early ? event.timeStamp : undefined) } : clock));
+      const glowAtPoint = glowPoint.current;
+      if (glowAtPoint) {
+        glowAtPoint.x = vertical ? y : x;
+        glowAtPoint.y = vertical ? x : y;
+        glowAtPoint.early ??= early ? event.timeStamp : undefined;
+      }
     },
     onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
       const active = touch.current;
       if (!active || active.id !== event.pointerId) return;
       touch.current = null;
       const { x, y } = point(event);
-      setGlowClock((clock) => (clock ? { ...clock, x: vertical ? y : x, y: vertical ? x : y, up: event.timeStamp } : clock));
+      const glowAtPoint = glowPoint.current;
+      if (glowAtPoint) {
+        glowAtPoint.x = vertical ? y : x;
+        glowAtPoint.y = vertical ? x : y;
+        setGlowFrame({ ...glowAtPoint });
+      }
+      setGlowClock((clock) => (clock ? { ...clock, up: event.timeStamp } : clock));
       const tab = tabAt(active.downX);
       const down = liftClock?.kind === "press" ? liftClock.down : active.downTime;
       if (event.timeStamp - active.downTime < TAP_TIME && active.moved < TAP_SLOP && tab !== selectedIndex) {
@@ -460,14 +515,20 @@ function AnimatedBar({
       touch.current = null;
       const { x, y } = point(event);
       physics.current?.input(event.timeStamp, x, y, "cancelled");
-      setGlowClock((clock) => (clock ? { ...clock, x: vertical ? y : x, y: vertical ? x : y, up: event.timeStamp } : clock));
+      const glowAtPoint = glowPoint.current;
+      if (glowAtPoint) {
+        glowAtPoint.x = vertical ? y : x;
+        glowAtPoint.y = vertical ? x : y;
+        setGlowFrame({ ...glowAtPoint });
+      }
+      setGlowClock((clock) => (clock ? { ...clock, up: event.timeStamp } : clock));
       setLiftClock({ kind: "press", down: liftClock?.kind === "press" ? liftClock.down : active.downTime, up: event.timeStamp });
     },
   };
 
   return (
     <>
-    {warming !== null ? <WarmRehearsal step={warming} bar={bar} items={items} selectedIndex={selectedIndex} pill={pill} scheme={scheme} /> : null}
+    <TabWarmUp busy={running} layoutKey={`${bar.kind} ${scheme}`} bar={bar} items={items} selectedIndex={selectedIndex} pill={pill} scheme={scheme} />
     <BarContents
       bar={bar}
       alternate={alternate}
@@ -480,7 +541,7 @@ function AnimatedBar({
       lift={lift}
       glass={glass}
       stripExpand={stripExpand}
-      glow={glowClock ? { level: glowAt(glowClock, now), x: glowClock.x, y: glowClock.y, moved: Math.hypot(glowClock.x - glowClock.startX, glowClock.y - glowClock.startY) } : undefined}
+      glow={glowClock ? { level: glowAt(glowClock, now), x: glowFrame?.x ?? glowClock.x, y: glowFrame?.y ?? glowClock.y, moved: Math.hypot((glowFrame?.x ?? glowClock.x) - glowClock.startX, (glowFrame?.y ?? glowClock.y) - glowClock.startY) } : undefined}
       platterGrowth={dragPlatter ?? (state ? state.platter : { dw: 0, dh: 0 })}
       scheme={scheme}
       onSelect={onSelect}
@@ -489,6 +550,12 @@ function AnimatedBar({
     />
     </>
   );
+}
+
+/** Runs the bar's rehearsal without making the real bar render for its frames. */
+function TabWarmUp({ busy, layoutKey, bar, items, selectedIndex, pill, scheme }: { busy: boolean; layoutKey: string; bar: BarLayout; items: BarItem[]; selectedIndex: number; pill: Rect; scheme: "light" | "dark" }) {
+  const warming = useWarmUp(layoutKey, busy);
+  return warming === null ? null : <WarmRehearsal step={warming} bar={bar} items={items} selectedIndex={selectedIndex} pill={pill} scheme={scheme} />;
 }
 
 /**
@@ -596,6 +663,10 @@ export function useWarmUp(layoutKey: string, busy: boolean): number | null {
       window.clearTimeout(timer);
       cancelAnimationFrame(frame);
       count = 0;
+      passes = 0;
+      first = 0;
+      last = 0;
+      stalled = false;
       setWarming(null);
       timer = window.setTimeout(begin, WARM_DELAY);
     };
@@ -675,7 +746,7 @@ export function BarContents({
   };
 }) {
   const origin = bar.platter;
-  const frames = bar.items.map((frame) => localFrame(frame, origin));
+  const frames = useMemo(() => bar.items.map((frame) => localFrame(frame, origin)), [bar, origin]);
   const platterGrowth = stripExpand > 0 ? { ...growth, dw: growth.dw + STRIP_EXPAND.width * stripExpand, dh: growth.dh + STRIP_EXPAND.height * stripExpand, dy: (growth.dy ?? 0) + STRIP_EXPAND.shift * stripExpand } : growth;
   // iOS lays the buttons out in the swollen platter: each glyph keeps its size, its center moves with the swell.
   const sx = 1 + platterGrowth.dw / origin.width;
@@ -751,18 +822,7 @@ export function BarContents({
         }}
       >
         <svg className="tab-bar__defs" width="0" height="0" aria-hidden="true">
-          <SrgbFilter id={pillId}>
-            <feGaussianBlur stdDeviation={PILL_BLUR} edgeMode="duplicate" />
-            {scheme === "light" ? (
-              <feColorMatrix type="matrix" values={pillMatrix()} />
-            ) : (
-              <feComponentTransfer>
-                <feFuncR type="table" tableValues={pillTable()} />
-                <feFuncG type="table" tableValues={pillTable()} />
-                <feFuncB type="table" tableValues={pillTable()} />
-              </feComponentTransfer>
-            )}
-          </SrgbFilter>
+          <PillFilter id={pillId} scheme={scheme} />
         </svg>
       </div>
       <div
@@ -876,26 +936,50 @@ export function BarContents({
         style={{ left: origin.x, top: origin.y, width: origin.width, height: origin.height, touchAction: pointer ? "none" : undefined, visibility: inkAlpha <= 0 ? "hidden" : undefined }}
         {...pointer}
       >
-        {onSelect
-          ? frames.map((frame, i) => (
-              <button
-                key={`hit-${i}`}
-                type="button"
-                className="tab-bar__hit"
-                aria-label={items[i].title}
-                aria-current={i === selectedIndex ? "page" : undefined}
-                style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
-                // With pointer handlers, a pointer's click was already handled as a touch: only keyboard clicks (detail 0) select here.
-                onClick={(event) => {
-                  if (!pointer || event.detail === 0) onSelect(items[i].value);
-                }}
-              />
-            ))
-          : null}
+        <HitButtons frames={frames} items={items} selectedIndex={selectedIndex} onSelect={onSelect} interactive={Boolean(pointer)} />
       </div>
     </>
   );
 }
+
+export const PillFilter = memo(function PillFilter({ id, scheme }: { id: string; scheme: "light" | "dark" }) {
+  return (
+    <SrgbFilter id={id}>
+      <feGaussianBlur stdDeviation={PILL_BLUR} edgeMode="duplicate" />
+      {scheme === "light" ? (
+        <feColorMatrix type="matrix" values={pillMatrix()} />
+      ) : (
+        <feComponentTransfer>
+          <feFuncR type="table" tableValues={pillTable()} />
+          <feFuncG type="table" tableValues={pillTable()} />
+          <feFuncB type="table" tableValues={pillTable()} />
+        </feComponentTransfer>
+      )}
+    </SrgbFilter>
+  );
+});
+
+const HitButtons = memo(function HitButtons({ frames, items, selectedIndex, onSelect, interactive }: { frames: ItemFrame[]; items: BarItem[]; selectedIndex: number; onSelect?: (value: string | number) => void; interactive: boolean }) {
+  if (!onSelect) return null;
+  return (
+    <>
+      {frames.map((frame, i) => (
+        <button
+          key={`hit-${i}`}
+          type="button"
+          className="tab-bar__hit"
+          aria-label={items[i].title}
+          aria-current={i === selectedIndex ? "page" : undefined}
+          style={{ left: frame.x, top: frame.y, width: frame.width, height: frame.height }}
+          // With pointer handlers, a pointer's click was already handled as a touch: only keyboard clicks (detail 0) select here.
+          onClick={(event) => {
+            if (!interactive || event.detail === 0) onSelect(items[i].value);
+          }}
+        />
+      ))}
+    </>
+  );
+});
 
 /** A bar item's frame in its platter's coordinates. */
 function localFrame(frame: ItemFrame, origin: { x: number; y: number }): ItemFrame {
@@ -1053,7 +1137,14 @@ export function FlatGlow({ shape, levels, opacity }: { shape: Rect; levels: numb
 }
 
 /** `?lensoff=1`: the lens without refraction (what it refracts, for fitting it: tools/tabfix/fit_lens.py). */
-const lensDebugStrength = () => (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("lensoff") ? 0 : 1);
+let lensDebug: { search: string; strength: number } | null = null;
+const lensDebugStrength = () => {
+  if (typeof window === "undefined") return 1;
+  if (lensDebug?.search === window.location.search) return lensDebug.strength;
+  const strength = new URLSearchParams(window.location.search).has("lensoff") ? 0 : 1;
+  lensDebug = { search: window.location.search, strength };
+  return strength;
+};
 
 /** The lens's maps are drawn at this resolution (px per pt), whatever the display's. */
 const LENS_DSF = 3;
@@ -1114,6 +1205,51 @@ function lensBox(rect: Rect, maps: LensMaps) {
   };
 }
 
+const RED_CHANNEL_MATRIX = "1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1";
+const GREEN_CHANNEL_MATRIX = "0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1";
+const LENS_CAP_PAST = 12;
+
+const LensStatics = memo(function LensStatics({ maps, p3, cap, boxWidth, bleedX, bleedY, bleedWidth, bleedHeight }: { maps: LensMaps; p3: boolean; cap: boolean; boxWidth: number; bleedX: number; bleedY: number; bleedWidth: number; bleedHeight: number }) {
+  const bleed = { x: bleedX, y: bleedY, width: bleedWidth, height: bleedHeight };
+  return (
+    <>
+      {/* Red's displacement and blue's (green the mean of the two): two passes. */}
+      <feImage href={maps.redX} {...bleed} preserveAspectRatio="none" result="redX" />
+      <feImage href={maps.redY} {...bleed} preserveAspectRatio="none" result="redY" />
+      <feColorMatrix in="redX" type="matrix" values={RED_CHANNEL_MATRIX} result="redR" />
+      <feColorMatrix in="redY" type="matrix" values={GREEN_CHANNEL_MATRIX} result="redG" />
+      <feComposite in="redR" in2="redG" operator="arithmetic" k2="1" k3="1" result={p3 ? "redEncoded" : "redMap"} />
+      {p3 ? <feColorMatrix in="redEncoded" colorInterpolationFilters="linearRGB" type="matrix" values={P3_TO_SRGB} result="redMap" /> : null}
+      <feImage href={maps.blueX} {...bleed} preserveAspectRatio="none" result="blueX" />
+      <feImage href={maps.blueY} {...bleed} preserveAspectRatio="none" result="blueY" />
+      <feColorMatrix in="blueX" type="matrix" values={RED_CHANNEL_MATRIX} result="blueR" />
+      <feColorMatrix in="blueY" type="matrix" values={GREEN_CHANNEL_MATRIX} result="blueG" />
+      <feComposite in="blueR" in2="blueG" operator="arithmetic" k2="1" k3="1" result={p3 ? "blueEncoded" : "blueMap"} />
+      {p3 ? <feColorMatrix in="blueEncoded" colorInterpolationFilters="linearRGB" type="matrix" values={P3_TO_SRGB} result="blueMap" /> : null}
+      {/* Green at its own place (halfway between red's and blue's maps): three passes, a continuous spectrum
+          at every edge the rim magnifies (two gave blocks of orange and blue). */}
+      <feImage href={maps.greenX} {...bleed} preserveAspectRatio="none" result="greenX" />
+      <feImage href={maps.greenY} {...bleed} preserveAspectRatio="none" result="greenY" />
+      <feColorMatrix in="greenX" type="matrix" values={RED_CHANNEL_MATRIX} result="greenR" />
+      <feColorMatrix in="greenY" type="matrix" values={GREEN_CHANNEL_MATRIX} result="greenG" />
+      <feComposite in="greenR" in2="greenG" operator="arithmetic" k2="1" k3="1" result={p3 ? "greenEncoded" : "greenMap"} />
+      {p3 ? <feColorMatrix in="greenEncoded" colorInterpolationFilters="linearRGB" type="matrix" values={P3_TO_SRGB} result="greenMap" /> : null}
+      {cap
+        ? [1, 2, 3].map((n) => (
+            <Fragment key={n}>
+              <feOffset in="SourceGraphic" x={LENS_CAP_CUT} y={0} width={boxWidth} height={maps.height} result={`kept${n}`} />
+              <feOffset in={`kept${n}`} x={-LENS_CAP_PAST} y={0} width={boxWidth + LENS_CAP_PAST} height={maps.height} dx={LENS_CAP_CUT - LENS_CAP_PAST} result={`shifted${n}`} />
+              <feMerge result={`source${n}`}>
+                <feMergeNode in={`shifted${n}`} />
+                <feMergeNode in={`kept${n}`} />
+              </feMerge>
+            </Fragment>
+          ))
+        : null}
+    </>
+  );
+});
+
 export function LensLayer({ rect, maps, lift, alpha, shape, softness = LENS_OPTICS.softness }: { rect: Rect; maps: LensMaps | null; lift: number; alpha?: number; shape?: LensShape; softness?: readonly number[] }) {
   const id = `lens-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   // Chrome converts a coloured displacement map into a P3 display's before reading it, so x and y leak into each other and x
@@ -1132,42 +1268,9 @@ export function LensLayer({ rect, maps, lift, alpha, shape, softness = LENS_OPTI
   const caps = shape ? lensCaps(rect, shape, maps) : null;
   // `cap`: this layer reads nothing of the other under it: its first 2 pt of input are cut, and what's sampled there or past its edge reads its own next pt, shifted there
   // (dispersion samples along the rim, across the join, as far as this).
-  const past = 12;
   const lensFilter = (filterId: string, boxWidth: number, bleed: { x: number; y: number; width: number; height: number }, cap = false) => (
-        <filter id={filterId} x={cap ? -past : 0} y="0" width={boxWidth + (cap ? past : 0)} height={maps.height} filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
-          {/* Red's displacement and blue's (green the mean of the two): two passes. */}
-          <feImage href={maps.redX} {...bleed} preserveAspectRatio="none" result="redX" />
-          <feImage href={maps.redY} {...bleed} preserveAspectRatio="none" result="redY" />
-          <feColorMatrix in="redX" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="redR" />
-          <feColorMatrix in="redY" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="redG" />
-          <feComposite in="redR" in2="redG" operator="arithmetic" k2="1" k3="1" result={p3 ? "redEncoded" : "redMap"} />
-          {p3 ? <feColorMatrix in="redEncoded" colorInterpolationFilters="linearRGB" type="matrix" values={P3_TO_SRGB} result="redMap" /> : null}
-          <feImage href={maps.blueX} {...bleed} preserveAspectRatio="none" result="blueX" />
-          <feImage href={maps.blueY} {...bleed} preserveAspectRatio="none" result="blueY" />
-          <feColorMatrix in="blueX" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="blueR" />
-          <feColorMatrix in="blueY" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="blueG" />
-          <feComposite in="blueR" in2="blueG" operator="arithmetic" k2="1" k3="1" result={p3 ? "blueEncoded" : "blueMap"} />
-          {p3 ? <feColorMatrix in="blueEncoded" colorInterpolationFilters="linearRGB" type="matrix" values={P3_TO_SRGB} result="blueMap" /> : null}
-          {/* Green at its own place (halfway between red's and blue's maps): three passes, a continuous spectrum
-              at every edge the rim magnifies (two gave blocks of orange and blue). */}
-          <feImage href={maps.greenX} {...bleed} preserveAspectRatio="none" result="greenX" />
-          <feImage href={maps.greenY} {...bleed} preserveAspectRatio="none" result="greenY" />
-          <feColorMatrix in="greenX" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="greenR" />
-          <feColorMatrix in="greenY" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="greenG" />
-          <feComposite in="greenR" in2="greenG" operator="arithmetic" k2="1" k3="1" result={p3 ? "greenEncoded" : "greenMap"} />
-          {p3 ? <feColorMatrix in="greenEncoded" colorInterpolationFilters="linearRGB" type="matrix" values={P3_TO_SRGB} result="greenMap" /> : null}
-          {cap
-            ? [1, 2, 3].map((n) => (
-                <Fragment key={n}>
-                  <feOffset in="SourceGraphic" x={LENS_CAP_CUT} y={0} width={boxWidth} height={maps.height} result={`kept${n}`} />
-                  <feOffset in={`kept${n}`} x={-past} y={0} width={boxWidth + past} height={maps.height} dx={LENS_CAP_CUT - past} result={`shifted${n}`} />
-                  <feMerge result={`source${n}`}>
-                    <feMergeNode in={`shifted${n}`} />
-                    <feMergeNode in={`kept${n}`} />
-                  </feMerge>
-                </Fragment>
-              ))
-            : null}
+        <filter id={filterId} x={cap ? -LENS_CAP_PAST : 0} y="0" width={boxWidth + (cap ? LENS_CAP_PAST : 0)} height={maps.height} filterUnits="userSpaceOnUse" primitiveUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
+          <LensStatics maps={maps} p3={p3} cap={cap} boxWidth={boxWidth} bleedX={bleed.x} bleedY={bleed.y} bleedWidth={bleed.width} bleedHeight={bleed.height} />
           <feDisplacementMap in={cap ? "source1" : "SourceGraphic"} in2="redMap" scale={strength} xChannelSelector="R" yChannelSelector="G" result="far" />
           <feColorMatrix in="far" type="matrix" values={CHANNEL_ROWS[0]} result="farRed" />
           <feDisplacementMap in={cap ? "source2" : "SourceGraphic"} in2="greenMap" scale={strength} xChannelSelector="R" yChannelSelector="G" result="mid" />
@@ -1298,11 +1401,11 @@ export function CopyLayer({
           <feColorMatrix type="matrix" values={plain ? PLAIN_INK[scheme] : inkMatrix(scheme)} result="ink" />
           {shownGlyphs.map((glyph, i) => {
             const at = local(glyph.x, glyph.y);
-            return <feImage key={i} href={glyph.url} x={at.x} y={at.y} width={glyph.width / box.sx} height={glyph.height / box.sy} preserveAspectRatio="none" result={`glyph${i}`} />;
+            return <feImage key={i} href={glyph.url} x={pt3(at.x)} y={pt3(at.y)} width={pt3(glyph.width / box.sx)} height={pt3(glyph.height / box.sy)} preserveAspectRatio="none" result={`glyph${i}`} />;
           })}
           {titleImages.map((title, i) => {
             const at = local(title.x - title.width / 2, title.y - title.height / 2);
-            return <feImage key={i} href={title.url} x={at.x} y={at.y} width={title.width / box.sx} height={title.height / box.sy} preserveAspectRatio="none" result={`title${i}`} />;
+            return <feImage key={i} href={title.url} x={pt3(at.x)} y={pt3(at.y)} width={pt3(title.width / box.sx)} height={pt3(title.height / box.sy)} preserveAspectRatio="none" result={`title${i}`} />;
           })}
           {titleImages.length ? (
             <feMerge result="titles">
@@ -1320,8 +1423,8 @@ export function CopyLayer({
           </feMerge>
           <feImage href={maps.copyX} {...bleed} preserveAspectRatio="none" result="copyX" />
           <feImage href={maps.copyY} {...bleed} preserveAspectRatio="none" result="copyY" />
-          <feColorMatrix in="copyX" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="copyR" />
-          <feColorMatrix in="copyY" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 0 1" result="copyG" />
+          <feColorMatrix in="copyX" type="matrix" values={RED_CHANNEL_MATRIX} result="copyR" />
+          <feColorMatrix in="copyY" type="matrix" values={GREEN_CHANNEL_MATRIX} result="copyG" />
           <feComposite in="copyR" in2="copyG" operator="arithmetic" k2="1" k3="1" result={p3 ? "copyEncoded" : "copyMap"} />
           {p3 ? <feColorMatrix in="copyEncoded" colorInterpolationFilters="linearRGB" type="matrix" values={P3_TO_SRGB} result="copyMap" /> : null}
           <feDisplacementMap in="shapes" in2="copyMap" scale={maps.copyScale * glass * lensDebugStrength()} xChannelSelector="R" yChannelSelector="G" result="sharp" />
@@ -1408,35 +1511,43 @@ function SelectedInk({
   // Drawn ahead (and kept in the cache): the other layout's images, for a rotation or a resize across layouts.
   const alternateFrames = useMemo(() => (alternate ? alternate.items.map((frame) => localFrame(frame, alternate.platter)) : null), [alternate]);
   useGlyphImages(source, alternateFrames, items, alternate ?? null);
+  const inkFilters = useMemo(
+    () =>
+      glyphs
+        ? glyphs.map((glyph, i) => (
+            <SrgbFilter
+              key={i}
+              id={`ink-${id}-${i}`}
+              x="0"
+              y="0"
+              width={glyph.box.width}
+              height={glyph.box.height}
+              filterUnits="userSpaceOnUse"
+              primitiveUnits="userSpaceOnUse"
+            >
+              <feColorMatrix type="matrix" values={dimmed ? DIMMED_SELECTED[scheme] : inkMatrix(scheme)} result="ink" />
+              <feImage href={glyph.url} x="0" y="0" width={glyph.box.width} height={glyph.box.height} preserveAspectRatio="none" result="glyphs" />
+              <feComposite in="ink" in2="glyphs" operator="in" />
+            </SrgbFilter>
+          ))
+        : null,
+    [glyphs, dimmed, scheme, id],
+  );
+  const iconSource = useMemo(
+    () =>
+      items.map((item, i) => (
+        <svg key={i} width={24} height={24} viewBox="0 0 24 24" overflow="visible" style={{ color: "#fff" }}>
+          {item.icon}
+        </svg>
+      )),
+    [items],
+  );
   return (
     <>
       <svg className="tab-bar__defs" width="0" height="0" aria-hidden="true">
-        {glyphs
-          ? glyphs.map((glyph, i) => (
-              <SrgbFilter
-                key={i}
-                id={`ink-${id}-${i}`}
-                x="0"
-                y="0"
-                width={glyph.box.width}
-                height={glyph.box.height}
-                filterUnits="userSpaceOnUse"
-                primitiveUnits="userSpaceOnUse"
-              >
-                <feColorMatrix type="matrix" values={dimmed ? DIMMED_SELECTED[scheme] : inkMatrix(scheme)} result="ink" />
-                <feImage href={glyph.url} x="0" y="0" width={glyph.box.width} height={glyph.box.height} preserveAspectRatio="none" result="glyphs" />
-                <feComposite in="ink" in2="glyphs" operator="in" />
-              </SrgbFilter>
-            ))
-          : null}
+        {inkFilters}
         {/* The icons, rendered once to be drawn into the glyph images. */}
-        <g ref={source}>
-          {items.map((item, i) => (
-            <svg key={i} width={24} height={24} viewBox="0 0 24 24" overflow="visible" style={{ color: "#fff" }}>
-              {item.icon}
-            </svg>
-          ))}
-        </g>
+        <g ref={source}>{iconSource}</g>
       </svg>
       {glyphs ? (
         glyphs.map((glyph, i) => {
@@ -1538,7 +1649,20 @@ function useGlyphImages(source: RefObject<SVGGElement | null>, frames: ItemFrame
     const icons = [...(source.current?.children ?? [])] as SVGSVGElement[];
     const made = frames.map((frame, i) => {
       const icon = icons[i] ? new XMLSerializer().serializeToString(icons[i]) : "";
-      const imageKey = JSON.stringify([key, i, icon, scale]);
+      const imageKey = JSON.stringify([
+        frame.width,
+        frame.height,
+        frame.icon.x - frame.x,
+        frame.icon.y - frame.y,
+        frame.icon.size,
+        frame.selectedTitle.x - frame.x,
+        frame.title.y - frame.y,
+        items[i].title,
+        bar.kind,
+        font,
+        icon,
+        scale,
+      ]);
       let image = glyphCache.get(imageKey);
       if (!image) {
         image = drawGlyphs(icon, items[i].title, frame, bar, font, scale);

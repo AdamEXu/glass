@@ -11,7 +11,8 @@ import { PHONE as NAV_PHONE, type Metrics } from "../navigation/metrics";
 import { useTintDimming, useModalFocus, usePresentationEnvironment } from "../presentation/layer";
 import { sheetMaterial } from "./material";
 import { springProgress, springSettled } from "../tabview/spring";
-import { createSheetGlass } from "./glass";
+import { acquireMaps } from "../engine/mapCache";
+import { createSheetGlass, sheetGlassRequests } from "./glass";
 import { AFTER, type Detent, deviceFor, DIM, FLIP, GATE, GONE, GRABBER, LIGHT, NARROW, PAST_DETENT, PRESS, PROJECTION, type Rest, restOf, rubber, RUBBER, SELECT_LARGE_AT, SHEET_COLORS, type SheetDevice, sizedRest, type Sizing, SOLID_AFTER, SPRING, STACK } from "./metrics";
 import "./sheet.css";
 
@@ -24,6 +25,10 @@ const LIGHT_SPOT = `radial-gradient(circle closest-side, ${[0, 30, 60, 90, 120, 
 
 /** What's held back goes out this long after the last change (ms). */
 const LEAN_REST = 90;
+/** A filter's first draw holds its frame about 250 ms while its maps decode: the lens stays on in motion until it has been on screen this long (ms). */
+const LENS_WARM = 300;
+/** After a drag that dismisses, motion holds this long for the dismissal's spring to start (ms). */
+const DISMISS_GRACE = 200;
 
 const SheetContext = createContext<Metrics | null>(null);
 /** The sheet this one is presented from. */
@@ -70,6 +75,11 @@ export type SheetProps = {
   children?: ReactNode;
   /** Fitting: which measured sizes draw the glass. */
   glass?: { frostSize?: number; tableSize?: number; tintAmount?: number };
+  /**
+   * `full` (the default): the glass in motion is the glass at rest. `fast`: while it's dragged or springing, the sheet's glass has no lens (its rim doesn't refract) and the bar's
+   * buttons no glass, back on the first still frame. About 104 frames a second in a drag instead of 42, and the sheet 6 pt behind the finger instead of 34.
+   */
+  motionQuality?: "full" | "fast";
 };
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -152,7 +162,7 @@ function floatAt(y: number, s: Live, rests: Rest[], device: SheetDevice) {
  * SwiftUI's `.sheet(isPresented:) { content }`, with its presentation modifiers. A touch drives it directly, every style written per frame, so it follows every
  * frame. Below `large` it's glass and, on a phone, floats, laid out at the window's width and scaled; `large` is opaque and fills the width.
  */
-export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onSelectedDetentChange, dragIndicator = "automatic", cornerRadius, background, interactiveDismissDisabled = false, contentInteraction = "automatic", sizing = "automatic", children, glass, "aria-label": ariaLabel = "Sheet" }: SheetProps) {
+export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onSelectedDetentChange, dragIndicator = "automatic", cornerRadius, background, interactiveDismissDisabled = false, contentInteraction = "automatic", sizing = "automatic", children, glass, motionQuality = "full", "aria-label": ariaLabel = "Sheet" }: SheetProps) {
   const { scheme } = useGlassSettings();
   const { idiom, window: win, root } = usePresentationEnvironment();
   const list = useMemo<Detent[]>(() => (detents?.length ? detents : ["large"]), [detents]);
@@ -178,10 +188,21 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
   const clip = useRef<HTMLDivElement>(null);
   const dimEl = useRef<HTMLDivElement>(null);
   const glassApi = useRef<ReturnType<typeof createSheetGlass> | null>(null);
+  const glassPlacement = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  const gesturePage = useRef<HTMLElement | null>(null);
   const live = useRef<Live>({ y: device.height + GONE, selected: order[selectedDetent] ?? 0, press: 0, narrow: 0, look: "glass", fill: 0, solid: 0 });
   const [settled, setSettled] = useState(order[selectedDetent] ?? 0);
   const frame = useRef(0);
-  const pressFrame = useRef(0);
+  type MoveAnimation = { to: number; A: number; B: number; start: number; done?: () => void; entry?: boolean };
+  type PressAnimation = { on: boolean; from: number; start: number; spring: { response: number; damping: number } };
+  type CoverAnimation = { on: boolean; from: number; start: number };
+  type FadeAnimation = { toFill: number; fromFill: number; fromSolid: number; fadesList: boolean; start: number; rate: number };
+  const animationFrame = useRef(0);
+  const writeDirty = useRef(false);
+  const moveAnimation = useRef<MoveAnimation | null>(null);
+  const pressAnimation = useRef<PressAnimation | null>(null);
+  const coverAnimation = useRef<CoverAnimation | null>(null);
+  const fadeAnimation = useRef<FadeAnimation | null>(null);
   const lean = useRef<Lean | null>(null);
   const leaner = useRef<ReturnType<typeof createLeaner> | null>(null);
   const light = useRef<HTMLDivElement>(null);
@@ -191,6 +212,9 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
   const leanRest = useRef(0);
   const velocityOut = useRef(0);
   const lifted = useRef(false);
+  const motion = useRef(false);
+  const lensSince = useRef(0);
+  const dismissedAt = useRef(-Infinity);
   const [glassReady, setGlassReady] = useState(!hasGlass);
   // Short enough, it's a capsule.
   const short = rests[0].height / 2;
@@ -202,6 +226,30 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
   const tall = Math.ceil(span ? device.height - device.largeBottom - device.top : rests[rests.length - 1].height + 170);
   const floatScale = rests[0].large ? 1 : rests[0].scale;
   const gone = device.height + GONE;
+
+  const revealGlass = (force = false) => {
+    const host = glassHost.current;
+    const at = glassPlacement.current;
+    if (!host || !at || !glassApi.current || host.dataset.look === "opaque") return;
+    if (!force && host.style.visibility === "hidden") return;
+    glassApi.current.place(at.x, at.y, at.w, at.h);
+    glassPlacement.current = null;
+  };
+  const placeGlass = (x: number, y: number, w: number, h: number, concealed = false) => {
+    glassPlacement.current = { x, y, w, h };
+    const host = glassHost.current;
+    if (!host || concealed || host.dataset.look === "opaque" || host.style.visibility === "hidden") return;
+    revealGlass();
+  };
+  const fillConceals = () => {
+    const el = sheet.current;
+    if (!el) return false;
+    const s = live.current;
+    if (s.fill >= 1) return true;
+    if (s.solid < 1) return false;
+    const cached = gesturePage.current;
+    return (cached && cached.classList.contains("nav-page") && el.contains(cached)) || !!el.querySelector(".nav-page");
+  };
 
   /** Everything per frame: one transform on the sheet, the glass's frame, the clip's height. */
   const write = useRef(() => {});
@@ -231,43 +279,64 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
       el.style.transform = leaning ? `translate3d(${left}px, ${y}px, 0) scale(${total + leanW / rest.width}, ${total + leanH / height})` : `translate3d(${left}px, ${y}px, 0) scale(${total})`;
       el.style.height = `${height}px`;
       if (clip.current) clip.current.style.height = `${height}px`;
-      glassApi.current?.place(left, y, rest.width * total + leanW, height * total + leanH);
+      // Glass under another sheet: gone, it takes its place.
+      const hidden = s.look === "glass" && c > 0.02 ? "hidden" : "";
+      const concealed = fillConceals();
+      if (concealed) paintFill(true);
+      placeGlass(left, y, rest.width * total + leanW, height * total + leanH, concealed || hidden === "hidden");
       if (el.dataset.look !== s.look) el.dataset.look = s.look;
-      paintFill();
+      if (!concealed) paintFill(false);
       if (dimEl.current) dimEl.current.style.opacity = String(DIM[scheme] * Math.min(1, Math.max(0, (gone - s.y) / (gone - low.y))) * (1 - opaqueCover) * (parent ? 0 : 1));
       if (dimCover.current) dimCover.current.style.opacity = String(STACK.dim * opaqueCover);
       if (grabberEl.current) grabberEl.current.style.visibility = opaqueCover > 0.5 ? "hidden" : "visible";
-      // Glass under another sheet: gone, it takes its place.
-      const hidden = s.look === "glass" && c > 0.02 ? "hidden" : "";
+      if (!hidden) revealGlass(true);
       if (clip.current && clip.current.style.visibility !== hidden) clip.current.style.visibility = hidden;
       if (glassHost.current && glassHost.current.style.visibility !== hidden) glassHost.current.style.visibility = hidden;
+      if (motionQuality === "fast") applyMotion(el);
       (window as unknown as { __sheetTrace?: unknown[] }).__sheetTrace?.push([performance.now(), left, y, rest.width * total + leanW, height * total + leanH, s.look, s.fill, s.solid]);
     };
   });
 
+  /** Dragged, or on a spring of its own (not the entry's) that's still half a device pixel or more from its end; a press keeps it going until it's that close too. */
+  const inMotion = (now: number) => {
+    if (drag.current?.mode === "sheet" || wheel.current || now - dismissedAt.current < DISMISS_GRACE) return true;
+    const px = 0.5 / (window.devicePixelRatio || 1);
+    const move = moveAnimation.current;
+    if (move && !move.entry) {
+      const t = Math.max(0, (now - move.start) / 1000);
+      if (Math.exp(-((2 * Math.PI) / SPRING.response) * t) * (Math.abs(move.A) + Math.abs(move.B) * t) >= px) return true;
+    }
+    if (!motion.current) return false;
+    const press = pressAnimation.current;
+    const reach = press ? Math.abs((press.on ? 1 : 0) - press.from) * device.press : 0;
+    return !!press && reach > 0 && !springSettled(now - press.start, press.spring.response, press.spring.damping, px / reach);
+  };
+  const applyMotion = (el: HTMLElement) => {
+    const now = performance.now();
+    motion.current = inMotion(now);
+    const host = glassHost.current;
+    if (host && glassApi.current && !lensSince.current && host.dataset.look === "glass" && host.style.visibility !== "hidden") lensSince.current = now;
+    const lensOff = motion.current && lensSince.current > 0 && now - lensSince.current >= LENS_WARM;
+    if (host && host.hasAttribute("data-motion") !== lensOff) host.toggleAttribute("data-motion", lensOff);
+    if (el.hasAttribute("data-motion") !== motion.current) el.toggleAttribute("data-motion", motion.current);
+  };
+
+  useLayoutEffect(() => {
+    if (motionQuality === "fast") return;
+    motion.current = false;
+    glassHost.current?.removeAttribute("data-motion");
+    sheet.current?.removeAttribute("data-motion");
+  }, [motionQuality]);
+
   // A sheet over this one.
   const covered = useRef(0);
-  const coverFrame = useRef(0);
   const dimCover = useRef<HTMLDivElement>(null);
   const grabberEl = useRef<HTMLDivElement>(null);
   const coverTo = (on: boolean) => {
-    cancelAnimationFrame(coverFrame.current);
-    const from = covered.current;
-    const start = performance.now();
-    const tick = (now: number) => {
-      const t = now - start;
-      covered.current = from + ((on ? 1 : 0) - from) * springProgress(t, SPRING.response, SPRING.damping);
-      write.current();
-      if (springSettled(t, SPRING.response, SPRING.damping, 0.001)) {
-        covered.current = on ? 1 : 0;
-        write.current();
-        return;
-      }
-      coverFrame.current = requestAnimationFrame(tick);
-    };
-    coverFrame.current = requestAnimationFrame(tick);
+    coverAnimation.current = { on, from: covered.current, start: performance.now() };
+    pump();
   };
-  const stack = useMemo(() => ({ cover: (on: boolean) => coverTo(on), look: () => live.current.look }), []);
+  const stack = useMemo(() => ({ cover: (on: boolean) => coverTo(on), look: () => live.current.look }), []); // eslint-disable-line react-hooks/exhaustive-deps
   const showing = phase !== "closed" && phase !== "dismissing";
   useLayoutEffect(() => {
     if (!parent) return;
@@ -276,12 +345,71 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
     parent.cover(showing);
   }, [showing]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const cancelMove = () => cancelAnimationFrame(frame.current);
+  const cancelMove = () => {
+    cancelAnimationFrame(frame.current);
+    moveAnimation.current = null;
+  };
+  const animationTick = (now: number) => {
+    animationFrame.current = 0;
+    const s = live.current;
+    let active = false;
+    const movesDone: (() => void)[] = [];
+    const dirty = writeDirty.current;
+    writeDirty.current = false;
+    const move = moveAnimation.current;
+    if (move) {
+      const t = Math.max(0, (now - move.start) / 1000);
+      s.y = move.to - Math.exp(-((2 * Math.PI) / SPRING.response) * t) * (move.A + move.B * t);
+      if (springSettled(t * 1000, SPRING.response, SPRING.damping, 0.0004)) {
+        s.y = move.to;
+        moveAnimation.current = null;
+        if (move.done) movesDone.push(move.done);
+      } else active = true;
+    }
+    const press = pressAnimation.current;
+    if (press) {
+      const t = now - press.start;
+      s.press = press.from + ((press.on ? 1 : 0) - press.from) * springProgress(t, press.spring.response, press.spring.damping);
+      if (springSettled(t, press.spring.response, press.spring.damping, 0.002)) {
+        s.press = press.on ? 1 : 0;
+        pressAnimation.current = null;
+      } else active = true;
+    }
+    const cover = coverAnimation.current;
+    if (cover) {
+      const t = now - cover.start;
+      covered.current = cover.from + ((cover.on ? 1 : 0) - cover.from) * springProgress(t, SPRING.response, SPRING.damping);
+      if (springSettled(t, SPRING.response, SPRING.damping, 0.001)) {
+        covered.current = cover.on ? 1 : 0;
+        coverAnimation.current = null;
+      } else active = true;
+    }
+    const fade = fadeAnimation.current;
+    if (fade) {
+      const t = Math.max(0, now - fade.start);
+      const w = (2 * Math.PI) / SPRING.response;
+      const p = Math.min(1, 1 - Math.exp((-w * t) / 1000) * (1 + ((w - fade.rate) * t) / 1000));
+      const done = springSettled(t, SPRING.response, SPRING.damping, 0.002);
+      s.fill = done ? fade.toFill : fade.fromFill + (fade.toFill - fade.fromFill) * p;
+      if (fade.fadesList) s.solid = done ? 0 : fade.fromSolid * (1 - p);
+      if (done) fadeAnimation.current = null;
+      else active = true;
+    }
+    if (dirty || move || press || cover || fade) write.current();
+    if (active) animationFrame.current = requestAnimationFrame(animationTick);
+    for (const done of movesDone) done();
+  };
+  const pump = () => {
+    if (!animationFrame.current) animationFrame.current = requestAnimationFrame(animationTick);
+  };
+  const markWrite = () => {
+    writeDirty.current = true;
+    pump();
+  };
   const fillEl = useRef<HTMLDivElement>(null);
-  const fadeFrame = useRef(0);
   const fadeTimer = useRef(0);
   /** Only opacity on the fill itself, never above glass (a backdrop root makes a filter read nothing). The glass stays on under it until it's fully covered. */
-  const paintFill = () => {
+  const paintFill = (concealed = fillConceals()) => {
     const s = live.current;
     const el = sheet.current;
     if (!el) return;
@@ -293,8 +421,11 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
       if (fillEl.current.style.opacity !== opacity) fillEl.current.style.opacity = opacity;
     }
     // (A list's page covers it all from the first frame: nothing of the glass shows, so it needn't draw through the fill's fade.)
-    const covered = s.fill >= 1 || (s.solid >= 1 && el.querySelector(".nav-page")) ? "opaque" : "glass";
-    if (glassHost.current && glassHost.current.dataset.look !== covered) glassHost.current.dataset.look = covered;
+    const covered = concealed ? "opaque" : "glass";
+    if (glassHost.current && glassHost.current.dataset.look !== covered) {
+      if (covered === "glass") revealGlass();
+      glassHost.current.dataset.look = covered;
+    }
     const solid = s.solid >= 1 ? "1" : s.solid <= 0 ? "0" : "fade";
     if (el.dataset.solid !== solid) el.dataset.solid = solid;
     if (solid === "fade") el.style.setProperty("--sheet-solid", String(s.solid));
@@ -307,7 +438,7 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
     const s = live.current;
     if (background || s.look === look) return;
     s.look = look;
-    cancelAnimationFrame(fadeFrame.current);
+    fadeAnimation.current = null;
     clearTimeout(fadeTimer.current);
     const fromFill = s.fill;
     const toFill = look === "opaque" ? 1 : 0;
@@ -316,27 +447,15 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
     if (look === "opaque") s.solid = 1;
     else if (by === "finger") fadeTimer.current = window.setTimeout(() => {
       s.solid = 0;
-      paintFill();
+      markWrite();
     }, SOLID_AFTER);
-    const start = performance.now();
-    const w = (2 * Math.PI) / SPRING.response;
-    const tick = (now: number) => {
-      const t = Math.max(0, now - start);
-      // Critically damped, with the sheet's own speed: `rate` is that as a share of the way, per s.
-      const p = Math.min(1, 1 - Math.exp((-w * t) / 1000) * (1 + ((w - rate) * t) / 1000));
-      const done = springSettled(t, SPRING.response, SPRING.damping, 0.002);
-      s.fill = done ? toFill : fromFill + (toFill - fromFill) * p;
-      if (fadesList) s.solid = done ? 0 : fromSolid * (1 - p);
-      paintFill();
-      if (!done) fadeFrame.current = requestAnimationFrame(tick);
-    };
-    paintFill();
-    fadeFrame.current = requestAnimationFrame(tick);
+    fadeAnimation.current = { toFill, fromFill, fromSolid, fadesList, start: performance.now(), rate };
+    markWrite();
   };
   /** At once, with nothing on screen to fade (presenting, a resized window). */
   const snapLook = (look: Live["look"]) => {
     const s = live.current;
-    cancelAnimationFrame(fadeFrame.current);
+    fadeAnimation.current = null;
     clearTimeout(fadeTimer.current);
     s.look = look;
     s.fill = s.solid = !background && look === "opaque" ? 1 : 0;
@@ -353,48 +472,22 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
     return s.look;
   };
   /** A critically damped spring from here to `to` with the velocity it has (pt/s). */
-  const moveTo = (to: number, velocity: number, done?: () => void, delay = 0) => {
+  const moveTo = (to: number, velocity: number, done?: () => void, delay = 0, entry = false) => {
     cancelMove();
     const s = live.current;
     const A = to - s.y;
     const w = (2 * Math.PI) / SPRING.response;
     // y(t) = to - e^{-wt} (A + B t), B = wA - v keeps the speed it has.
     const B = w * A - velocity;
-    const start = performance.now() + delay;
-    const tick = (now: number) => {
-      const t = Math.max(0, (now - start) / 1000);
-      s.y = to - Math.exp(-w * t) * (A + B * t);
-      write.current();
-      if (springSettled(t * 1000, SPRING.response, SPRING.damping, 0.0004)) {
-        s.y = to;
-        write.current();
-        done?.();
-        return;
-      }
-      frame.current = requestAnimationFrame(tick);
-    };
-    frame.current = requestAnimationFrame(tick);
+    moveAnimation.current = { to, A, B, start: performance.now() + delay, done, entry };
+    pump();
   };
 
   const pressTo = (on: boolean) => {
-    cancelAnimationFrame(pressFrame.current);
     const s = live.current;
     if (s.look === "opaque" || background) on = false;
-    const from = s.press;
-    const spring = on ? PRESS.press : PRESS.release;
-    const start = performance.now();
-    const tick = (now: number) => {
-      const t = now - start;
-      s.press = from + ((on ? 1 : 0) - from) * springProgress(t, spring.response, spring.damping);
-      write.current();
-      if (springSettled(t, spring.response, spring.damping, 0.002)) {
-        s.press = on ? 1 : 0;
-        write.current();
-        return;
-      }
-      pressFrame.current = requestAnimationFrame(tick);
-    };
-    pressFrame.current = requestAnimationFrame(tick);
+    pressAnimation.current = { on, from: s.press, start: performance.now(), spring: on ? PRESS.press : PRESS.release };
+    pump();
   };
 
   /** A finger down or moving: the lean and the light go after it, while it's glass. */
@@ -409,6 +502,7 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
       const step = 1 / (window.devicePixelRatio || 1);
       const near = value && now && Math.abs(value.x - now.x) < step && Math.abs(value.y - now.y) < step && Math.abs(value.width - now.width) < step && Math.abs(value.height - now.height) < step;
       clearTimeout(leanRest.current);
+      // (Called inside the leaner's own frame: a write queued from here would land a frame late.)
       const exact = () => {
         lean.current = value;
         write.current();
@@ -450,11 +544,23 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
   // The glass: built on presenting, the entry waits for it. A sheet's own tone (sheet/material.ts).
   const material = useMemo(() => sheetMaterial(scheme, glass?.tintAmount), [scheme, glass?.tintAmount]);
   const mounted = phase !== "closed" && !!win;
+  const prepareGlass = hasGlass && !!win;
+  useEffect(() => {
+    if (!prepareGlass) return;
+    const [topRequest, bottomRequest] = sheetGlassRequests({ width: glassWidth, tall, radius: top * floatScale, bottomRadius: bottomCorner * floatScale, frostSize: glass?.frostSize, tableSize: glass?.tableSize });
+    const releaseTop = acquireMaps(material, topRequest, () => {}, "speculative");
+    const releaseBottom = acquireMaps(material, bottomRequest, () => {}, "speculative");
+    return () => {
+      releaseTop();
+      releaseBottom();
+    };
+  }, [prepareGlass, material, glassWidth, tall, top, bottomCorner, floatScale, glass?.frostSize, glass?.tableSize]);
   useLayoutEffect(() => {
     if (!mounted || !hasGlass || !glassHost.current) return;
     setGlassReady(false);
     const api = createSheetGlass(glassHost.current, { material, width: glassWidth, tall, radius: top * floatScale, bottomRadius: bottomCorner * floatScale, frostSize: glass?.frostSize, tableSize: glass?.tableSize }, () => {
       glassApi.current = api;
+      lensSince.current = 0;
       write.current();
       setGlassReady(true);
     });
@@ -488,7 +594,7 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
           timer = window.setTimeout(start, 8);
           return;
         }
-        moveTo(rests[s.selected].y, 0, () => setPhase("open"), Math.max(0, AFTER.present - (performance.now() - begun)));
+        moveTo(rests[s.selected].y, 0, () => setPhase("open"), Math.max(0, AFTER.present - (performance.now() - begun)), true);
       };
       start();
       return () => {
@@ -502,6 +608,7 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
       // Going from large, with a glass detent to its name: glass on the way out. Let go of, its list is gone at once; closed, it fades.
       if (rests.some((r) => !r.large)) setLook("glass", lifted.current ? "finger" : "spring", Math.max(0, v / (gone - live.current.y)));
       lifted.current = false;
+      dismissedAt.current = -Infinity;
       moveTo(gone, v, () => setPhase("closed"), v ? 0 : AFTER.dismiss);
       return cancelMove;
     }
@@ -544,6 +651,7 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
     if (!interactiveDismissDisabled && projected >= (rests[0].y + gone) / 2) {
       velocityOut.current = velocity;
       lifted.current = true;
+      dismissedAt.current = performance.now();
       onDismiss?.();
       return;
     }
@@ -554,7 +662,7 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
     settleAt(best, velocity);
   };
 
-  type Drag = { id: number; startX: number; startY: number; offset: number; mode: "none" | "sheet" | "scroll"; samples: { t: number; y: number }[]; scrollStart: number; bar: boolean; grabber: boolean };
+  type Drag = { id: number; startX: number; startY: number; offset: number; mode: "none" | "sheet" | "scroll"; samples: { t: number; y: number }[]; scrollStart: number; bar: boolean; grabber: boolean; scroller: HTMLElement | null };
   const drag = useRef<Drag | null>(null);
   const scrimDown = useRef(false);
 
@@ -569,7 +677,7 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
       if (topMost.large) {
         s.y = topMost.y;
         // Up against the top, what's left of the drag scrolls the content, in the same touch.
-        const inner = scroller();
+        const inner = d.scroller;
         if (inner && !d.bar) inner.scrollTop = d.scrollStart + topMost.y - wanted;
       } else {
         const pull = topMost.y - wanted;
@@ -595,12 +703,14 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
 
   const handlers = {
     onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
-      if (event.button !== 0 || (phase !== "open" && phase !== "presenting")) return;
+      if (event.button !== 0 || (phase !== "open" && phase !== "presenting") || !sheet.current?.contains(event.target as Node)) return;
       touched();
       cancelMove();
       const target = event.target as Element;
       const s = live.current;
-      drag.current = { id: event.pointerId, startX: event.clientX, startY: event.clientY, offset: event.clientY - (win?.y ?? 0) - s.y, mode: "none", samples: [{ t: clock(), y: event.clientY }], scrollStart: scroller()?.scrollTop ?? 0, bar: event.clientY - (win?.y ?? 0) - s.y < device.bar.bottom, grabber: target.closest(".sheet-grab") !== null };
+      const inner = scroller();
+      gesturePage.current = sheet.current?.querySelector<HTMLElement>(".nav-page") ?? null;
+      drag.current = { id: event.pointerId, startX: event.clientX, startY: event.clientY, offset: event.clientY - (win?.y ?? 0) - s.y, mode: "none", samples: [{ t: clock(), y: event.clientY }], scrollStart: inner?.scrollTop ?? 0, scroller: inner, bar: event.clientY - (win?.y ?? 0) - s.y < device.bar.bottom, grabber: target.closest(".sheet-grab") !== null };
       pressTo(true);
       fingerAt(event.clientX, event.clientY);
       // On the window: the finger is soon off the sheet, which a capture this early would take a button's click from.
@@ -634,7 +744,7 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
       if (d.mode === "none") {
         if (Math.abs(dy) < GATE || Math.abs(dx) > Math.abs(dy) * 2) return;
         const s = live.current;
-        const inner = scroller();
+        const inner = d.scroller;
         const atTop = !inner || inner.scrollTop <= 0;
         const canGrow = s.selected !== rests.length - 1;
         const resizes = contentInteraction !== "scrolls";
@@ -650,7 +760,7 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
       }
       if (d.mode === "sheet") follow(event.clientY - (win?.y ?? 0), d);
       else if (d.mode === "scroll") {
-        const inner = scroller();
+        const inner = d.scroller;
         if (inner) inner.scrollTop = d.scrollStart - dy;
       }
   };
@@ -666,13 +776,14 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
       const b = recent[recent.length - 1] ?? a;
       const velocity = b.t > a.t ? ((b.y - a.y) / (b.t - a.t)) * 1000 : 0;
       if (d.mode === "sheet") {
-        const inner = scroller();
+        const inner = d.scroller;
         release(velocity);
         // (Handed over to the list on the way: it runs on.)
         if (inner && inner.scrollTop > d.scrollStart + 1 && velocity < 0) glide(velocity);
       } else if (d.mode === "scroll") glide(velocity);
       // A tap on the grabber: the next detent, round.
       else if (d.grabber) settleAt((live.current.selected + 1) % rests.length, 0);
+      gesturePage.current = null;
   };
   const cancelled = (event: PointerEvent) => {
     const d = drag.current;
@@ -681,6 +792,7 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
     pressTo(false);
     fingerOff();
     if (d.mode === "sheet") release(0);
+    gesturePage.current = null;
   };
 
   /** A scroll let go: UIScrollView's deceleration (.998 per ms). */
@@ -707,14 +819,15 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
     if (!el || phase !== "open") return;
     const onWheel = (event: WheelEvent) => {
       const s = live.current;
-      const inner = scroller();
+      const current = wheel.current;
+      const inner = current?.d.scroller ?? scroller();
       const atTop = !inner || inner.scrollTop <= 0;
       const canGrow = s.selected !== rests.length - 1;
-      const current = wheel.current;
       if (!current && !(contentInteraction !== "scrolls" && canGrow && event.deltaY > 0) && !(atTop && event.deltaY < 0)) return;
       event.preventDefault();
       const now = performance.now();
-      const w = current ?? { total: 0, timer: 0, d: { id: -1, startX: 0, startY: 0, offset: -s.y, mode: "sheet" as const, samples: [], scrollStart: 0, bar: false, grabber: false }, last: now, velocity: 0 };
+      if (!current) gesturePage.current = sheet.current?.querySelector<HTMLElement>(".nav-page") ?? null;
+      const w = current ?? { total: 0, timer: 0, d: { id: -1, startX: 0, startY: 0, offset: -s.y, mode: "sheet" as const, samples: [], scrollStart: 0, bar: false, grabber: false, scroller: inner }, last: now, velocity: 0 };
       wheel.current = w;
       cancelMove();
       w.total -= event.deltaY;
@@ -725,6 +838,7 @@ export function Sheet({ isPresented, onDismiss, detents, selectedDetent = 0, onS
       w.timer = window.setTimeout(() => {
         wheel.current = null;
         release(Math.max(-1200, Math.min(1200, w.velocity)) * 0.4);
+        gesturePage.current = null;
       }, 140);
     };
     el.addEventListener("wheel", onWheel, { passive: false });

@@ -1,4 +1,4 @@
-import { DEFAULT_TINT_AMOUNT, type GlassScheme, type Material, materialFor, type SizeTables } from "../material";
+import { DEFAULT_TINT_AMOUNT, type GlassScheme, markStockMaterial, type Material, materialFor, type SizeTables } from "../material";
 import { panelGlass } from "../material/panel";
 
 /**
@@ -24,7 +24,7 @@ export function sheetMaterial(scheme: GlassScheme, tintAmount = DEFAULT_TINT_AMO
   for (const [size, t] of Object.entries(base.sizes)) {
     sizes[size] = { ...t, A0: add(t.A0, dA), A1: add(t.A1, dA), B0: add(t.B0, dB), B1: add(t.B1, dB), C0: add(t.C0, dC), C1: add(t.C1, dC) };
   }
-  const material = { ...base, config: `${base.config}-sheet`, sizes, curveRange: Math.max(base.curveRange ?? 1, scheme === "dark" ? 1.3 : 1.2) };
+  const material = markStockMaterial({ ...base, config: `${base.config}-sheet`, sizes, curveRange: Math.max(base.curveRange ?? 1, scheme === "dark" ? 1.3 : 1.2) });
   made.set(key, material);
   return material;
 }

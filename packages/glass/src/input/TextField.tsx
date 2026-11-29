@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight, ClipboardPaste, Copy, Info, Keyboard, Languages, Scissors, Search, Share } from "lucide-react";
-import { type ChangeEvent, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ChangeEvent, type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePixelScale } from "../button/Button";
 import { GlassEffect } from "../GlassEffect";
 import { useGlassSettings } from "../GlassProvider";
@@ -102,7 +102,7 @@ function Engine({ kind, title, prompt, axisLines, textFieldStyle = "automatic", 
   // (Secure) What's drawn: a disc per character, the revealed one as itself. Its pieces are also where the caret is measured.
   const nodes = useRef<{ pre: Text; a: HTMLElement; mid: Text; b: HTMLElement; post: Text } | null>(null);
 
-  const measure = useCallback((start: number, end: number, v: string) => {
+  const writeMirror = useCallback((start: number, end: number, v: string) => {
     const m = mirror.current;
     if (!m) return null;
     if (!nodes.current) {
@@ -120,11 +120,18 @@ function Engine({ kind, title, prompt, axisLines, textFieldStyle = "automatic", 
     n.mid.data = v.slice(start, end);
     // (A trailing new line needs something on its line to have a place.)
     n.post.data = `${v.slice(end)}​`;
+    return m;
+  }, []);
+
+  const measure = useCallback((start: number, end: number, v: string) => {
+    const m = writeMirror(start, end, v);
+    const n = nodes.current;
+    if (!m || !n) return null;
     const box = m.getBoundingClientRect();
     const ra = n.a.getBoundingClientRect();
     const rb = n.b.getBoundingClientRect();
     return { start: { x: ra.left - box.left, y: ra.top - box.top }, end: { x: rb.left - box.left, y: rb.top - box.top }, height: box.height };
-  }, []);
+  }, [writeMirror]);
 
   /** The secure field's positions come from its discs, not the mirror. */
   const secureAt = useCallback((i: number) => {
@@ -214,8 +221,8 @@ function Engine({ kind, title, prompt, axisLines, textFieldStyle = "automatic", 
       el.style.height = `${height}px`;
       return;
     }
-    measure(el.value.length, el.value.length, el.value);
-    const m = mirror.current!;
+    const m = writeMirror(el.value.length, el.value.length, el.value);
+    if (!m) return;
     const n = Math.max(1, Math.round(m.getBoundingClientRect().height / LINE));
     const [low, high] = axisLines ?? [1, Infinity];
     if (kind === "editor") {
@@ -225,7 +232,7 @@ function Engine({ kind, title, prompt, axisLines, textFieldStyle = "automatic", 
     } else {
       el.style.height = `${n >= high ? Math.ceil(high * LINE * 3) / 3 : Math.ceil(Math.max(low, n) * LINE)}px`;
     }
-  }, [axisLines, blocky, height, kind, measure, minHeight]);
+  }, [axisLines, blocky, height, kind, writeMirror, minHeight]);
 
   useLayoutEffect(() => {
     const el = root.current!;
@@ -478,6 +485,41 @@ if (typeof document !== "undefined") {
   document.addEventListener("cut", filled);
 }
 
+type EditableInput = { current: HTMLInputElement | HTMLTextAreaElement | null };
+
+const commandAction = (input: EditableInput, name: "cut" | "copy") => () => {
+  input.current?.focus();
+  document.execCommand(name);
+};
+
+const pasteInto = (input: EditableInput) => {
+  const insert = (text: string | null) => {
+    if (text === null) return;
+    input.current?.focus();
+    document.execCommand("insertText", false, text);
+  };
+  if (!navigator.clipboard) return insert(clipboardText);
+  void navigator.clipboard.readText().then(insert, () => insert(clipboardText));
+};
+
+const selectWordIn = (input: EditableInput) => {
+  const el = input.current!;
+  const v = el.value, i = el.selectionStart ?? 0;
+  const isWord = (c?: string) => !!c && /\S/.test(c);
+  let a = i, b = i;
+  while (isWord(v[a - 1])) a -= 1;
+  while (isWord(v[b])) b += 1;
+  el.setSelectionRange(a, b);
+};
+
+const selectedText = (input: EditableInput) => {
+  const el = input.current;
+  return el ? el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0) : "";
+};
+
+const openSelected = (input: EditableInput, url: (text: string) => string) => () => void window.open(url(encodeURIComponent(selectedText(input))), "_blank", "noopener");
+const shareSelected = (input: EditableInput) => void navigator.share?.({ text: selectedText(input) }).catch(() => {});
+
 /** Touch-down on the chevron to its panel setting off (filmed, the real field). */
 const MORE_OPENS_AFTER = 420;
 
@@ -524,38 +566,11 @@ function EditMenu({ kind, at: given, input, close, host }: { kind: "selection" |
     what?.();
     close();
   };
-  const command = (name: "cut" | "copy") => () => {
-    input.current?.focus();
-    document.execCommand(name);
-  };
-  const paste = () => {
-    const insert = (text: string | null) => {
-      if (text === null) return;
-      input.current?.focus();
-      document.execCommand("insertText", false, text);
-    };
-    if (!navigator.clipboard) return insert(clipboardText);
-    void navigator.clipboard.readText().then(insert, () => insert(clipboardText));
-  };
+  const command = (name: "cut" | "copy") => commandAction(input, name);
+  const paste = () => pasteInto(input);
   const selectAll = () => input.current?.select();
-  const selectWord = () => {
-    const el = input.current!;
-    const v = el.value, i = el.selectionStart ?? 0;
-    const isWord = (c?: string) => !!c && /\S/.test(c);
-    let a = i, b = i;
-    while (isWord(v[a - 1])) a -= 1;
-    while (isWord(v[b])) b += 1;
-    el.setSelectionRange(a, b);
-  };
-  const selected = () => {
-    const el = input.current;
-    return el ? el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0) : "";
-  };
-  const open = (url: (text: string) => string) => () => void window.open(url(encodeURIComponent(selected())), "_blank", "noopener");
-  const lookUp = open((text) => `https://www.google.com/search?q=define+${text}`);
-  const translate = open((text) => `https://translate.google.com/?sl=auto&op=translate&text=${text}`);
-  const searchWeb = open((text) => `https://www.google.com/search?q=${text}`);
-  const share = () => void navigator.share?.({ text: selected() }).catch(() => {});
+  const selectWord = () => selectWordIn(input);
+  const lookUp = openSelected(input, (text) => `https://www.google.com/search?q=define+${text}`);
   const canShare = typeof navigator !== "undefined" && !!navigator.share;
   // (A null action: drawn off, takes no tap.)
   const items: [string, (() => void) | null][] = kind === "selection"
@@ -563,20 +578,20 @@ function EditMenu({ kind, at: given, input, close, host }: { kind: "selection" |
       ? [["Cut", command("cut")], ["Copy", command("copy")], ["Paste", paste], ["AutoFill", null]]
       : [["Cut", command("cut")], ["Copy", command("copy")], ["AutoFill", null], ["Look Up", lookUp]]
     : [["Select", selectWord], ["Select All", selectAll], ...(canPaste ? ([["Paste", paste]] as [string, () => void][]) : []), ["AutoFill", null]];
-  const more: MenuNode[] = [
+  const more: MenuNode[] = useMemo(() => [
     { kind: "group", size: "medium", items: [
-      { kind: "button", title: "Cut", icon: <Scissors size={24} strokeWidth={1.75} />, action: command("cut") },
-      { kind: "button", title: "Copy", icon: <Copy size={24} strokeWidth={1.75} />, action: command("copy") },
-      ...(canPaste ? [{ kind: "button" as const, title: "Paste", icon: <ClipboardPaste size={24} strokeWidth={1.75} />, action: paste }] : []),
+      { kind: "button", title: "Cut", icon: <Scissors size={24} strokeWidth={1.75} />, action: commandAction(input, "cut") },
+      { kind: "button", title: "Copy", icon: <Copy size={24} strokeWidth={1.75} />, action: commandAction(input, "copy") },
+      ...(canPaste ? [{ kind: "button" as const, title: "Paste", icon: <ClipboardPaste size={24} strokeWidth={1.75} />, action: () => pasteInto(input) }] : []),
     ] },
     { kind: "button", title: "AutoFill", icon: <Keyboard size={24} strokeWidth={1.75} />, disabled: true },
     { kind: "divider" },
-    { kind: "button", title: "Look Up", icon: <Info size={24} strokeWidth={1.75} />, action: lookUp },
-    { kind: "button", title: "Translate", icon: <Languages size={24} strokeWidth={1.75} />, action: translate },
-    { kind: "button", title: "Search Web", icon: <Search size={24} strokeWidth={1.75} />, action: searchWeb },
+    { kind: "button", title: "Look Up", icon: <Info size={24} strokeWidth={1.75} />, action: openSelected(input, (text) => `https://www.google.com/search?q=define+${text}`) },
+    { kind: "button", title: "Translate", icon: <Languages size={24} strokeWidth={1.75} />, action: openSelected(input, (text) => `https://translate.google.com/?sl=auto&op=translate&text=${text}`) },
+    { kind: "button", title: "Search Web", icon: <Search size={24} strokeWidth={1.75} />, action: openSelected(input, (text) => `https://www.google.com/search?q=${text}`) },
     { kind: "divider" },
-    { kind: "button", title: "Share...", icon: <Share size={24} strokeWidth={1.75} />, disabled: !canShare, action: share },
-  ];
+    { kind: "button", title: "Share...", icon: <Share size={24} strokeWidth={1.75} />, disabled: !canShare, action: () => shareSelected(input) },
+  ], [canPaste, canShare, input]);
   return (
     <div ref={menu} className="glass-input-menu" role={given ? "menu" : undefined} aria-hidden={given ? undefined : true} onMouseDown={(e) => e.preventDefault()}>
       <EditSurface open={!!given} gone={gone} width={width} origin={{ x: originX, y: at?.below === false ? MENU.height : 0 }} after={kind === "caret" ? EDIT_SPRING.caretAfter : 0}>

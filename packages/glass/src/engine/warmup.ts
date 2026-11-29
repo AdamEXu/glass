@@ -34,11 +34,18 @@ let held = false;
 
 /** Rehearse when the page is next idle. */
 export function rehearse(rehearsal: Rehearsal) {
-  if (finished.has(rehearsal.key) || queue.some((r) => r.key === rehearsal.key) || running?.rehearsal.key === rehearsal.key) return;
-  if (new URLSearchParams(window.location.search).has("nowarm")) return;
+  if (finished.has(rehearsal.key) || queue.some((r) => r.key === rehearsal.key) || running?.rehearsal.key === rehearsal.key) return () => {};
+  if (new URLSearchParams(window.location.search).has("nowarm")) return () => {};
   queue.push(rehearsal);
   listen();
   schedule();
+  return () => {
+    const at = queue.indexOf(rehearsal);
+    if (at >= 0) queue.splice(at, 1);
+    if (running?.rehearsal !== rehearsal) return;
+    running.stop();
+    schedule();
+  };
 }
 
 /** Stops what's rehearsing. One whole pass drew everything it had to: that's done; less goes round again. */

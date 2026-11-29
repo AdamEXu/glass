@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useState, type RefObject } from "react";
+import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore, type RefObject } from "react";
 
 /**
  * Glass whose backdrop can't change under it. A backdrop filter runs again every frame the page moves (~65 render passes per
@@ -58,13 +58,14 @@ export const useBake = () => useContext(BakeContext);
  */
 export function useBakeRoot(root: RefObject<HTMLElement | null>, { rigid = false }: { rigid?: boolean } = {}) {
   const [bake, setBake] = useState<BakeRoot | null>(null);
+  const scaled = useSyncExternalStore(onScale, bakesAtScale, () => false);
   useLayoutEffect(() => {
-    const made = createBakeRoot(rigid);
+    const made = scaled ? createBakeRoot(rigid) : null;
     // Only on the client, once mounted: server and first render agree.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setBake(made);
     return made && root.current ? made.attach(root.current) : undefined;
-  }, [root, rigid]);
+  }, [root, rigid, scaled]);
   return bake;
 }
 
@@ -76,10 +77,30 @@ const CLEAR_FOR = 1000;
 type Entry = BakeMember & { baked: string; live: boolean; held: boolean };
 
 /**
- * Off with `?nobake`, and at a scale other than 1, 2 or 4: a layer's snap to the device's pixels can't be worked out from layout at 3x
- * (emulated: 1/64 of a CSS px doesn't hold a device pixel; 436.625 snaps down a third, 371.96 and 501.29 to the nearest), so a bake would sit a pixel off.
+ * Device scales where baked matches live as closely as at 2x, compared in real Chrome (a forced device scale, and browser zoom on a
+ * 2x display). At 1.25, 1.5 and 2.625 the live layers snap to device pixels unlike the copy: rims and flat labels land up to a pixel apart.
  */
-const disabled = () => new URLSearchParams(window.location.search).has("nobake") || ![1, 2, 4].includes(window.devicePixelRatio);
+const SCALES = [1, 2, 3, 4];
+
+const bakesAtScale = () => SCALES.some((scale) => Math.abs(window.devicePixelRatio - scale) < 1e-3);
+
+/** Zoom and a move to another display change the scale. */
+function onScale(change: () => void) {
+  let query: MediaQueryList | null = null;
+  const listen = () => {
+    query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    query.addEventListener("change", changed, { once: true });
+  };
+  const changed = () => {
+    listen();
+    change();
+  };
+  listen();
+  return () => query?.removeEventListener("change", changed);
+}
+
+/** Off with `?nobake`, and at a scale a bake isn't proven at. */
+const disabled = () => new URLSearchParams(window.location.search).has("nobake") || !bakesAtScale();
 
 const hit = (a: { left: number; right: number; top: number; bottom: number }, b: { left: number; right: number; top: number; bottom: number }) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
@@ -119,6 +140,24 @@ function positioned(style: CSSStyleDeclaration) {
   return style.position !== "static" || style.opacity !== "1" || style.transform !== "none" || style.filter !== "none";
 }
 
+function cloneBake(real: Element): Element {
+  const copy = real.cloneNode(false) as Element;
+  let anchorRemoved = false;
+  const cloneInto = (source: Element, target: Element, direct: boolean) => {
+    for (const child of source.childNodes) {
+      if (direct && !anchorRemoved && child instanceof Element && child.classList.contains("glass-bake__anchor")) {
+        anchorRemoved = true;
+        continue;
+      }
+      const copyChild = child.cloneNode(false);
+      target.appendChild(copyChild);
+      if (child instanceof Element && copyChild instanceof Element && !child.classList.contains("glass-bake")) cloneInto(child, copyChild, false);
+    }
+  };
+  cloneInto(real, copy, true);
+  return copy;
+}
+
 /**
  * `real` as it's painted before `member`, as far as it's in reach of `box`: `past` turns true at the member. Positioned elements
  * after it paint over it (they aren't in its backdrop); static ones paint first, wherever they are. What's out of reach only keeps
@@ -136,11 +175,8 @@ function copyOf(real: Element, member: Entry, box: DOMRect, past: { value: boole
   }
   if (real.classList.contains("glass-bake")) {
     if (past.value) return null;
-    const copy = real.cloneNode(true) as Element;
-    copy.querySelector(":scope > .glass-bake__anchor")?.remove();
     // (Their own backdrop comes through them too faintly to reach 8 bits: measured, nothing changes without it, and a chain of rows doesn't grow with its length.)
-    for (const inner of copy.querySelectorAll(".glass-bake")) inner.replaceChildren();
-    return copy;
+    return cloneBake(real);
   }
   const style = getComputedStyle(real);
   const late = positioned(style) && (past.value || Number(style.zIndex) > 0);
@@ -188,6 +224,7 @@ function buildBake(root: HTMLElement, member: Entry, layers: BakeLayers, color: 
   const at = root.getBoundingClientRect();
   const scrolls = getComputedStyle(root).overflowY !== "visible";
   const kept: [HTMLElement, Element][] = [];
+  const moves: [HTMLElement, DOMRect][] = [];
   const copy = copyOf(root, member, box, { value: false }, kept) as HTMLElement;
   Object.assign(copy.style, { position: "absolute", margin: "0", left: `${at.left - x}px`, top: `${at.top - y - (scrolls ? root.scrollTop : 0)}px`, width: `${at.width}px`, height: `${scrolls ? root.scrollHeight : at.height}px`, overflow: "visible", visibility: "visible" });
   source.appendChild(copy);
@@ -208,6 +245,7 @@ function buildBake(root: HTMLElement, member: Entry, layers: BakeLayers, color: 
         moved.removeAttribute("data-bake-content");
         Object.assign(moved.style, { position: "absolute", margin: "0", left: `${r.left - x}px`, top: `${r.top - y}px` });
         group.appendChild(moved);
+        if (!moved.style.translate) moves.push([moved, r]);
       }
       node = over;
     }
@@ -224,15 +262,27 @@ function buildBake(root: HTMLElement, member: Entry, layers: BakeLayers, color: 
   // Whatever left out changed in the layout (a margin that collapsed through what's gone) is put back: each thing kept where it really is.
   member.host.parentElement!.appendChild(outer);
   outer.style.visibility = "hidden";
+  // Layout holds 1/64 of a CSS px, which a device pixel at 3x isn't a multiple of: what landed is measured and moved the rest of the way, or
+  // text in the copy crosses a glyph's subpixel step that the real text doesn't.
+  const placed = outer.getBoundingClientRect();
+  if (placed.left !== x || placed.top !== y) outer.style.transform = `translate(${x - Math.round(x) + x - placed.left}px, ${y - Math.round(y) + y - placed.top}px)`;
+  const laid = copy.getBoundingClientRect();
+  const cx = at.left - laid.left;
+  const cy = at.top - (scrolls ? root.scrollTop : 0) - laid.top;
+  if (cx || cy) copy.style.translate = `${cx}px ${cy}px`;
+  for (const [moved, r] of moves) {
+    const m = moved.getBoundingClientRect();
+    if (m.left !== r.left || m.top !== r.top) moved.style.translate = `${r.left - m.left}px ${r.top - m.top}px`;
+  }
   const origin = source.getBoundingClientRect();
   for (const [shell, real] of kept) {
-    if (shell === copy || getComputedStyle(shell).display === "contents" || getComputedStyle(shell).display === "inline") continue;
+    const style = shell === copy ? null : getComputedStyle(shell);
+    if (!style || style.display === "contents" || style.display === "inline") continue;
     const a = shell.getBoundingClientRect();
     const b = real.getBoundingClientRect();
     const dx = b.left - x - (a.left - origin.left);
     const dy = b.top - y - (a.top - origin.top);
     if (Math.abs(dx) < 1 / 128 && Math.abs(dy) < 1 / 128) continue;
-    const style = getComputedStyle(shell);
     const from = (v: string) => (v === "auto" ? 0 : parseFloat(v));
     if (style.position === "static") shell.style.position = "relative";
     shell.style.left = `${from(style.left) + dx}px`;
@@ -257,16 +307,18 @@ export function createBakeRoot(rigid = false): BakeRoot | null {
   const ordered = () =>
     [...entries.values()].sort((a, b) => (a.element === b.element ? 0 : a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 
+  let layoutVersion = 0;
   const setLive = (e: Entry, live: boolean) => {
     if (e.live === live) return;
     e.live = live;
     if (live) e.element.dataset.live = "";
     else delete e.element.dataset.live;
+    layoutVersion += 1;
   };
 
-  const schedule = (delay = QUIET) => {
+  const schedule = (delay = QUIET, scope: Set<Entry> | null = null) => {
     clearTimeout(timer);
-    timer = window.setTimeout(run, delay);
+    timer = window.setTimeout(() => run(scope), delay);
   };
 
   const animatedIn = (box: DOMRect) => root.getAnimations({ subtree: true }).some((a) => {
@@ -274,12 +326,12 @@ export function createBakeRoot(rigid = false): BakeRoot | null {
     return a.playState === "running" && !!target && hit(target.getBoundingClientRect(), box);
   });
 
-  function run() {
+  function run(scope: Set<Entry> | null = null) {
     timer = 0;
     if (!visible) stale = true;
     if (!root || !visible || !entries.size) return;
     const wait = lastUse + QUIET - performance.now();
-    if (wait > 0) return schedule(wait);
+    if (wait > 0) return schedule(wait, scope);
     stale = false;
     const color = rigid ? "transparent" : flatBackdrop(root);
     if (!color) {
@@ -292,20 +344,28 @@ export function createBakeRoot(rigid = false): BakeRoot | null {
       return;
     }
     const dpr = window.devicePixelRatio || 1;
-    let again = false;
-    for (const e of ordered()) {
+    const order = ordered();
+    const boxes = new Map<Entry, DOMRect>();
+    const blocked = new Set<Entry>();
+    let unplaced = false;
+    for (const e of order) {
       if (e.held) continue;
       const layers = e.layers();
+      if (layers) boxes.set(e, layers.box);
       if (!layers || !layers.box.width) {
         // Not drawable as it stands (or hidden); it stays as it was.
-        if (e.element.style.transform || layers) again = true;
+        if (e.element.style.transform || layers) {
+          blocked.add(e);
+          if (!layers) unplaced = true;
+        }
         continue;
       }
       if (animatedIn(layers.box)) {
         setLive(e, true);
-        again = true;
+        blocked.add(e);
         continue;
       }
+      if (scope && !scope.has(e) && !e.live && e.baked) continue;
       const made = buildBake(root, e, layers, color, dpr);
       const signature = made.outerHTML;
       if (signature !== e.baked) {
@@ -320,7 +380,22 @@ export function createBakeRoot(rigid = false): BakeRoot | null {
       e.element.dataset.baked = "";
       setLive(e, false);
     }
-    if (again) schedule();
+    if (!blocked.size) return;
+    // A blocked member with no box could overlap anything. Otherwise what reads a retried member's bake is retried too, in paint order.
+    if (unplaced) return schedule();
+    const retry = new Set(blocked);
+    for (const e of order) {
+      const box = boxes.get(e);
+      if (!box || retry.has(e)) continue;
+      for (const r of retry) {
+        const other = boxes.get(r);
+        if (other && hit(box, other)) {
+          retry.add(e);
+          break;
+        }
+      }
+    }
+    schedule(QUIET, retry);
   }
 
   return {
@@ -349,6 +424,29 @@ export function createBakeRoot(rigid = false): BakeRoot | null {
       const clear = new WeakMap<Element, number>();
       const mutations = new MutationObserver((records) => {
         let touched = false;
+        let cachedVersion = -1;
+        const rects = new Map<Element, DOMRect>();
+        const layerCache = new Map<Entry, BakeLayers | null>();
+        const current = () => {
+          if (cachedVersion === layoutVersion) return;
+          cachedVersion = layoutVersion;
+          rects.clear();
+          layerCache.clear();
+        };
+        const rectOf = (target: Element) => {
+          current();
+          let rect = rects.get(target);
+          if (!rect) {
+            rect = target.getBoundingClientRect();
+            rects.set(target, rect);
+          }
+          return rect;
+        };
+        const layersOf = (e: Entry) => {
+          current();
+          if (!layerCache.has(e)) layerCache.set(e, e.layers());
+          return layerCache.get(e) ?? null;
+        };
         for (const record of records) {
           const target = record.target.nodeType === Node.ELEMENT_NODE ? (record.target as Element) : record.target.parentElement;
           if (!target || target.closest(".glass-bake, .glass-bake__outer")) continue;
@@ -357,21 +455,20 @@ export function createBakeRoot(rigid = false): BakeRoot | null {
           // A plain menu source fades its label every frame of an open (opacity and blur: nothing moves). Clear of all glass that's nothing to a bake, and it was a look at every layer each frame and a rebuild of them all after.
           if (record.type === "attributes" && target.closest("[data-menu-source]") && !target.querySelector(".glass-effect")) {
             if (performance.now() < (clear.get(target) ?? 0)) continue;
-            const r = target.getBoundingClientRect();
-            if (![...entries.values()].some((e) => { const l = e.layers(); return l && hit(r, l.box); })) {
+            const r = rectOf(target);
+            if (![...entries.values()].some((e) => { const l = layersOf(e); return l && hit(r, l.box); })) {
               clear.set(target, performance.now() + CLEAR_FOR);
               continue;
             }
           }
           touched = true;
-          const rect = target.getBoundingClientRect();
+          const rect = rectOf(target);
           for (const e of entries.values()) {
             if (e.live || !e.baked) continue;
             // (Its own label is over it, not under.)
             if (e.element.contains(target) && !e.element.hasAttribute("data-blend-baked") && !target.closest(".glass-bake")) continue;
-            const box = e.host.parentElement?.getBoundingClientRect();
-            const layers = e.layers();
-            if (box && layers && hit(rect, layers.box)) setLive(e, true);
+            const layers = layersOf(e);
+            if (e.host.parentElement && layers && hit(rect, layers.box)) setLive(e, true);
           }
         }
         if (touched) schedule();

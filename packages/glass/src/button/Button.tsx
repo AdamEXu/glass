@@ -6,10 +6,12 @@ import {
   type CSSProperties,
   type PointerEvent,
   type ReactNode,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { releaseReach, withinReach } from "../container/motion";
 import { spellInSrgb } from "../engine/colorSpace";
@@ -33,7 +35,7 @@ import {
   PRESSED,
   rgb,
 } from "./metrics";
-import { SrgbBlend, useFilterSpace } from "../SrgbFilter";
+import { nearGray, NeutralBackdrop, SrgbBlend, useFilterSpace } from "../SrgbFilter";
 import "./button.css";
 
 export type { BorderShape, ButtonRole, ButtonStyleName, ControlSize } from "./metrics";
@@ -138,9 +140,11 @@ export function Button({
   const fillColor = look.fill ? parseColor(look.fill) : null;
   const translucent = (labelColor?.a ?? 1) < 1 || (fillColor?.a ?? 1) < 1;
   const p3 = useFilterSpace() === "p3";
-  const blend = p3 && (translucent || (!isGlass && (pressed.down || releasing)));
+  const onNeutral = useContext(NeutralBackdrop);
+  const sameInP3 = !isGlass && onNeutral && (!labelColor || nearGray(labelColor)) && (!fillColor || nearGray(fillColor));
+  const blend = p3 && !sameInP3 && (translucent || (!isGlass && (pressed.down || releasing)));
   // On P3 the fade runs inside the blend; when it ends, colors switch spelling at rest, with no transition.
-  const transition = p3 && !blend ? "none" : undefined;
+  const transition = p3 && !blend && !sameInP3 ? "none" : undefined;
   const spell = (css: string, parsed: Rgba | null) => (blend && parsed ? spellInSrgb(parsed) : css);
 
   const label = (
@@ -179,7 +183,7 @@ export function Button({
     </button>
   );
 
-  const outline = useOutline(shapeWidth, height, radius);
+  const outline = !isGlass && look.fill ? outlineFor(shapeWidth, height, radius) : "none";
   return (
     <span
       className={`glass-button${className ? ` ${className}` : ""}`}
@@ -215,16 +219,32 @@ export function Button({
 const snap = (v: number, scale: number) => Math.round(v * scale) / scale;
 
 /** Device pixels per CSS px, whole (SwiftUI's display scale: 3 on iPhone, 2 on iPad). */
+let pixelScaleQuery: MediaQueryList | null = null;
+const pixelScaleListeners = new Set<() => void>();
+
+const pixelScale = () => (typeof window === "undefined" ? 3 : Math.max(1, Math.round(window.devicePixelRatio || 1)));
+
+const registerPixelScale = () => {
+  pixelScaleQuery?.removeEventListener("change", registerPixelScale);
+  pixelScaleQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+  pixelScaleQuery.addEventListener("change", registerPixelScale);
+  pixelScaleListeners.forEach((listener) => listener());
+};
+
+const subscribePixelScale = (listener: () => void) => {
+  pixelScaleQuery ??= (() => {
+    const query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    query.addEventListener("change", registerPixelScale);
+    return query;
+  })();
+  pixelScaleListeners.add(listener);
+  return () => {
+    pixelScaleListeners.delete(listener);
+  };
+};
+
 export function usePixelScale(): number {
-  const [scale, setScale] = useState(3);
-  useLayoutEffect(() => {
-    const update = () => setScale(Math.max(1, Math.round(window.devicePixelRatio || 1)));
-    update();
-    const query = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
-  return scale;
+  return useSyncExternalStore(subscribePixelScale, pixelScale, () => 3);
 }
 
 function glassShape(shape: BorderShape, radius: number): GlassShape {
@@ -357,9 +377,13 @@ function usePressed(flat: boolean, idiom: "auto" | "phone" | "pad" | "duo") {
 }
 
 /** A continuous-corner outline (engine/shape.ts) as a CSS clip-path polygon, for flat fills. */
-function useOutline(width: number, height: number, radius: number): string {
-  return useMemo(() => {
-    if (width <= 0 || height <= 0) return "none";
+const outlines = new Map<string, string>();
+function outlineFor(width: number, height: number, radius: number): string {
+  const key = `${width}|${height}|${radius}`;
+  const cached = outlines.get(key);
+  if (cached !== undefined) return cached;
+  let outline = "none";
+  if (width > 0 && height > 0) {
     const distance = edgeDistance({ halfWidth: width / 2, halfHeight: height / 2, radius, continuous: true });
     const points: string[] = [];
     // Each corner sampled along rays from its circle's center (convex: one crossing per ray).
@@ -385,6 +409,8 @@ function useOutline(width: number, height: number, radius: number): string {
         points.push(`${(width / 2 + cx + dx * lo).toFixed(3)}px ${(height / 2 + cy + dy * lo).toFixed(3)}px`);
       }
     }
-    return `polygon(${points.join(", ")})`;
-  }, [width, height, radius]);
+    outline = `polygon(${points.join(", ")})`;
+  }
+  outlines.set(key, outline);
+  return outline;
 }

@@ -112,38 +112,46 @@ export function VibrantText({ scheme, ink, size, weight, lineHeight, children, s
   const [id] = useState(() => `pres-ink-${nextId++}`);
   const [ready, setReady] = useState<string | null>(null);
   const space = useFilterSpace();
+  const alpha = useRef<{ text: string; size: number; weight: number; lineHeight: number; width: number; height: number; scale: number; png: string; imageWidth: number; imageHeight: number } | null>(null);
   useLayoutEffect(() => {
     const el = text.current;
     const host = svg.current;
     if (!el || !host) return;
     let cancelled = false;
-    const draw = () => {
+    let first: { width: number; height: number; scale: number } | null = null;
+    const draw = (newText = false) => {
       if (cancelled) return;
       const w = el.offsetWidth;
       const h = el.offsetHeight;
       if (!w || !h) return;
       // In its own layout's px: a transform on the way up doesn't change them.
       const scale = window.devicePixelRatio || 1;
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.ceil(w * scale);
-      canvas.height = Math.ceil(h * scale);
-      const ctx = canvas.getContext("2d")!;
-      ctx.scale(scale, scale);
-      ctx.font = `${weight} ${size}px Inter`;
-      ctx.fontKerning = "normal";
-      ctx.fillStyle = "#000";
-      ctx.textBaseline = "alphabetic";
-      const halfLeading = (lineHeight - size * 1.2109375) / 2;
-      // Offsets through any transform: scale them back by this box's own.
-      const box = el.getBoundingClientRect();
-      const factor = w / (box.width || w);
-      for (const line of linesOf(el, factor)) ctx.fillText(line.text, line.x * factor, line.y * factor + halfLeading + size * ASCENT);
+      first ??= { width: w, height: h, scale };
+      let a = alpha.current;
+      if (newText || !a || a.text !== children || a.size !== size || a.weight !== weight || a.lineHeight !== lineHeight || a.width !== w || a.height !== h || a.scale !== scale) {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.ceil(w * scale);
+        canvas.height = Math.ceil(h * scale);
+        const ctx = canvas.getContext("2d")!;
+        ctx.scale(scale, scale);
+        ctx.font = `${weight} ${size}px Inter`;
+        ctx.fontKerning = "normal";
+        ctx.fillStyle = "#000";
+        ctx.textBaseline = "alphabetic";
+        const halfLeading = (lineHeight - size * 1.2109375) / 2;
+        // Offsets through any transform: scale them back by this box's own.
+        const box = el.getBoundingClientRect();
+        const factor = w / (box.width || w);
+        for (const line of linesOf(el, factor)) ctx.fillText(line.text, line.x * factor, line.y * factor + halfLeading + size * ASCENT);
+        a = { text: children, size, weight, lineHeight, width: w, height: h, scale, png: canvas.toDataURL("image/png"), imageWidth: canvas.width / scale, imageHeight: canvas.height / scale };
+        alpha.current = a;
+      }
       const filter = document.createElementNS(SVG, "filter");
       filter.id = `${id}-${space}`;
       for (const [k, v] of Object.entries({ x: "0", y: "0", width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" })) filter.setAttribute(k, String(v));
       inkPrimitives(filter, scheme, ink);
       const image = document.createElementNS(SVG, "feImage");
-      for (const [k, v] of Object.entries({ href: canvas.toDataURL("image/png"), x: "0", y: "0", width: canvas.width / scale, height: canvas.height / scale, preserveAspectRatio: "none", result: "text" })) image.setAttribute(k, String(v));
+      for (const [k, v] of Object.entries({ href: a.png, x: "0", y: "0", width: a.imageWidth, height: a.imageHeight, preserveAspectRatio: "none", result: "text" })) image.setAttribute(k, String(v));
       filter.appendChild(image);
       const composite = document.createElementNS(SVG, "feComposite");
       composite.setAttribute("in", "ink");
@@ -155,8 +163,14 @@ export function VibrantText({ scheme, ink, size, weight, lineHeight, children, s
       setReady(`url(#${filter.id})`);
     };
     draw();
+    const fontsLoaded = document.fonts?.status === "loaded";
     // The layout's real width once Inter is in.
-    document.fonts?.ready.then(draw);
+    document.fonts?.ready.then(() => {
+      if (cancelled) return;
+      const scale = window.devicePixelRatio || 1;
+      if (fontsLoaded && first && el.offsetWidth === first.width && el.offsetHeight === first.height && scale === first.scale) return;
+      draw(!fontsLoaded);
+    });
     return () => {
       cancelled = true;
     };

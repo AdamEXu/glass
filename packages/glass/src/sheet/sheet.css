@@ -35,6 +35,11 @@
   visibility: hidden;
 }
 
+.sheet-glass[data-motion] > .glass-effect__layer[data-stage="lens"],
+.sheet[data-motion] .nav-bar .glass-effect__layer {
+  visibility: hidden;
+}
+
 /* The finger's light, over the glass, under the contents. Its opacity is safe as the fill's is: no glass under it in the tree. */
 .sheet-light {
   position: absolute;

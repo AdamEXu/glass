@@ -1,8 +1,8 @@
 "use client";
 
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { addMonths, dayNumber, daysIn, firstWeekday, fromDayNumber, numeral, sameDay, spokenDay, titleOf, weekdayNames } from "./date";
+import { type CSSProperties, type KeyboardEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { addMonths, dayNumber, daysIn, firstWeekday, fromDayNumber, numeral, spokenDay, titleOf, weekdayNames } from "./date";
 import { CALENDAR, easeInOut } from "./metrics";
 import { monthYearColumns } from "./wheels";
 import { Wheel } from "./Wheel";
@@ -14,8 +14,7 @@ const key = ([y, m]: Month) => y * 12 + m;
 export type CalendarLayout = "inline" | "popup" | "regular" | "duo";
 type Grid = (typeof CALENDAR.grid)["inline"];
 
-function MonthPage({ month, grid, locale, today, selected, enabled, focusDay, onPick, offset }: { month: Month; grid: Grid; locale: string; today: Date; selected: Date; enabled: (d: Date) => boolean; focusDay: number | null; onPick: (d: Date) => void; offset: number }) {
-  const [y, m] = month;
+const MonthPage = memo(function MonthPage({ year: y, month: m, grid, locale, todayDay, selectedDay, enabled, focusDay, onPick, offset }: { year: number; month: number; grid: Grid; locale: string; todayDay: number; selectedDay: number | null; enabled: (d: Date) => boolean; focusDay: number | null; onPick: (d: Date) => void; offset: number }) {
   const first = (new Date(y, m, 1).getDay() - firstWeekday(locale) + 7) % 7;
   const count = daysIn(y, m);
   const rows = Math.ceil((first + count) / 7);
@@ -26,9 +25,9 @@ function MonthPage({ month, grid, locale, today, selected, enabled, focusDay, on
         const d = new Date(y, m, i + 1);
         const slot = first + i;
         const on = enabled(d);
-        const sel = sameDay(d, selected);
-        const now = sameDay(d, today);
         const n = dayNumber(d);
+        const sel = n === selectedDay;
+        const now = n === todayDay;
         return (
           <button
             key={i}
@@ -53,7 +52,7 @@ function MonthPage({ month, grid, locale, today, selected, enabled, focusDay, on
       })}
     </div>
   );
-}
+});
 
 /** `.datePickerStyle(.graphical)`: the month, swiped or stepped by its arrows; its title opens the month and year wheels. */
 export function Calendar({ selection, onChange, today, locale, layout: which = "inline", min, max, tint, wheelBox, footer, style }: {
@@ -241,14 +240,19 @@ export function Calendar({ selection, onChange, today, locale, layout: which = "
     else if (key(target) < key(month)) step(-1);
     requestAnimationFrame(() => grid.current?.querySelector<HTMLElement>(`[data-day="${n}"]`)?.focus({ preventScroll: true }));
   };
-  const pick = (d: Date) => {
-    if (track.current?.hasAttribute("data-swiping")) return;
-    onChange(new Date(d.getFullYear(), d.getMonth(), d.getDate(), selection.getHours(), selection.getMinutes(), selection.getSeconds()));
-  };
+  const pickLatest = useRef<(d: Date) => void>(() => {});
+  useLayoutEffect(() => {
+    pickLatest.current = (d: Date) => {
+      if (track.current?.hasAttribute("data-swiping")) return;
+      onChange(new Date(d.getFullYear(), d.getMonth(), d.getDate(), selection.getHours(), selection.getMinutes(), selection.getSeconds()));
+    };
+  });
+  const pick = useCallback((d: Date) => pickLatest.current(d), []);
   const box = wheelBox ?? { x: 8, y: 80.5, width: width - 16 };
   const wheelColumns = useMemo(() => monthYearColumns(locale, box.width), [locale, box.width]);
   const wheelValues = useMemo(() => ({ month: month[0] * 12 + month[1], year: month[0] }), [month]);
   const order = useMemo(() => (selection ? [prev, month, next] : []), [selection, prev, month, next]);
+  const todayDay = dayNumber(today);
   return (
     <div className="cal" style={{ width, height: layout.height, ...style }} data-morph={morph || undefined} data-tinted={tint ? "" : undefined}>
       <div className="cal-header" style={{ top: CALENDAR.headerTop, height: CALENDAR.headerHeight }}>
@@ -274,7 +278,7 @@ export function Calendar({ selection, onChange, today, locale, layout: which = "
         <div ref={grid} className="cal-grid" style={{ top: CALENDAR.gridTop, height: layout.height - CALENDAR.gridTop - 8, width }} onPointerDown={down} onKeyDown={keyDown}>
           <div ref={track} className="cal-track">
             {order.map((m, i) => (
-              <MonthPage key={key(m)} month={m} grid={layout} locale={locale} today={today} selected={selection} enabled={enabled} focusDay={focusDay} onPick={pick} offset={(i - 1) * width} />
+              <MonthPage key={key(m)} year={m[0]} month={m[1]} grid={layout} locale={locale} todayDay={todayDay} selectedDay={m[0] === selection.getFullYear() && m[1] === selection.getMonth() ? selectedDay : null} enabled={enabled} focusDay={i === 1 ? focusDay : null} onPick={pick} offset={(i - 1) * width} />
             ))}
           </div>
         </div>

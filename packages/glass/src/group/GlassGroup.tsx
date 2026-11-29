@@ -118,7 +118,7 @@ export function GlassGroup({ children, className, style }: { children?: ReactNod
         Object.assign(element.style, { position: "absolute", left: `${layer.x}px`, top: `${layer.y}px`, width: `${layer.width}px`, height: `${layer.height}px`, zIndex: "-1", pointerEvents: "none" });
         const defs = document.createElement("div");
         defs.className = "glass-effect__defs";
-        defs.appendChild(glassFilters(id, first.material, base, null, layer.width, layer.height));
+        defs.appendChild(glassFilters(id, first.material, base, null, layer.width, layer.height, { once: true }));
         const spans: HTMLElement[] = [];
         const addSpan = (filter: string) => {
           const span = document.createElement("span");
@@ -146,6 +146,7 @@ export function GlassGroup({ children, className, style }: { children?: ReactNod
       stacks.current = built;
       for (const s of built) holes(s);
       for (const m of members.current.values()) m.ready(!waiting && !!m.maps);
+      // (Even when equal: a bake root around the group takes the record as a change under its glass.)
       container.dataset.ready = waiting ? "false" : "true";
     };
     const schedule = () => {
@@ -230,5 +231,5 @@ function holes(stack: Stack) {
         })
         .join("")}")`
     : "";
-  for (const span of stack.spans) span.style.clipPath = path;
+  for (const span of stack.spans) if (span.style.clipPath !== path) span.style.clipPath = path;
 }
