@@ -55,7 +55,7 @@
     "react-dom": ">=19"
   },
   "dependencies": {
-    "lucide-react": "1.78.0"
+    "lucide-react": "1.81.0"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
