@@ -16,7 +16,8 @@ const CAMERA = {
 const WELL = { x: 644, y: 282, size: 36 };
 const DISC = { cx: 720, cy: 450, r: 200 };
 const HEADLINE = { x: 208, y: 44, size: 110 };
-const STRIPES = { x: 1000, on: 6, off: 8 };
+/** Drift of a whole device px per frame at 4x and 8x: a fractional step snaps to pixels and judders. */
+const STRIPES = { x: 1000, on: 6, off: 8, drift: 0.25 };
 
 /** The library's popover rule sets a white field for both schemes, which leaves dark mode's white numbers unreadable. */
 const FIELD_FIX = `.s05-stage [data-pick-scheme="dark"].color-sheet[data-kind="popover"] { --pick-field: #1c1c1e; }`;
@@ -70,13 +71,12 @@ function usePreroll() {
   }, []);
 }
 
-/** Backdrop drift on the virtual clock, in pt per frame. */
 function useDrift(stripes: RefObject<HTMLDivElement | null>, disc: RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     let id = 0;
     const tick = () => {
-      const f = performance.now() / (1000 / 60);
-      if (stripes.current) stripes.current.style.transform = `translateX(${(-0.15 * f) % (STRIPES.on + STRIPES.off)}px)`;
+      const f = Math.round(performance.now() / (1000 / 60));
+      if (stripes.current) stripes.current.style.transform = `translateX(${(-STRIPES.drift * f) % (STRIPES.on + STRIPES.off)}px)`;
       if (disc.current) disc.current.style.transform = `translate(${0.06 * f}px, ${-0.04 * f}px)`;
       id = requestAnimationFrame(tick);
     };
@@ -109,10 +109,10 @@ export function ColorPickerShot() {
           <div style={{ position: "absolute", left: STRIPES.x, top: 0, right: 0, bottom: 0, overflow: "hidden" }}>
             <div
               ref={stripes}
-              style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: W - STRIPES.x + 2 * (STRIPES.on + STRIPES.off), background: `repeating-linear-gradient(90deg, ${PAPER} 0 ${STRIPES.on}px, transparent ${STRIPES.on}px ${STRIPES.on + STRIPES.off}px)` }}
+              style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: W - STRIPES.x + 2 * (STRIPES.on + STRIPES.off), willChange: "transform", background: `repeating-linear-gradient(90deg, ${PAPER} 0 ${STRIPES.on}px, transparent ${STRIPES.on}px ${STRIPES.on + STRIPES.off}px)` }}
             />
           </div>
-          <div ref={disc} style={{ position: "absolute", left: DISC.cx - DISC.r, top: DISC.cy - DISC.r, width: 2 * DISC.r, height: 2 * DISC.r, borderRadius: "50%", background: color }} />
+          <div ref={disc} style={{ position: "absolute", left: DISC.cx - DISC.r, top: DISC.cy - DISC.r, width: 2 * DISC.r, height: 2 * DISC.r, borderRadius: "50%", willChange: "transform", background: color }} />
           <h1
             style={{ position: "absolute", left: HEADLINE.x, top: HEADLINE.y, margin: 0, font: `700 ${HEADLINE.size}px/0.88 Inter, sans-serif`, letterSpacing: "-0.058em", color: PAPER, whiteSpace: "nowrap" }}
           >
