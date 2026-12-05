@@ -11,6 +11,10 @@
 | `segmented/lens.ts` | modified | `copyFilterUrl` registers its displacement maps with `setLensField`. | So the copy's field can follow the lens's strength. |
 | `segmented/physics.ts` | modified | While the lens drops, its field strength is the lift squared. | The refraction is gone ~0.2 s after release, as on iOS, instead of trailing the drop spring's tail. |
 | `segmented/segmented.css` | modified | An icon title is a flex box centering its SVG. | Inline on the text's baseline, icons sat above the segment's middle. |
+| `pickers/ColorPicker.tsx` | modified | The color sheet's slider thumb is a hollow white ring at rest; under a finger it grows (~70 ms) into a round refracting lens (`pickers/colorLens.ts`) that follows the finger 1:1 and shrinks back to the ring in ~0.2 s. A touch anywhere on the track jumps the value there. | It matched native iOS poorly: the lens was a drawn imitation that swapped in instantly, the ring was filled with the opaque color, only the thumb took a touch and the drag slipped behind the finger. |
+| `pickers/colorLens.ts` | added | The held thumb's backdrop filter: a rim-mirror displacement field on a 60 pt circle, with the Slider's gain and shadow (`thumbFilter`, `thumbGainImage`, `thumbShadeImage`). | Real refraction of the track and sheet, as in an iOS Notes recording, instead of a painted gradient. |
+| `pickers/metrics.ts` | modified | `COLOR.lens` is one 60 pt diameter, with `lensRim`, `lift` timings and the 3 pt `ring`; `thumbReach` and `gate` are gone. | Measured from a 60 fps device recording: the lens is 1.78x the track, the ring stroke 3 pt. |
+| `pickers/pickers.css` | modified | `.color-thumb` has no fill and a 3 pt stroke; `.color-lens` layers replace `.color-thumb-lens`. | Follows the ColorPicker change above. |
 
 No research file is modified. research `web/ui` imports nothing from outside `web/ui` except `react`, `react-dom` and `lucide-react`, so nothing else was copied in.
 

@@ -2,6 +2,7 @@
 
 import { Pipette, Plus, X } from "lucide-react";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { setThumbField } from "../engine/thumbLens";
 import { GlassEffect } from "../GlassEffect";
 import { useGlassSettings } from "../GlassProvider";
 import { MenuAnchor, type MenuNode } from "../menu/Menu";
@@ -10,6 +11,7 @@ import { Popover } from "../presentation/Presentation";
 import { SegmentedPicker } from "../segmented/SegmentedPicker";
 import { Sheet } from "../sheet/Sheet";
 import { type ColorSpaceName, css, fromSpace, GRID, inSpace, parseColor, type RGBA, serialize, spectrumAt, spectrumOf, toHex, WELL_RING } from "./color";
+import { type ColorLensMaps, colorLens, LENS_BOX, LENS_MAP_SCALE, SHADE_BOX } from "./colorLens";
 import { COLOR } from "./metrics";
 import "./pickers.css";
 
@@ -150,26 +152,104 @@ function SpectrumTab({ value, onPick, scheme }: { value: RGBA; onPick: (c: RGBA)
   );
 }
 
-/** A track and its thumb: while held the thumb becomes a lens. */
-function Track({ label, value, track, thumb, onChange, text, onText, field, scheme, trackWidth }: { trackWidth: number; label: string; value: number; track: string; thumb: string; onChange: (v: number) => void; text: string; onText: (t: string) => void; field: { max: number; suffix?: string }; scheme: string }) {
-  const [held, setHeld] = useState(false);
-  const pixel = useRef<HTMLDivElement>(null);
-  const left = COLOR.thumb / 2 + value * (trackWidth - COLOR.thumb);
-  const grip = useRef<{ at: number; value: number; moved: boolean } | null>(null);
+function useLift(ring: React.RefObject<HTMLSpanElement | null>, lens: React.RefObject<HTMLSpanElement | null>, shade: React.RefObject<HTMLSpanElement | null>, scheme: string) {
+  const maps = useRef<ColorLensMaps | null>(null);
+  const motion = useRef({ lift: 0, from: 0, to: 0, start: 0, frame: 0 });
+  const repaint = useRef((_lift: number) => {});
+  useEffect(() => {
+    let live = true;
+    colorLens().then(
+      (m) => {
+        if (!live) return;
+        maps.current = m;
+        if (motion.current.lift) repaint.current(motion.current.lift);
+      },
+      () => undefined,
+    );
+    const m = motion.current;
+    return () => {
+      live = false;
+      cancelAnimationFrame(m.frame);
+    };
+  }, []);
+  const paint = useCallback(
+    (lift: number) => {
+      const size = COLOR.thumb + (COLOR.lens - COLOR.thumb) * lift;
+      const s = size / COLOR.lens;
+      const ringEl = ring.current;
+      if (ringEl) {
+        ringEl.style.transform = lift ? `scale(${(size / COLOR.thumb).toFixed(4)})` : "";
+        ringEl.style.opacity = lift ? String(Math.max(0, 1 - 2.5 * lift)) : "";
+      }
+      const m = lift > 0 ? maps.current : null;
+      const up = m !== null;
+      if (m) setThumbField(m.filter, LENS_MAP_SCALE, lift, 0, s, s);
+      const lensEl = lens.current;
+      if (lensEl) {
+        lensEl.style.display = up ? "block" : "";
+        if (m) {
+          if (!lensEl.style.backdropFilter) lensEl.style.backdropFilter = m.filter;
+          lensEl.style.transform = `scale(${s.toFixed(4)})`;
+          lensEl.style.backgroundColor = `rgba(255, 255, 255, ${(1.4 * lift * (1 - lift)).toFixed(3)})`;
+        }
+      }
+      const shadeEl = shade.current;
+      if (shadeEl) {
+        shadeEl.style.display = up ? "block" : "";
+        if (m) {
+          shadeEl.style.backgroundImage = `url(${m.shade[scheme === "dark" ? "dark" : "light"]})`;
+          shadeEl.style.transform = `scale(${s.toFixed(4)})`;
+          shadeEl.style.opacity = lift.toFixed(3);
+        }
+      }
+    },
+    [ring, lens, shade, scheme],
+  );
+  useLayoutEffect(() => {
+    repaint.current = paint;
+  });
+  return useCallback(
+    (to: 0 | 1) => {
+      const m = motion.current;
+      if (m.to === to && m.frame) return;
+      cancelAnimationFrame(m.frame);
+      Object.assign(m, { from: m.lift, to, start: performance.now() });
+      const duration = 1000 * (to ? COLOR.lift.grow : COLOR.lift.shrink);
+      const tick = (now: number) => {
+        const u = Math.min(1, (now - m.start) / duration);
+        m.lift = m.from + (m.to - m.from) * (1 - (1 - u) ** 3);
+        paint(m.lift);
+        m.frame = u < 1 ? requestAnimationFrame(tick) : 0;
+      };
+      m.frame = requestAnimationFrame(tick);
+    },
+    [paint],
+  );
+}
+
+function Track({ label, value, track, onChange, text, onText, field, scheme, trackWidth }: { trackWidth: number; label: string; value: number; track: string; onChange: (v: number) => void; text: string; onText: (t: string) => void; field: { max: number; suffix?: string }; scheme: string }) {
+  const [drag, setDrag] = useState<number | null>(null);
+  const ring = useRef<HTMLSpanElement>(null);
+  const lens = useRef<HTMLSpanElement>(null);
+  const shade = useRef<HTMLSpanElement>(null);
+  const lift = useLift(ring, lens, shade, scheme);
+  const travel = trackWidth - COLOR.thumb;
+  const left = COLOR.thumb / 2 + (drag ?? value) * travel;
+  const grip = useRef(0);
   const down = usePointerDrag((x, _y, phase) => {
     const at = x * trackWidth;
-    // Only the thumb takes a touch. Past a gate the value runs at 1/(track + thumb) per pt, so the thumb slips behind the finger (as the Slider's).
-    if (phase === "down") grip.current = Math.abs(at - left) <= COLOR.thumbReach ? { at, value, moved: false } : null;
-    const g = grip.current;
-    if (!g) return;
-    setHeld(phase !== "up");
-    const dx = at - g.at;
-    if (!g.moved && Math.abs(dx) < COLOR.gate) return;
-    if (!g.moved) {
-      g.moved = true;
-      g.at += Math.sign(dx) * COLOR.gate;
+    if (phase === "down") {
+      grip.current = Math.abs(at - left) <= COLOR.thumb / 2 ? at - left : 0;
+      lift(1);
     }
-    onChange(clamp(g.value + (at - g.at) / (trackWidth + COLOR.thumb)));
+    if (phase === "up") {
+      setDrag(null);
+      lift(0);
+      return;
+    }
+    const f = clamp((at - grip.current - COLOR.thumb / 2) / travel);
+    setDrag(f);
+    onChange(f);
   });
   const key = (e: React.KeyboardEvent) => {
     const by: Record<string, number> = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10 };
@@ -185,9 +265,10 @@ function Track({ label, value, track, thumb, onChange, text, onText, field, sche
     <div className="color-track-row">
       <div className="color-caption">{label}</div>
       <div className="color-track-line">
-        <div ref={pixel} className="color-track" role="slider" aria-label={label} aria-valuemin={0} aria-valuemax={field.max} aria-valuenow={Math.round(value * field.max)} tabIndex={0} onPointerDown={down} onKeyDown={key} style={{ background: track }}>
-          {/* Held: the thumb goes and a lens lies over the track (drawn: iOS's barely changes what's under it, see pickers-facts). */}
-          {held ? <span className="color-thumb-lens" data-scheme={scheme} style={{ left, "--lens-rim": thumb } as CSSProperties} /> : <span className="color-thumb" style={{ left, background: thumb, borderColor: "#fff" }} />}
+        <div className="color-track" role="slider" aria-label={label} aria-valuemin={0} aria-valuemax={field.max} aria-valuenow={Math.round(value * field.max)} tabIndex={0} onPointerDown={down} onKeyDown={key} style={{ background: track }}>
+          <span ref={ring} className="color-thumb" style={{ left }} aria-hidden="true" />
+          <span ref={lens} className="color-lens" style={{ left, width: LENS_BOX, height: LENS_BOX, margin: -LENS_BOX / 2, clipPath: `circle(${COLOR.lens / 2}px)` }} aria-hidden="true" />
+          <span ref={shade} className="color-lens color-lens__shade" style={{ left, width: SHADE_BOX, height: SHADE_BOX, margin: -SHADE_BOX / 2 }} aria-hidden="true" />
         </div>
         <NumberField value={text} onCommit={onText} width={COLOR.field} label={label} scheme={scheme} suffix={field.suffix} inputMode="numeric" />
       </div>
@@ -245,7 +326,6 @@ function SlidersTab({ value, onPick, scheme, space, setSpace, trackWidth }: { tr
           scheme={scheme}
           value={clamp(shown[key])}
           track={`linear-gradient(to right in ${via}, ${end({ ...shown, [key]: 0 })}, ${end({ ...shown, [key]: 1 })})`}
-          thumb={css(value, 1)}
           onChange={(v) => set(key, Math.round(v * 255) / 255)}
           text={String(Math.round(clamp(shown[key]) * 255))}
           onText={(t) => {
@@ -342,7 +422,6 @@ function ColorSheetContent({ value, onChange, supportsOpacity, onClose, scheme, 
             scheme={scheme}
             value={value.a}
             track={`linear-gradient(to right, ${css(value, 0)}, ${css(value, 1)}), ${checker(scheme)}`}
-            thumb={css(value, 1)}
             onChange={(v) => onChange({ ...value, a: Math.round(v * 100) / 100 })}
             text={String(Math.round(value.a * 100))}
             onText={(t) => {

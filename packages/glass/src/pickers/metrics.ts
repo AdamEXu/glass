@@ -117,10 +117,12 @@ export const COLOR = {
   field: 76,
   hexField: 100,
   check: 12,
-  lens: { width: 59, height: 56 },
-  /** Only the thumb takes a touch: this far from its center. */
-  thumbReach: 24,
-  gate: 10,
+  /** Held, the thumb is a round lens 1.78x the track (iOS Notes, 60 fps device recording: 176 px over a 99 px track). */
+  lens: 60,
+  /** Its field: inward along the rim, `edge` pt at the rim, easing to nothing `reach` pt in. */
+  lensRim: { edge: 7.5, reach: 8 },
+  lift: { grow: 0.07, shrink: 0.2 },
+  ring: 3,
   phone: { inner: 370, trackWidth: 278 },
   /** On iPad a popover: not scaled, 387 x 646. */
   popover: { width: 387, height: 646, inner: 355, trackWidth: 263 },
