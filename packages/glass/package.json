@@ -1,6 +1,6 @@
 {
   "name": "@adamexu/glass",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Liquid Glass for React in Chromium browsers, fitted to measurements of iOS.",
   "license": "MIT",
   "author": "Adam Xu",
@@ -43,12 +43,16 @@
     "./*.css": "./dist/*.css",
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "node build.ts",
     "dev": "node build.ts --watch",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test \"test/*.test.mjs\"",
-    "lint:package": "publint --strict && attw --pack . --profile esm-only"
+    "lint:package": "publint --strict && attw --pack . --profile esm-only",
+    "prepublishOnly": "npm run build && node -e \"require('node:fs').statSync('dist/index.js')\""
   },
   "peerDependencies": {
     "react": ">=19",

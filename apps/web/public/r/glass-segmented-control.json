@@ -4,7 +4,7 @@
   "title": "Glass Segmented Control",
   "description": "SwiftUI segmented Picker: segments of value, label or icon; selection or defaultSelection, onChange, controlSize, fixed.",
   "dependencies": [
-    "@adamexu/glass@^0.1.0"
+    "@adamexu/glass@^0.1.1"
   ],
   "registryDependencies": [
     "https://glass.axu.dev/r/glass.json"

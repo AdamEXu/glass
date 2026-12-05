@@ -9,7 +9,7 @@
       "title": "Glass",
       "description": "Sets up @adamexu/glass: a GlassProvider whose scheme follows the .dark or .light class on <html> (else the system setting), plus GlassEffect and GlassEffectContainer.",
       "dependencies": [
-        "@adamexu/glass@^0.1.0"
+        "@adamexu/glass@^0.1.1"
       ],
       "files": [
         {
@@ -25,7 +25,7 @@
       "title": "Glass Button",
       "description": "SwiftUI Button: buttonStyle (glass, glassProminent, bordered, borderedProminent, borderless, plain), controlSize, borderShape, role, tint and a Lucide icon.",
       "dependencies": [
-        "@adamexu/glass@^0.1.0"
+        "@adamexu/glass@^0.1.1"
       ],
       "registryDependencies": [
         "https://glass.axu.dev/r/glass.json"
@@ -43,7 +43,7 @@
       "title": "Glass Switch",
       "description": "SwiftUI Toggle in the switch style: isOn or defaultOn, onChange on release, tint; children are the label at the leading edge.",
       "dependencies": [
-        "@adamexu/glass@^0.1.0"
+        "@adamexu/glass@^0.1.1"
       ],
       "registryDependencies": [
         "https://glass.axu.dev/r/glass.json"
@@ -61,7 +61,7 @@
       "title": "Glass Slider",
       "description": "SwiftUI Slider: value or defaultValue, onChange, in (default [0, 1]), step with ticks, tint, minimum and maximum value labels.",
       "dependencies": [
-        "@adamexu/glass@^0.1.0"
+        "@adamexu/glass@^0.1.1"
       ],
       "registryDependencies": [
         "https://glass.axu.dev/r/glass.json"
@@ -79,7 +79,7 @@
       "title": "Glass Segmented Control",
       "description": "SwiftUI segmented Picker: segments of value, label or icon; selection or defaultSelection, onChange, controlSize, fixed.",
       "dependencies": [
-        "@adamexu/glass@^0.1.0"
+        "@adamexu/glass@^0.1.1"
       ],
       "registryDependencies": [
         "https://glass.axu.dev/r/glass.json"
@@ -97,7 +97,7 @@
       "title": "Glass Progress",
       "description": "SwiftUI ProgressView: a bar for value out of total (default 1), a spinner with no value; tint, label and currentValueLabel.",
       "dependencies": [
-        "@adamexu/glass@^0.1.0"
+        "@adamexu/glass@^0.1.1"
       ],
       "registryDependencies": [
         "https://glass.axu.dev/r/glass.json"
@@ -115,7 +115,7 @@
       "title": "Glass Alert Dialog",
       "description": "SwiftUI alert: title, message and actions (title, role, action), shown while isPresented, with onDismiss.",
       "dependencies": [
-        "@adamexu/glass@^0.1.0"
+        "@adamexu/glass@^0.1.1"
       ],
       "registryDependencies": [
         "https://glass.axu.dev/r/glass.json"
@@ -133,7 +133,7 @@
       "title": "Glass Dropdown Menu",
       "description": "SwiftUI Menu, contextMenu and menu Picker under shadcn's dropdown menu names; items as JSX (GlassDropdownMenuItem, Group, Sub, Separator) or data.",
       "dependencies": [
-        "@adamexu/glass@^0.1.0"
+        "@adamexu/glass@^0.1.1"
       ],
       "registryDependencies": [
         "https://glass.axu.dev/r/glass.json"
@@ -151,7 +151,7 @@
       "title": "Glass Popover",
       "description": "SwiftUI popover: a bubble sized to its content, pointing at source (an element ref or a frame) from arrowEdge, shown while isPresented.",
       "dependencies": [
-        "@adamexu/glass@^0.1.0"
+        "@adamexu/glass@^0.1.1"
       ],
       "registryDependencies": [
         "https://glass.axu.dev/r/glass.json"
@@ -169,7 +169,7 @@
       "title": "Glass Sheet",
       "description": "SwiftUI sheet: isPresented, onDismiss, detents (default large), drag indicator, corner radius and background.",
       "dependencies": [
-        "@adamexu/glass@^0.1.0"
+        "@adamexu/glass@^0.1.1"
       ],
       "registryDependencies": [
         "https://glass.axu.dev/r/glass.json"
@@ -187,7 +187,7 @@
       "title": "Glass Tab View",
       "description": "SwiftUI TabView: selection and onSelectionChange over GlassTab (value, title, icon) and GlassTabSection; a tab bar, or an iPad top bar or sidebar.",
       "dependencies": [
-        "@adamexu/glass@^0.1.0"
+        "@adamexu/glass@^0.1.1"
       ],
       "registryDependencies": [
         "https://glass.axu.dev/r/glass.json"
@@ -205,7 +205,7 @@
       "title": "Glass Card",
       "description": "GlassEffect in a rounded rectangle (34 pt corners): a fixed width and height, glass variant, tint and interactive.",
       "dependencies": [
-        "@adamexu/glass@^0.1.0"
+        "@adamexu/glass@^0.1.1"
       ],
       "registryDependencies": [
         "https://glass.axu.dev/r/glass.json"

@@ -4,7 +4,7 @@
   "title": "Glass Slider",
   "description": "SwiftUI Slider: value or defaultValue, onChange, in (default [0, 1]), step with ticks, tint, minimum and maximum value labels.",
   "dependencies": [
-    "@adamexu/glass@^0.1.0"
+    "@adamexu/glass@^0.1.1"
   ],
   "registryDependencies": [
     "https://glass.axu.dev/r/glass.json"

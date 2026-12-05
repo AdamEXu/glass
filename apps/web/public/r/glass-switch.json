@@ -4,7 +4,7 @@
   "title": "Glass Switch",
   "description": "SwiftUI Toggle in the switch style: isOn or defaultOn, onChange on release, tint; children are the label at the leading edge.",
   "dependencies": [
-    "@adamexu/glass@^0.1.0"
+    "@adamexu/glass@^0.1.1"
   ],
   "registryDependencies": [
     "https://glass.axu.dev/r/glass.json"

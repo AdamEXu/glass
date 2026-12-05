@@ -4,7 +4,7 @@
   "title": "Glass",
   "description": "Sets up @adamexu/glass: a GlassProvider whose scheme follows the .dark or .light class on <html> (else the system setting), plus GlassEffect and GlassEffectContainer.",
   "dependencies": [
-    "@adamexu/glass@^0.1.0"
+    "@adamexu/glass@^0.1.1"
   ],
   "files": [
     {

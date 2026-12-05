@@ -4,7 +4,7 @@
   "title": "Glass Popover",
   "description": "SwiftUI popover: a bubble sized to its content, pointing at source (an element ref or a frame) from arrowEdge, shown while isPresented.",
   "dependencies": [
-    "@adamexu/glass@^0.1.0"
+    "@adamexu/glass@^0.1.1"
   ],
   "registryDependencies": [
     "https://glass.axu.dev/r/glass.json"

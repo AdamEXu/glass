@@ -4,7 +4,7 @@
   "title": "Glass Button",
   "description": "SwiftUI Button: buttonStyle (glass, glassProminent, bordered, borderedProminent, borderless, plain), controlSize, borderShape, role, tint and a Lucide icon.",
   "dependencies": [
-    "@adamexu/glass@^0.1.0"
+    "@adamexu/glass@^0.1.1"
   ],
   "registryDependencies": [
     "https://glass.axu.dev/r/glass.json"

@@ -4,7 +4,7 @@
   "title": "Glass Dropdown Menu",
   "description": "SwiftUI Menu, contextMenu and menu Picker under shadcn's dropdown menu names; items as JSX (GlassDropdownMenuItem, Group, Sub, Separator) or data.",
   "dependencies": [
-    "@adamexu/glass@^0.1.0"
+    "@adamexu/glass@^0.1.1"
   ],
   "registryDependencies": [
     "https://glass.axu.dev/r/glass.json"

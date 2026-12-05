@@ -4,7 +4,7 @@
   "title": "Glass Tab View",
   "description": "SwiftUI TabView: selection and onSelectionChange over GlassTab (value, title, icon) and GlassTabSection; a tab bar, or an iPad top bar or sidebar.",
   "dependencies": [
-    "@adamexu/glass@^0.1.0"
+    "@adamexu/glass@^0.1.1"
   ],
   "registryDependencies": [
     "https://glass.axu.dev/r/glass.json"
