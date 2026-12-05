@@ -71,7 +71,7 @@ const subscribeWide = (changed: () => void) => {
 
 const icon = (Icon: typeof House) => <Icon size={24} strokeWidth={2} />;
 
-const PAGES = (
+export const PAGES = (
   <>
     <Tab value="home" title="Home" icon={icon(House)}>
       <Page title="Home" />

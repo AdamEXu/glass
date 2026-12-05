@@ -12,14 +12,14 @@ export const glassIdiom = (idiom: DeviceIdiom) => (idiom === "phone" || idiom ==
 
 export const presentationIdiom = (idiom: DeviceIdiom): PresentationIdiom => (idiom === "phone" || idiom === "pad" ? idiom : idiom === "duo-outer" ? "duoOuter" : "duoInner");
 
-export function DeviceScreen({ idiom, width, children }: { idiom: DeviceIdiom; width: number; children: ReactNode }) {
+export function DeviceScreen({ idiom, width, time, children }: { idiom: DeviceIdiom; width: number; time?: string; children: ReactNode }) {
   const { scheme, tintAmount } = useGlassSettings();
   return (
     <>
       <GlassProvider scheme={scheme} tintAmount={tintAmount} idiom={glassIdiom(idiom)}>
         {children}
       </GlassProvider>
-      <StatusBar pose={POSE[idiom]} scheme={scheme} cutout="on" width={width} />
+      <StatusBar pose={POSE[idiom]} scheme={scheme} cutout="on" time={time} width={width} />
       <CameraCutout pose={POSE[idiom]} mode="on" width={width} />
     </>
   );

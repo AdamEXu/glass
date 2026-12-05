@@ -89,7 +89,7 @@ function setInert(element: HTMLElement | null, inert: boolean, focusFallback: st
  * As iOS folds: the hardware swings through content that stays put, frosting and darkening toward the free edge. Both screens
  * stay live and flat, as glass breaks under a 3D transform; only the bare panel is 3D and the screens are clipped to its projection.
  */
-export function DuoDevice({ open, focusFallback, children }: { open: boolean; focusFallback?: string; children: (screen: Screen) => ReactNode }) {
+export function DuoDevice({ open, focusFallback, time, children }: { open: boolean; focusFallback?: string; time?: string; children: (screen: Screen) => ReactNode }) {
   const { scheme } = useGlassSettings();
   const parts = useRef(Object.fromEntries(PARTS.map((key) => [key, null])) as Parts);
   const ref = useMemo(
@@ -264,19 +264,19 @@ export function DuoDevice({ open, focusFallback, children }: { open: boolean; fo
 
   const innerScreen = useMemo(
     () => (
-      <DeviceScreen idiom="duo-inner" width={INNER.width}>
+      <DeviceScreen idiom="duo-inner" width={INNER.width} time={time}>
         {children("inner")}
       </DeviceScreen>
     ),
-    [children],
+    [children, time],
   );
   const outerScreen = useMemo(
     () => (
-      <DeviceScreen idiom="duo-outer" width={OUTER.width}>
+      <DeviceScreen idiom="duo-outer" width={OUTER.width} time={time}>
         {children("outer")}
       </DeviceScreen>
     ),
-    [children],
+    [children, time],
   );
 
   return (
