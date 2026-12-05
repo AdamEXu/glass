@@ -344,7 +344,7 @@ export function SegmentedPicker<T>({ segments, selection, defaultSelection, onCh
     shapeRef.current = { width: size.width, height: size.height, inset: 2, glass: maps ? glassFilterUrl(maps, scheme) : null, copy: maps ? copyFilterUrl(maps, scheme) : null, mapW: liftedWidth, mapH };
     lastRef.current.restW = Math.max(1, edges[1] - edges[0] - 4);
     lastRef.current.restH = size.height - 4;
-    if (maps && !disabled && size.width) rehearse(rehearsal(maps, scheme, shapeRef.current));
+    if (maps && !disabled && size.width) rehearse({ ...rehearsal(maps, scheme, shapeRef.current), near: rootRef.current });
     paintRest();
   }, [maps, scheme, size, liftedWidth, mapH, edges, disabled, paintRest]);
 

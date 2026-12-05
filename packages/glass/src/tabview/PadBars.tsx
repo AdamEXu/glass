@@ -1402,8 +1402,14 @@ function padLensSize(bar: TopBarLayout, cellHeight: number) {
 
 /** Runs the iPad bar's rehearsal without making the real bar render for its frames. */
 function PadWarmUp({ busy, layoutKey, bar, target, items, selected, search, scheme }: { busy: boolean; layoutKey: string; bar: TopBarLayout; target: Rect | null; items: TopItem[]; selected: number; search: TabItem | undefined; scheme: Scheme }) {
-  const warming = useWarmUp(layoutKey, busy);
-  return warming === null || !target ? null : <PadRehearsal step={warming} bar={bar} target={target} items={items} selected={selected} search={search} scheme={scheme} />;
+  const anchor = useRef<HTMLDivElement>(null);
+  const warming = useWarmUp(layoutKey, busy, anchor);
+  return (
+    <>
+      <div ref={anchor} className="tab-bar__warm-anchor" aria-hidden="true" />
+      {warming === null || !target ? null : <PadRehearsal step={warming} bar={bar} target={target} items={items} selected={selected} search={search} scheme={scheme} />}
+    </>
+  );
 }
 
 function PadRehearsal({ step, bar, target, items, selected, search, scheme }: { step: number; bar: TopBarLayout; target: Rect; items: TopItem[]; selected: number; search: TabItem | undefined; scheme: Scheme }) {

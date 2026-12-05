@@ -28,6 +28,7 @@ import type { TabItem } from "./TabView";
 import { type Rect, sampleTap, TAP_DURATION, type TapState } from "./tapAnimation";
 import { SrgbFilter, useFilterSpace } from "../SrgbFilter";
 import { P3_TO_SRGB } from "../engine/colorSpace";
+import { watchNear } from "../engine/warmup";
 import { glassShadow, glowLevel } from "../container/motion";
 import { LENS_BLEED, LENS_MAGNIFY, LENS_MARGIN, LENS_OPTICS, type LensMaps, type LensOptics, lensGlass, lensMaps, pressLift, RELEASE_LIFT_DURATION, releaseLift, TAP_LIFT_DURATION, TAP_LIFT_PEAK, tapLift } from "./lens";
 
@@ -554,8 +555,14 @@ function AnimatedBar({
 
 /** Runs the bar's rehearsal without making the real bar render for its frames. */
 function TabWarmUp({ busy, layoutKey, bar, items, selectedIndex, pill, scheme }: { busy: boolean; layoutKey: string; bar: BarLayout; items: BarItem[]; selectedIndex: number; pill: Rect; scheme: "light" | "dark" }) {
-  const warming = useWarmUp(layoutKey, busy);
-  return warming === null ? null : <WarmRehearsal step={warming} bar={bar} items={items} selectedIndex={selectedIndex} pill={pill} scheme={scheme} />;
+  const anchor = useRef<HTMLDivElement>(null);
+  const warming = useWarmUp(layoutKey, busy, anchor);
+  return (
+    <>
+      <div ref={anchor} className="tab-bar__warm-anchor" aria-hidden="true" />
+      {warming === null ? null : <WarmRehearsal step={warming} bar={bar} items={items} selectedIndex={selectedIndex} pill={pill} scheme={scheme} />}
+    </>
+  );
 }
 
 /**
@@ -623,12 +630,17 @@ function WarmRehearsal({ step, bar, items, selectedIndex, pill, scheme }: { step
   );
 }
 
-/** The rehearsal's frame now, if any: once per kind of bar and scheme, after the bar has been still WARM_DELAY ms. */
-export function useWarmUp(layoutKey: string, busy: boolean): number | null {
+/** The rehearsal's frame now, if any: once per kind of bar and scheme, after the bar has been still WARM_DELAY ms on or near the screen. */
+export function useWarmUp(layoutKey: string, busy: boolean, anchor: RefObject<Element | null>): number | null {
   const [warmed, setWarmed] = useState<string | null>(null);
   const [warming, setWarming] = useState<number | null>(null);
+  const [near, setNear] = useState(false);
   useEffect(() => {
-    if (busy || warmed === layoutKey || new URLSearchParams(window.location.search).has("nowarm")) return;
+    const el = anchor.current;
+    return el ? watchNear(el, setNear) : undefined;
+  }, [anchor]);
+  useEffect(() => {
+    if (busy || !near || warmed === layoutKey || new URLSearchParams(window.location.search).has("nowarm")) return;
     let frame = 0;
     let count = 0;
     let passes = 0;
@@ -680,7 +692,7 @@ export function useWarmUp(layoutKey: string, busy: boolean): number | null {
       window.removeEventListener("scroll", scrolled, true);
       setWarming(null);
     };
-  }, [layoutKey, busy, warmed]);
+  }, [layoutKey, busy, near, warmed]);
   return busy ? null : warming;
 }
 

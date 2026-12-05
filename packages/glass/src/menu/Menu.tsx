@@ -738,6 +738,7 @@ function MenuEngine({ nodes, order, align, defaultOpen, disabled, ariaLabel, mod
     rehearsals.current.push(rehearse({
       // (Each mount's own: the first draw of a new filter waits on its maps, whatever was drawn before.)
       key: `menu-${rehearsalId}-${scheme}-${height}-${env.idiom}`,
+      near: source.current,
       frames: 120,
       build: () => document.createElement("div"),
       frame: (u, opaque) => {

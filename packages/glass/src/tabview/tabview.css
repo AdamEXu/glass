@@ -309,6 +309,13 @@
   pointer-events: none;
 }
 
+.tab-bar__warm-anchor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
 /* The layer over the sidebar's glass passes presses through to its buttons (the glass's children). */
 .pad-sidebar__hits {
   pointer-events: none;

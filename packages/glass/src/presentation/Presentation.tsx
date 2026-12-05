@@ -241,7 +241,7 @@ function PanelContent({ scheme, layout, title, message, loneStyle, actions, titl
 }
 
 /** Runs one presentation's phases: holds until glass is ready, then the entry spring; asks to go, runs the exit, closes. */
-export function usePresentation(panel: RefObject<HTMLDivElement | null>, isPresented: boolean, onFrame: (entering: boolean, p: number) => void, inSpring: { response: number; damping: number }, outSpring: { response: number; damping: number }, afterOpen: number, afterClose: () => number, rehearsal: string | null) {
+export function usePresentation(panel: RefObject<HTMLDivElement | null>, isPresented: boolean, onFrame: (entering: boolean, p: number) => void, inSpring: { response: number; damping: number }, outSpring: { response: number; damping: number }, afterOpen: number, afterClose: () => number, rehearsal: string | null, near?: RefObject<HTMLElement | null> | Frame) {
   const [phase, setPhase] = useState<Phase>("closed");
   const frame = useRef(onFrame);
   const cancel = useRef<(() => void) | null>(null);
@@ -310,6 +310,7 @@ export function usePresentation(panel: RefObject<HTMLDivElement | null>, isPrese
     if (!rehearsal) return;
     rehearse({
       key: `presentation-${rehearsal}`,
+      near: near && "current" in near ? near.current : null,
       build: () => document.createElement("div"),
       frame: (u, opaque) => {
         if (presentedNow.current) return;
@@ -583,6 +584,7 @@ export function ConfirmationDialog({ title, titleVisibility = "automatic", messa
     MOTION.bubbleIn.dialogAfter,
     () => (outside.current ? MOTION.bubbleOut.afterOutside : MOTION.bubbleOut.afterButton),
     placed ? `dialog-${scheme}-${placed.tail.side}-${items.length}-${idiom}` : null,
+    source,
   );
   const act = useAct(items, onDismiss);
   const touches = usePanelTouches(layout?.buttons ?? [], act);
@@ -692,6 +694,7 @@ function PopoverBubble({ children, source, arrowEdge, isPresented, onDismiss, gl
     MOTION.bubbleIn.popoverAfter,
     () => MOTION.bubbleOut.afterOutside,
     placed ? `popover-${scheme}-${placed.tail.side}-${idiom}` : null,
+    source,
   );
   usePreparedMaps(scheme, placed?.body ?? null, placed?.tail);
   const probe = (

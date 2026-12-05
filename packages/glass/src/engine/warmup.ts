@@ -23,27 +23,102 @@ export type Rehearsal = {
   frame: (u: number, opaque: boolean, step: number) => void;
   /** Taken down. */
   done?: () => void;
+  /** The control it is for: rehearsed only while that is on or near the screen, since a rehearsal draws over whatever is on screen. */
+  near?: Element | null;
 };
 
+const NEAR_MARGIN = "50% 0px";
+
+const nearListeners = new Map<Element, Set<(near: boolean) => void>>();
+const nearNow = new Set<Element>();
+let nearObserver: IntersectionObserver | null = null;
+
+export function watchNear(el: Element, changed: (near: boolean) => void): () => void {
+  nearObserver ??= new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) nearNow.add(entry.target);
+        else nearNow.delete(entry.target);
+        for (const listener of nearListeners.get(entry.target) ?? []) listener(entry.isIntersecting);
+      }
+    },
+    { rootMargin: NEAR_MARGIN },
+  );
+  let listeners = nearListeners.get(el);
+  if (!listeners) {
+    nearListeners.set(el, (listeners = new Set()));
+    nearObserver.observe(el);
+  } else if (nearNow.has(el)) changed(true);
+  listeners.add(changed);
+  return () => {
+    listeners.delete(changed);
+    if (listeners.size) return;
+    nearListeners.delete(el);
+    nearNow.delete(el);
+    nearObserver?.unobserve(el);
+  };
+}
+
+type Queued = { rehearsal: Rehearsal; near: Map<Element, () => void> | null };
+
 const finished = new Set<string>();
-const queue: Rehearsal[] = [];
-let running: { rehearsal: Rehearsal; stop: () => void; drewAll: () => boolean } | null = null;
+const queue: Queued[] = [];
+let running: { entry: Queued; stop: () => void; drewAll: () => boolean } | null = null;
 let idleTimer = 0;
 /** A finger is down. */
 let held = false;
 
+const ready = (entry: Queued) => !entry.near || [...entry.near.keys()].some((el) => nearNow.has(el));
+
+function follow(entry: Queued, el: Element) {
+  entry.near?.set(
+    el,
+    watchNear(el, (near) => {
+      if (near) schedule();
+    }),
+  );
+}
+
+function release(entry: Queued) {
+  for (const unwatch of entry.near?.values() ?? []) unwatch();
+  entry.near = null;
+}
+
 /** Rehearse when the page is next idle. */
 export function rehearse(rehearsal: Rehearsal) {
-  if (finished.has(rehearsal.key) || queue.some((r) => r.key === rehearsal.key) || running?.rehearsal.key === rehearsal.key) return () => {};
+  if (finished.has(rehearsal.key)) return () => {};
   if (new URLSearchParams(window.location.search).has("nowarm")) return () => {};
-  queue.push(rehearsal);
+  const near = rehearsal.near ?? null;
+  const same = running?.entry.rehearsal.key === rehearsal.key ? running.entry : queue.find((q) => q.rehearsal.key === rehearsal.key);
+  if (same) {
+    // Shared by controls that draw alike: near any of them is enough, and one that names none makes it ungated.
+    if (!same.near) return () => {};
+    if (!near) {
+      release(same);
+      schedule();
+      return () => {};
+    }
+    if (same.near.has(near)) return () => {};
+    follow(same, near);
+    return () => {
+      same.near?.get(near)?.();
+      same.near?.delete(near);
+    };
+  }
+  const entry: Queued = { rehearsal, near: near ? new Map() : null };
+  if (near) follow(entry, near);
+  queue.push(entry);
   listen();
   schedule();
   return () => {
-    const at = queue.indexOf(rehearsal);
-    if (at >= 0) queue.splice(at, 1);
-    if (running?.rehearsal !== rehearsal) return;
+    const at = queue.indexOf(entry);
+    if (at >= 0) {
+      queue.splice(at, 1);
+      release(entry);
+    }
+    if (running?.entry !== entry) return;
     running.stop();
+    release(entry);
     schedule();
   };
 }
@@ -52,8 +127,10 @@ export function rehearse(rehearsal: Rehearsal) {
 function interrupt() {
   const current = running;
   if (!current) return;
-  if (current.drewAll()) finished.add(current.rehearsal.key);
-  else queue.unshift(current.rehearsal);
+  if (current.drewAll()) {
+    finished.add(current.entry.rehearsal.key);
+    release(current.entry);
+  } else queue.unshift(current.entry);
   current.stop();
 }
 
@@ -80,13 +157,14 @@ const AFTER_USE = 2500;
 let lastUse = 0;
 
 function schedule() {
-  if (running || idleTimer || held || !queue.length) return;
+  if (running || idleTimer || held || !queue.some(ready)) return;
   const wait = Math.max(WARM.delay, lastUse + AFTER_USE - performance.now());
   idleTimer = window.setTimeout(() => {
     idleTimer = 0;
     // Something's up over the page (a sheet, an alert: their springs and glass are what's on screen): not now.
     if (document.documentElement.hasAttribute("data-tint-dimmed")) return schedule();
-    start(queue.shift()!);
+    const at = queue.findIndex(ready);
+    if (at >= 0) start(queue.splice(at, 1)[0]);
   }, wait);
 }
 
@@ -109,7 +187,8 @@ export function touched() {
   window.addEventListener("pointercancel", lifted, true);
 }
 
-function start(rehearsal: Rehearsal) {
+function start(entry: Queued) {
+  const { rehearsal } = entry;
   const root = rehearsal.build();
   document.body.appendChild(root);
   let frame = 0;
@@ -125,7 +204,7 @@ function start(rehearsal: Rehearsal) {
     rehearsal.done?.();
     running = null;
   };
-  running = { rehearsal, stop, drewAll: () => passes > 0 };
+  running = { entry, stop, drewAll: () => passes > 0 };
   const tick = (now: number) => {
     stalled ||= last > 0 && now - last > WARM.stall;
     first ||= now;
@@ -136,6 +215,7 @@ function start(rehearsal: Rehearsal) {
       if (now - first > WARM.budget || !stalled || passes >= WARM.passes) {
         finished.add(rehearsal.key);
         stop();
+        release(entry);
         schedule();
         return;
       }

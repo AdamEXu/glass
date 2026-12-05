@@ -149,6 +149,7 @@ function Popup({ open, source, kind, value, onChange, onDismiss, locale, today, 
     POPUP.in.after,
     () => POPUP.out.after,
     placed ? `date-${scheme}-${kind}` : null,
+    source,
   );
   useModalFocus(panel, phase === "opening" || phase === "open", onDismiss);
   // Both pop-ups' maps ready ahead: opening doesn't wait on a worker.
