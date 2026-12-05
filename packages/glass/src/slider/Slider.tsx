@@ -309,7 +309,7 @@ export function Slider({
 
   useLayoutEffect(() => {
     filterUrlRef.current = maps ? sharedFilter(maps, scheme) : null;
-    if (maps && !disabled && filterUrlRef.current) rehearse({ ...rehearsal(filterUrlRef.current, maps.shade[scheme]), near: controlRef.current });
+    if (maps && !disabled && filterUrlRef.current) return rehearse({ ...rehearsal(filterUrlRef.current, maps.shade[scheme]), near: controlRef.current });
   }, [maps, scheme, disabled]);
 
   const measure = useCallback(() => {

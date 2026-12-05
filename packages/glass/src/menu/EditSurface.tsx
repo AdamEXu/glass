@@ -133,7 +133,7 @@ export function EditSurface({ open, gone = false, width, origin, after = 0, clas
   };
   // Drawn unseen once the page is idle: a stack's first draw waits on its maps and on Metal's pipelines.
   useEffect(() => {
-    rehearse({
+    return rehearse({
       key,
       build: () => document.createElement("div"),
       frame: (u, opaque) => {

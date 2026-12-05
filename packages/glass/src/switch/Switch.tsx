@@ -189,7 +189,7 @@ export function Toggle({ isOn, defaultOn = false, onChange, tint, disabled = fal
   const filterUrlRef = useRef<string | null>(null);
   useLayoutEffect(() => {
     filterUrlRef.current = maps ? sharedFilter(maps, scheme) : null;
-    if (maps && !disabled && filterUrlRef.current) rehearse({ ...rehearsal(filterUrlRef.current, maps.shade[scheme]), near: fillRef.current });
+    if (maps && !disabled && filterUrlRef.current) return rehearse({ ...rehearsal(filterUrlRef.current, maps.shade[scheme]), near: fillRef.current });
   }, [maps, scheme, disabled]);
   const changeRef = useRef(onChange);
   const valueRef = useRef(value);
