@@ -71,32 +71,40 @@ function ramp(from: number, to: number, stops: readonly (readonly [number, numbe
 
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-type Parts = {
-  stage: HTMLDivElement | null;
-  rig: HTMLDivElement | null;
-  body: HTMLDivElement | null;
-  still: HTMLDivElement | null;
-  panel: HTMLDivElement | null;
-  inner: HTMLDivElement | null;
-  outer: HTMLDivElement | null;
-  panelShade: HTMLDivElement | null;
-  stillShade: HTMLDivElement | null;
-  veil: HTMLDivElement | null;
-};
+const PARTS = ["stage", "rig", "body", "still", "panel", "inner", "outer", "panelShade", "stillShade", "veil", "innerFrost", "outerFrost"] as const;
+type Part = (typeof PARTS)[number];
+type Parts = Record<Part, HTMLDivElement | null>;
 
 function setVisible(element: HTMLElement | null, visible: boolean) {
   if (element) element.style.visibility = visible ? "" : "hidden";
+}
+
+function setInert(element: HTMLElement | null, inert: boolean, focusFallback: string | undefined) {
+  if (!element || element.inert === inert) return;
+  if (inert && focusFallback && element.contains(document.activeElement)) document.getElementById(focusFallback)?.focus();
+  element.inert = inert;
 }
 
 /**
  * As iOS folds: the hardware swings through content that stays put, frosting and darkening toward the free edge. Both screens
  * stay live and flat, as glass breaks under a 3D transform; only the bare panel is 3D and the screens are clipped to its projection.
  */
-export function DuoDevice({ open, children }: { open: boolean; children: (screen: Screen) => ReactNode }) {
+export function DuoDevice({ open, focusFallback, children }: { open: boolean; focusFallback?: string; children: (screen: Screen) => ReactNode }) {
   const { scheme } = useGlassSettings();
-  const parts = useRef<Parts>({ stage: null, rig: null, body: null, still: null, panel: null, inner: null, outer: null, panelShade: null, stillShade: null, veil: null });
+  const parts = useRef(Object.fromEntries(PARTS.map((key) => [key, null])) as Parts);
+  const ref = useMemo(
+    () =>
+      Object.fromEntries(
+        PARTS.map((key) => [
+          key,
+          (element: HTMLDivElement | null) => {
+            parts.current[key] = element;
+          },
+        ]),
+      ) as Record<Part, (element: HTMLDivElement | null) => void>,
+    [],
+  );
   const motion = useRef({ angle: open ? 0 : Math.PI, velocity: 0, target: open ? 0 : Math.PI, frame: 0, last: 0 });
-  const frosts = useRef<Record<Screen, HTMLDivElement | null>>({ inner: null, outer: null });
   const stageSize = useRef({ width: 0, height: 0 });
 
   const apply = useCallback(() => {
@@ -117,8 +125,8 @@ export function DuoDevice({ open, children }: { open: boolean; children: (screen
     const state = angle === 0 ? "inner" : angle === Math.PI ? "outer" : "folding";
     if (p.stage && p.stage.dataset.duo !== state) {
       p.stage.dataset.duo = state;
-      p.inner?.toggleAttribute("inert", state === "outer");
-      p.outer?.toggleAttribute("inert", state === "inner");
+      setInert(p.inner, state === "outer", focusFallback);
+      setInert(p.outer, state === "inner", focusFallback);
     }
     const showInner = angle < Math.PI;
     const showOuter = angle > Math.PI / 2;
@@ -129,8 +137,8 @@ export function DuoDevice({ open, children }: { open: boolean; children: (screen
     setVisible(p.panel, !atRest);
     for (const veil of [p.panelShade, p.stillShade]) setVisible(veil, !atRest);
     const front = angle < Math.PI / 2;
-    setVisible(frosts.current.inner, !atRest && front);
-    setVisible(frosts.current.outer, !atRest && !front);
+    setVisible(p.innerFrost, !atRest && front);
+    setVisible(p.outerFrost, !atRest && !front);
 
     if (p.body && atRest) {
       const inner = angle === 0;
@@ -143,8 +151,8 @@ export function DuoDevice({ open, children }: { open: boolean; children: (screen
       });
     }
     if (atRest) {
-      if (p.inner) p.inner.style.clipPath = `inset(0 round ${INNER.radius}px)`;
-      if (p.outer) p.outer.style.clipPath = `inset(0 round ${OUTER.hinge}px ${OUTER.edge}px ${OUTER.edge}px ${OUTER.hinge}px)`;
+      if (p.inner) p.inner.style.clipPath = showInner ? `inset(0 round ${INNER.radius}px)` : "inset(50%)";
+      if (p.outer) p.outer.style.clipPath = showOuter ? `inset(0 round ${OUTER.hinge}px ${OUTER.edge}px ${OUTER.edge}px ${OUTER.hinge}px)` : "inset(50%)";
       return;
     }
 
@@ -159,8 +167,16 @@ export function DuoDevice({ open, children }: { open: boolean; children: (screen
     if (p.stillShade) Object.assign(p.stillShade.style, stillBox, { opacity: `${SHADE.still * Math.pow(1 - progress, 1.5)}` });
     const panelEdge = front ? INNER.radius : OUTER.edge;
     const panelNear = front ? 0 : OUTER.hinge;
+    const panelWidth = front ? HALF : OUTER.width;
+    const panelHeight = front ? INNER.height : OUTER.height;
     if (p.panel) {
-      Object.assign(p.panel.style, { width: `${length}px`, height: `${tall}px`, transform: matrix(length, tall), borderRadius: `${panelEdge}px ${panelNear}px ${panelNear}px ${panelEdge}px`, zIndex: front ? "1" : "4" });
+      Object.assign(p.panel.style, {
+        width: `${panelWidth}px`,
+        height: `${panelHeight}px`,
+        transform: matrix(panelWidth, panelHeight),
+        borderRadius: `${panelEdge}px ${panelNear}px ${panelNear}px ${panelEdge}px`,
+        zIndex: front ? "1" : "4",
+      });
     }
 
     const innerOffset: Point = [HALF, INNER.height / 2];
@@ -168,18 +184,18 @@ export function DuoDevice({ open, children }: { open: boolean; children: (screen
       const swung = front ? [...FRONT].reverse().map(([r, y]) => project(r, y)) : [];
       p.inner.style.clipPath = polygon([...FRONT, ...swung], innerOffset[0], innerOffset[1]);
     }
-    const edgeX = project(front ? HALF : OUTER.width, 0)[0];
+    const edgeX = project(panelWidth, 0)[0];
     const swing = front ? angle : Math.PI - angle;
     const frost = smoothstep(FROST.full, swing);
     if (p.panelShade) {
-      const outline = face(length, tall, panelNear, panelEdge).map(([r, y]) => project(r, y));
+      const outline = (front ? FRONT : BACK).map(([r, y]) => project(r, y));
       Object.assign(p.panelShade.style, { clipPath: polygon(outline, REACH, REACH), maskImage: ramp(REACH, edgeX + REACH, SHADE.stops), opacity: `${SHADE.edge * Math.sin(swing)}` });
     }
-    const frosted = front ? frosts.current.inner : frosts.current.outer;
+    const frosted = front ? p.innerFrost : p.outerFrost;
     const hingeX = front ? innerOffset[0] : 0;
     if (frosted) Object.assign(frosted.style, { maskImage: ramp(hingeX, edgeX + hingeX, FROST.stops), opacity: `${frost}` });
     if (!front && p.outer) p.outer.style.clipPath = polygon(BACK.map(([r, y]) => project(r, y)), 0, OUTER.height / 2);
-  }, []);
+  }, [focusFallback]);
 
   useLayoutEffect(() => {
     const stage = parts.current.stage;
@@ -223,7 +239,9 @@ export function DuoDevice({ open, children }: { open: boolean; children: (screen
       for (let t = 0; t < dt; t += 1 / 480) {
         const h = Math.min(1 / 480, dt - t);
         m.velocity += (-w0 * w0 * (m.angle - m.target) - 2 * SPRING.damping * w0 * m.velocity) * h;
-        m.angle = Math.min(Math.PI, Math.max(0, m.angle + m.velocity * h));
+        const next = m.angle + m.velocity * h;
+        m.angle = Math.min(Math.PI, Math.max(0, next));
+        if (m.angle !== next) m.velocity = 0;
       }
       if (Math.abs(m.angle - m.target) < 0.002 && Math.abs(m.velocity) < 0.02) {
         m.angle = m.target;
@@ -261,32 +279,24 @@ export function DuoDevice({ open, children }: { open: boolean; children: (screen
     [children],
   );
 
-  const frostRef = (screen: Screen) => (element: HTMLDivElement | null) => {
-    frosts.current[screen] = element;
-  };
-
-  const ref = <K extends keyof Parts>(key: K) => (element: Parts[K]) => {
-    parts.current[key] = element;
-  };
-
   return (
-    <div ref={ref("stage")} data-snap className="duo" data-scheme={scheme} style={{ colorScheme: scheme }}>
-      <div ref={ref("rig")} className="duo__rig">
-        <div ref={ref("body")} className="duo__body" />
-        <div ref={ref("still")} className="duo__body" />
-        <div ref={ref("panel")} className="duo__body duo__panel" />
-        <div ref={ref("inner")} className="duo__screen duo__screen--inner">
+    <div ref={ref.stage} data-snap className="duo" data-scheme={scheme} style={{ colorScheme: scheme }}>
+      <div ref={ref.rig} className="duo__rig">
+        <div ref={ref.body} className="duo__body" />
+        <div ref={ref.still} className="duo__body" />
+        <div ref={ref.panel} className="duo__body duo__panel" />
+        <div ref={ref.inner} className="duo__screen duo__screen--inner">
           {innerScreen}
           <div className="duo__crease" />
-          <div ref={frostRef("inner")} className="duo__frost" />
+          <div ref={ref.innerFrost} className="duo__frost" />
         </div>
-        <div ref={ref("stillShade")} className="duo__shade duo__shade--still" />
-        <div ref={ref("outer")} className="duo__screen duo__screen--outer">
+        <div ref={ref.stillShade} className="duo__shade duo__shade--still" />
+        <div ref={ref.outer} className="duo__screen duo__screen--outer">
           {outerScreen}
-          <div ref={frostRef("outer")} className="duo__frost" />
+          <div ref={ref.outerFrost} className="duo__frost" />
         </div>
-        <div ref={ref("panelShade")} className="duo__shade duo__shade--panel" />
-        <div ref={ref("veil")} className={`duo__veil duo__veil--${open ? "inner" : "outer"}`} />
+        <div ref={ref.panelShade} className="duo__shade duo__shade--panel" />
+        <div ref={ref.veil} className="duo__veil" />
       </div>
     </div>
   );

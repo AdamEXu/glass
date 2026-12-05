@@ -62,6 +62,7 @@ function NowPlaying() {
 }
 
 const WIDE = "(min-width: 1100px)";
+const FOLD_BUTTON = "tabbar-unfold";
 const subscribeWide = (changed: () => void) => {
   const query = matchMedia(WIDE);
   query.addEventListener("change", changed);
@@ -139,8 +140,8 @@ export function TabBarDemo() {
                 onChange={setLayout}
               />
               {duo ? (
-                <Button buttonStyle="glass" icon={unfolded ? FoldHorizontal : UnfoldHorizontal} aria-pressed={unfolded} onClick={() => setUnfolded((u) => !u)}>
-                  {unfolded ? "Fold" : "Unfold"}
+                <Button id={FOLD_BUTTON} buttonStyle="glass" icon={unfolded ? FoldHorizontal : UnfoldHorizontal} aria-pressed={unfolded} onClick={() => setUnfolded((u) => !u)}>
+                  Unfold
                 </Button>
               ) : null}
             </div>
@@ -153,7 +154,7 @@ export function TabBarDemo() {
 </TabView>`}</pre>
         </div>
         {duo ? (
-          <DuoDevice open={unfolded}>{duoScreen}</DuoDevice>
+          <DuoDevice open={unfolded} focusFallback={FOLD_BUTTON}>{duoScreen}</DuoDevice>
         ) : (
           <Device key={pad ? "pad" : "phone"} idiom={pad ? "pad" : "phone"}>
             <TabView

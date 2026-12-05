@@ -841,24 +841,6 @@ html body {
   height: 760px;
 }
 
-.device--duo-outer {
-  --device-radius: 8px 59px 59px 8px;
-  width: 466px;
-  height: 678px;
-}
-
-.device--duo-inner {
-  --device-radius: 55px;
-  width: 951px;
-  height: 669px;
-}
-
-.device--duo-portrait {
-  --device-radius: 55px;
-  width: 669px;
-  height: 951px;
-}
-
 .duo {
   position: relative;
   width: 100%;
@@ -962,25 +944,14 @@ html body {
 
 .duo__veil {
   z-index: 7;
+  left: -475.5px;
+  top: -339px;
+  width: 951px;
+  height: 678px;
+  border-radius: 55px;
   background: var(--surface);
   opacity: 0;
   transition: opacity 220ms ease-out;
-}
-
-.duo__veil--inner {
-  left: -475.5px;
-  top: -334.5px;
-  width: 951px;
-  height: 669px;
-  border-radius: 55px;
-}
-
-.duo__veil--outer {
-  left: 0;
-  top: -339px;
-  width: 466px;
-  height: 678px;
-  border-radius: 8px 59px 59px 8px;
 }
 
 @media (max-width: 900px) {

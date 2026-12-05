@@ -4,9 +4,9 @@ import { CameraCutout, GlassProvider, type Idiom as PresentationIdiom, type Pose
 import { type ReactNode, useRef } from "react";
 import { useBoxSize } from "./useBoxSize";
 
-export type DeviceIdiom = "phone" | "pad" | "duo-outer" | "duo-inner" | "duo-portrait";
+export type DeviceIdiom = "phone" | "pad" | "duo-outer" | "duo-inner";
 
-const POSE: Record<DeviceIdiom, Pose> = { phone: "phone", pad: "pad", "duo-outer": "duoOuter", "duo-inner": "duoInnerLandscape", "duo-portrait": "duoInnerPortrait" };
+const POSE: Record<DeviceIdiom, Pose> = { phone: "phone", pad: "pad", "duo-outer": "duoOuter", "duo-inner": "duoInnerLandscape" };
 
 export const glassIdiom = (idiom: DeviceIdiom) => (idiom === "phone" || idiom === "pad" ? idiom : "duo");
 
