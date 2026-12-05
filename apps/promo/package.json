@@ -8,7 +8,8 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "render": "node render/render.mjs",
-    "assemble": "node assemble/assemble.mjs"
+    "assemble": "node assemble/assemble.mjs",
+    "mux": "node assemble/mux.mjs"
   },
   "dependencies": {
     "@adamexu/glass": "workspace:*",
