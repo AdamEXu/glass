@@ -154,10 +154,11 @@ function SpectrumTab({ value, onPick, scheme }: { value: RGBA; onPick: (c: RGBA)
 
 function useLift(ring: React.RefObject<HTMLSpanElement | null>, lens: React.RefObject<HTMLSpanElement | null>, shade: React.RefObject<HTMLSpanElement | null>, scheme: string) {
   const maps = useRef<ColorLensMaps | null>(null);
-  const motion = useRef({ lift: 0, from: 0, to: 0, start: 0, frame: 0 });
+  const motion = useRef({ lift: 0, from: 0, to: 0, start: 0, frame: 0, mounted: false });
   const repaint = useRef((_lift: number) => {});
   useEffect(() => {
     let live = true;
+    motion.current.mounted = true;
     colorLens().then(
       (m) => {
         if (!live) return;
@@ -169,20 +170,22 @@ function useLift(ring: React.RefObject<HTMLSpanElement | null>, lens: React.RefO
     const m = motion.current;
     return () => {
       live = false;
+      m.mounted = false;
       cancelAnimationFrame(m.frame);
+      m.frame = 0;
     };
   }, []);
   const paint = useCallback(
     (lift: number) => {
       const size = COLOR.thumb + (COLOR.lens - COLOR.thumb) * lift;
       const s = size / COLOR.lens;
-      const ringEl = ring.current;
-      if (ringEl) {
-        ringEl.style.transform = lift ? `scale(${(size / COLOR.thumb).toFixed(4)})` : "";
-        ringEl.style.opacity = lift ? String(Math.max(0, 1 - 2.5 * lift)) : "";
-      }
       const m = lift > 0 ? maps.current : null;
       const up = m !== null;
+      const ringEl = ring.current;
+      if (ringEl) {
+        ringEl.style.transform = up ? `scale(${(size / COLOR.thumb).toFixed(4)})` : "";
+        ringEl.style.opacity = up ? String(Math.max(0, 1 - 2.5 * lift)) : "";
+      }
       if (m) setThumbField(m.filter, LENS_MAP_SCALE, lift, 0, s, s);
       const lensEl = lens.current;
       if (lensEl) {
@@ -211,7 +214,7 @@ function useLift(ring: React.RefObject<HTMLSpanElement | null>, lens: React.RefO
   return useCallback(
     (to: 0 | 1) => {
       const m = motion.current;
-      if (m.to === to && m.frame) return;
+      if (!m.mounted || (m.to === to && m.frame)) return;
       cancelAnimationFrame(m.frame);
       Object.assign(m, { from: m.lift, to, start: performance.now() });
       const duration = 1000 * (to ? COLOR.lift.grow : COLOR.lift.shrink);
@@ -266,7 +269,7 @@ function Track({ label, value, track, onChange, text, onText, field, scheme, tra
       <div className="color-caption">{label}</div>
       <div className="color-track-line">
         <div className="color-track" role="slider" aria-label={label} aria-valuemin={0} aria-valuemax={field.max} aria-valuenow={Math.round(value * field.max)} tabIndex={0} onPointerDown={down} onKeyDown={key} style={{ background: track }}>
-          <span ref={ring} className="color-thumb" style={{ left }} aria-hidden="true" />
+          <span ref={ring} className="color-thumb" style={{ left, borderWidth: COLOR.ring }} aria-hidden="true" />
           <span ref={lens} className="color-lens" style={{ left, width: LENS_BOX, height: LENS_BOX, margin: -LENS_BOX / 2, clipPath: `circle(${COLOR.lens / 2}px)` }} aria-hidden="true" />
           <span ref={shade} className="color-lens color-lens__shade" style={{ left, width: SHADE_BOX, height: SHADE_BOX, margin: -SHADE_BOX / 2 }} aria-hidden="true" />
         </div>
