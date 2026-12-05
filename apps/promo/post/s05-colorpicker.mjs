@@ -1,8 +1,8 @@
 // S05: two passes of one deterministic run, part A (frames 0-59) at 4x and part B (60-239) at 8x, cut together on frame 60.
 //
-//   node post/s05-colorpicker.mjs [--no-render]
+//   node post/s05-colorpicker.mjs [--reuse passA0,passA1,passB]
 //
-// Run it inside the browser lock. Output in out/s05-colorpicker/: passA/, passB/ (each a render.mjs output), final.mov
+// Run it inside the browser lock. Output in out/s05-colorpicker/: passA0/, passA1/, passB/ (render.mjs outputs), final.mov
 // (ProRes 422 HQ, 3840x2160, 60 fps, 240 frames), preview.mp4, hashes.txt, and frames/ (links to both passes' PNGs).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -15,8 +15,11 @@ const ffmpeg = existsSync("/opt/homebrew/bin/ffmpeg") ? "/opt/homebrew/bin/ffmpe
 const ffprobe = existsSync("/opt/homebrew/bin/ffprobe") ? "/opt/homebrew/bin/ffprobe" : "ffprobe";
 const FRAMES = 240;
 const CUT = 60;
+// Part A is two ranges: when frames 0-9 are captured too, the popover that grows from frame 11 keeps a soft rim (about 8
+// device px instead of 3) through to frame 59. Frame 10, before it shows, is identical in both runs, so the seam is clean.
 const passes = [
-  { name: "passA", magnify: 2, from: 0, to: CUT - 1 },
+  { name: "passA0", magnify: 2, from: 0, to: 9 },
+  { name: "passA1", magnify: 2, from: 10, to: CUT - 1 },
   { name: "passB", magnify: 4, from: CUT, to: FRAMES - 1 },
 ];
 
@@ -25,10 +28,13 @@ const run = (bin, args) => {
   if (result.status !== 0) throw new Error(`${bin} ${args.join(" ")} exited ${result.status}`);
 };
 
-if (!process.argv.includes("--no-render"))
-  passes.forEach((p, i) =>
-    run(process.execPath, ["render/render.mjs", "s05-colorpicker", "--magnify", String(p.magnify), "--from", String(p.from), "--to", String(p.to), "--frames", "--master", "prores", "--no-preview", "--out", join(out, p.name), ...(i ? ["--no-build"] : [])]),
-  );
+const reuse = new Set((process.argv.includes("--reuse") ? process.argv[process.argv.indexOf("--reuse") + 1] : "").split(","));
+let built = false;
+for (const p of passes) {
+  if (reuse.has(p.name)) continue;
+  run(process.execPath, ["render/render.mjs", "s05-colorpicker", "--magnify", String(p.magnify), "--from", String(p.from), "--to", String(p.to), "--frames", "--master", "prores", "--no-preview", "--out", join(out, p.name), ...(built ? ["--no-build"] : [])]);
+  built = true;
+}
 
 const list = join(out, "concat.txt");
 writeFileSync(list, passes.map((p) => `file '${join(out, p.name, "master.mov")}'\n`).join(""));
