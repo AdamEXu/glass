@@ -3,6 +3,7 @@
 import { type Frame, GlassProvider, PresentationRoot } from "@adamexu/glass";
 import { type ReactNode, useLayoutEffect, useState } from "react";
 import { useTheme } from "../../theme";
+import { type DeviceIdiom, glassIdiom, presentationIdiom } from "../../ui/Device";
 
 function useViewportFrame(element: HTMLElement | null) {
   const [frame, setFrame] = useState<Frame | null>(null);
@@ -26,15 +27,15 @@ function useViewportFrame(element: HTMLElement | null) {
   return frame;
 }
 
-export function Phone({ wide = false, idiom = "phone", children }: { title?: string; wide?: boolean; idiom?: "phone" | "pad"; children: ReactNode }) {
+export function Phone({ wide = false, idiom = "phone", children }: { title?: string; wide?: boolean; idiom?: DeviceIdiom; children: ReactNode }) {
   const { scheme, tintAmount } = useTheme();
   const [screen, setScreen] = useState<HTMLDivElement | null>(null);
   const frame = useViewportFrame(screen);
   return (
     <div ref={setScreen} className={`doc-phone${wide ? " doc-phone--wide" : ""}`} data-scheme={scheme} style={{ colorScheme: scheme }}>
       {frame && screen ? (
-        <GlassProvider scheme={scheme} tintAmount={tintAmount} idiom={idiom}>
-          <PresentationRoot idiom={idiom} window={frame} root={screen}>
+        <GlassProvider scheme={scheme} tintAmount={tintAmount} idiom={glassIdiom(idiom)}>
+          <PresentationRoot idiom={presentationIdiom(idiom)} window={frame} root={screen}>
             {children}
           </PresentationRoot>
         </GlassProvider>
