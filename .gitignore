@@ -13,3 +13,4 @@ examples/*/package-lock.json
 apps/web/out/
 
 .site-out*/
+.specs/
