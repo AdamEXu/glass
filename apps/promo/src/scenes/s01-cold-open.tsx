@@ -200,15 +200,15 @@ export function ColdOpen() {
     <GlassProvider scheme="light">
       <main style={{ position: "fixed", inset: 0, overflow: "hidden", background: PAPER, colorScheme: "light" }}>
         <div aria-hidden="true" style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
-          <span ref={(el) => void (refs.disc = el)} style={{ ...shape, left: px(1236), top: px(452), width: px(560), height: px(560), borderRadius: "50%", background: ORANGE }} />
-          <span ref={(el) => void (refs.block = el)} style={{ ...shape, left: px(1150), top: 0, width: px(214), height: px(640), background: BLUE }} />
+          <span ref={(el) => void (refs.disc = el)} style={{ ...shape, left: px(1250), top: px(452), width: px(560), height: px(560), borderRadius: "50%", background: ORANGE }} />
+          <span ref={(el) => void (refs.block = el)} style={{ ...shape, left: px(1200), top: 0, width: px(214), height: px(640), background: BLUE }} />
           <span
             ref={(el) => void (refs.stripes = el)}
             style={{
               ...shape,
-              left: px(1364),
+              left: px(1414),
               top: px(150),
-              width: px(432),
+              width: px(382),
               height: px(380),
               background: `repeating-linear-gradient(0deg, ${INK} 0 ${px(8)}px, transparent ${px(8)}px ${px(19)}px)`,
             }}
