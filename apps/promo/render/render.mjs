@@ -3,7 +3,8 @@
 //   node render/render.mjs SCENE [--out DIR] [--from N] [--to N] [--keep 0,60,120 | --frames] [--master prores|hevc|none]
 //                                [--no-preview] [--headed] [--no-build] [--magnify M] [--trace CSS_SELECTOR]
 //
-// The frame is always 3840x2160: a 1920/M x 1080/M viewport at device scale 2M, M being the scene's `magnify` unless given.
+// The frame is 3840x2160: a 1920/M x 1080/M viewport at device scale 2M, M being the scene's `magnify` unless given; a scene's
+// `viewport` (unless --magnify is given) sets any viewport and scale instead.
 // Headless by default: headed Chrome captures at the display's own scale and can't go past it. Frame numbers are the scene's own (after its preroll). Output: DIR/master.mov (ProRes 422 HQ) or master.mp4 (HEVC 10-bit),
 // DIR/preview.mp4 (H.264, 1080p), DIR/hashes.txt (sha256 of every frame's PNG), DIR/frames/NNNN.png for kept frames.
 import { spawn } from "node:child_process";
@@ -68,12 +69,13 @@ const browser = await chromium.launch({
 const probe = await browser.newPage();
 await probe.goto(url, { waitUntil: "load" });
 await probe.waitForFunction(() => !!window.__promoScene);
-const magnify = Number(magnifyArg ?? (await probe.evaluate(() => window.__promoScene.magnify ?? 1)));
+const declared = await probe.evaluate(() => ({ magnify: window.__promoScene.magnify ?? 1, viewport: window.__promoScene.viewport ?? null }));
 await probe.close();
-const width = 1920 / magnify;
-const height = 1080 / magnify;
-const dsf = 2 * magnify;
-if (!headless && magnify !== 1) throw new Error("--headed only renders at magnify 1 (the display's own scale)");
+const magnify = Number(magnifyArg ?? declared.magnify);
+const viewport = magnifyArg === null && declared.viewport ? declared.viewport : { width: 1920 / magnify, height: 1080 / magnify, scale: 2 * magnify };
+const { width, height } = viewport;
+const dsf = viewport.scale;
+if (!headless && dsf !== 2) throw new Error("--headed only renders at device scale 2 (the display's own): pass --magnify 1");
 const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dsf });
 const page = await context.newPage();
 page.on("pageerror", (e) => console.error("pageerror:", e.message));

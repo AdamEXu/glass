@@ -11,6 +11,8 @@ export type Scene = {
   frames: number;
   /** Magnification of the whole frame, rendered natively: a 1920/m x 1080/m viewport at device scale 2m. */
   magnify: number;
+  /** Overrides `magnify` with any viewport and device scale (the frame is then width x scale by height x scale). */
+  viewport?: { width: number; height: number; scale: number };
   cue: (frame: number, api: CueApi) => void;
 };
 
