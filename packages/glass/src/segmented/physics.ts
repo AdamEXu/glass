@@ -416,7 +416,7 @@ export class SegmentedPhysics {
       dims: this.dims.map((d) => Math.min(1, Math.max(0, d.x))),
       weights: this.weights.map((w) => Math.min(1, Math.max(0, w.x))),
       glassLevel: this.dest > 0.002 || lift > 0.002 ? 1 : 0,
-      strength: lift,
+      strength: this.lift.v < 0 ? lift * lift : lift,
       selected: this.selected,
     };
   }

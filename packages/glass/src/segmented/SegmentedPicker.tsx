@@ -121,6 +121,7 @@ function paint(frame: SegmentedFrame, { fill, lens, rim, shade, labels, copy, co
       if (rim.style.display === "none") rim.style.display = "";
       if (!rim.style.backdropFilter) rim.style.backdropFilter = rimFilterUrl();
       rim.style.transform = placed(pad);
+      rim.style.opacity = frame.fill > 0.55 ? ((1 - frame.fill) / 0.45).toFixed(3) : "1";
     }
   }
   if (shade) {
@@ -147,6 +148,7 @@ function paint(frame: SegmentedFrame, { fill, lens, rim, shade, labels, copy, co
       }
       copy.style.transform = placed(pad);
       copy.style.opacity = frame.ink.toFixed(3);
+      if (copyUrl) setLensField(copyUrl, MAP_SCALE, frame.strength);
       copyInner.style.transform = `translate(${(mapW / 2 + pad - x / ssx).toFixed(3)}px, ${(mapH / 2 + pad - cy / ssy).toFixed(3)}px) scale(${(1 / ssx).toFixed(5)}, ${(1 / ssy).toFixed(5)})`;
     }
   }
@@ -475,14 +477,15 @@ export function SegmentedPicker<T>({ segments, selection, defaultSelection, onCh
   const title = (segment: Segment<T>, set: "base" | "copy", i: number) => {
     const inLens = set === "copy";
     const body = segment.label ? segment.label : segment.icon;
+    const icon = segment.label ? undefined : "";
     return (
       <span key={i} className="glass-segmented__title" data-off={segment.disabled ? "" : undefined} style={{ left: edges[i], width: edges[i + 1] - edges[i] }}>
         {inLens ? null : (
-          <span className="glass-segmented__text" style={{ opacity: i === selected ? 0 : 1 }}>
+          <span className="glass-segmented__text" data-icon={icon} style={{ opacity: i === selected ? 0 : 1 }}>
             {body}
           </span>
         )}
-        <span className="glass-segmented__text" data-medium="" style={{ opacity: inLens || i === selected ? 1 : 0 }}>
+        <span className="glass-segmented__text" data-medium="" data-icon={icon} style={{ opacity: inLens || i === selected ? 1 : 0 }}>
           {body}
         </span>
       </span>

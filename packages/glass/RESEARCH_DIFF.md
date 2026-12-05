@@ -7,6 +7,10 @@
 | File | Change | What | Why |
 | --- | --- | --- | --- |
 | `index.ts` | added | Re-exports research's public components, hooks, props types and the support values research's app imports, under their research names. `navigation/NavigationStack`'s `NavigationLink` is exported as `NavigationStackLink`. | A package needs one entry point. Research has none because its app deep-imports `@/ui/...`. `list/List` and `navigation/NavigationStack` both export a `NavigationLink` (different components), and one entry point cannot hold both under one name. The List row keeps the name. |
+| `segmented/SegmentedPicker.tsx` | modified | The copy of the titles inside the lens bends with the lens's field (`setLensField` on the copy filter), the rim fades with the glass, and icon titles get `data-icon`. | After a lift-off the copy kept its full refraction for ~0.5 s while the labels came back, so titles and icons stayed warped under a lens that had already settled. |
+| `segmented/lens.ts` | modified | `copyFilterUrl` registers its displacement maps with `setLensField`. | So the copy's field can follow the lens's strength. |
+| `segmented/physics.ts` | modified | While the lens drops, its field strength is the lift squared. | The refraction is gone ~0.2 s after release, as on iOS, instead of trailing the drop spring's tail. |
+| `segmented/segmented.css` | modified | An icon title is a flex box centering its SVG. | Inline on the text's baseline, icons sat above the segment's middle. |
 
 No research file is modified. research `web/ui` imports nothing from outside `web/ui` except `react`, `react-dom` and `lucide-react`, so nothing else was copied in.
 

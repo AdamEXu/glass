@@ -130,12 +130,16 @@
   overflow: hidden;
 }
 
-/* Lucide, 17 pt, in the title's middle. */
-.glass-segmented__icon {
-  display: inline-block;
-  vertical-align: middle;
-  position: relative;
-  top: -1px;
+/* Lucide, 17 pt, in the title's middle: on the text's baseline it would sit high. */
+.glass-segmented__text[data-icon] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.glass-segmented__text[data-icon] > svg {
+  display: block;
+  flex: none;
 }
 
 .glass-segmented__rehearsal {

@@ -344,7 +344,7 @@ export function rimFilterUrl(): string {
 }
 
 /**
- * The copy of the labels over the glass: flat in the lens's middle, curling at its rim with the colours parting (a filter on the layer, static; its contents move
+ * The copy of the labels over the glass: flat in the lens's middle, curling at its rim with the colours parting (a filter on the layer, its field the lens's; its contents move
  * under it). Each channel has its own coverage, which one alpha can't hold, so it comes out opaque, over paper the labels' opposite, and the layer blends: multiply, or screen on dark.
  */
 export function copyFilterUrl(maps: SegmentedMaps, scheme: "light" | "dark"): string {
@@ -360,15 +360,17 @@ export function copyFilterUrl(maps: SegmentedMaps, scheme: "light" | "dark"): st
     return `${row(0)}  ${row(1)}  ${row(2)}  0 0 0 0 1`;
   };
   const pairs = [["red", maps.copyRedX, maps.copyRedY], ["green", maps.copyGreenX, maps.copyGreenY], ["blue", maps.copyBlueX, maps.copyBlueY]] as const;
+  const displaced: Element[] = [];
   pairs.forEach(([tag, x, y], k) => {
     const m = map(x, y, tag, p3);
-    add("feDisplacementMap", { in: "SourceGraphic", in2: m, scale: MAP_SCALE, xChannelSelector: "R", yChannelSelector: "G", result: `${tag}Bent` });
+    displaced.push(add("feDisplacementMap", { in: "SourceGraphic", in2: m, scale: MAP_SCALE, xChannelSelector: "R", yChannelSelector: "G", result: `${tag}Bent` }));
     add("feColorMatrix", { in: `${tag}Bent`, type: "matrix", values: coverage(k), result: `${tag}Only` });
   });
   add("feComposite", { in: "redOnly", in2: "greenOnly", operator: "arithmetic", k2: 1, k3: 1, result: "redGreen" });
   add("feComposite", { in: "redGreen", in2: "blueOnly", operator: "arithmetic", k2: 1, k3: 1, k4: 0 });
   defsRoot().appendChild(filter);
   const url = `url(#${id})`;
+  bends.set(url, displaced);
   filters.set(id, url);
   return url;
 }
