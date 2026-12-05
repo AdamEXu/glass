@@ -41,7 +41,7 @@ def main() -> None:
     bt709 = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"]
     ffmpeg = subprocess.Popen(
         [FFMPEG, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr48le", "-s", f"{w}x{h}", "-framerate", "60", "-i", "-",
-         "-vf", f"scale={OUT_W}:{OUT_H}:flags=lanczos+accurate_rnd+full_chroma_int:out_color_matrix=bt709:out_range=tv,format=yuv422p10le",
+         "-vf", f"scale={OUT_W}:{OUT_H}:flags=lanczos+accurate_rnd+full_chroma_int:out_color_matrix=bt709:out_range=tv,format=yuv422p10le,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
          "-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0", *bt709, str(out)],
         stdin=subprocess.PIPE,
     )
