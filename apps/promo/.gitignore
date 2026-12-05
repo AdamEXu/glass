@@ -1,3 +1,5 @@
 node_modules/
 dist/
 out/
+.venv/
+__pycache__/

@@ -1,0 +1,15 @@
+[project]
+name = "glass-promo-music"
+version = "1.0.0"
+description = "Original 46 s score for the @adamexu/glass promo, synthesized entirely in code"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "soundfile>=0.12",
+    "pyloudnorm>=0.1.1",
+    "matplotlib>=3.9",
+]
+
+[tool.uv]
+package = false
