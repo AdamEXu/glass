@@ -125,6 +125,7 @@ export type SegmentedFrame = {
 type Phase = "began" | "moved" | "ended" | "cancelled";
 type Spring = { x: number; v: number };
 const STEP = 2;
+const SAG_TAU = 30;
 
 function step(s: Spring, target: number, response: number, damping: number, dt: number) {
   const k = (2 * Math.PI / response) ** 2;
@@ -144,6 +145,8 @@ export class SegmentedPhysics {
   private fill: Spring = { x: 1, v: 0 };
   private stretch: Spring = { x: 0, v: 0 };
   private dest = 0;
+  /** From the lift (held) to the lift squared (let go) as the field strength, eased on intent rather than velocity so a re-grab mid-drop does not jump. */
+  private sag = 0;
   /** What the lens is going to, and which way it came from (the slower spring's overshoot is what's limited). */
   private to = 0;
   private way = 0;
@@ -366,6 +369,7 @@ export class SegmentedPhysics {
     const up = this.mode === "drag" || t < this.holdUntil;
     if (!up && this.fellAt === Infinity) this.fellAt = t;
     step(this.lift, up ? 1 : 0, up ? P.liftResponse : P.dropResponse, up ? P.liftDamping : P.dropDamping, dt);
+    this.sag += ((up ? 0 : 1) - this.sag) * Math.min(1, STEP / SAG_TAU);
     if (up) {
       step(this.fill, 0, P.fillOutResponse, P.fillOutDamping, dt);
       this.dest = 1;
@@ -416,7 +420,7 @@ export class SegmentedPhysics {
       dims: this.dims.map((d) => Math.min(1, Math.max(0, d.x))),
       weights: this.weights.map((w) => Math.min(1, Math.max(0, w.x))),
       glassLevel: this.dest > 0.002 || lift > 0.002 ? 1 : 0,
-      strength: this.lift.v < 0 ? lift * lift : lift,
+      strength: lift * (1 - this.sag * (1 - lift)),
       selected: this.selected,
     };
   }

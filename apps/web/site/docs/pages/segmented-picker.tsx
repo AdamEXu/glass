@@ -60,16 +60,14 @@ export default function SegmentedPickerDoc() {
         to regular are 32 px tall, large and extraLarge 49; the font stays the same.
       </p>
       <Example
-        code={`const icon = (Icon) => <Icon size={17} className="glass-segmented__icon" />;
-
-<SegmentedPicker
+        code={`<SegmentedPicker
   aria-label="View"
   fixed
   defaultSelection="grid"
   segments={[
-    { value: "grid", icon: icon(LayoutGrid), "aria-label": "Grid" },
-    { value: "list", icon: icon(List), "aria-label": "List" },
-    { value: "rows", icon: icon(Rows3), "aria-label": "Rows" },
+    { value: "grid", icon: <LayoutGrid size={17} />, "aria-label": "Grid" },
+    { value: "list", icon: <List size={17} />, "aria-label": "List" },
+    { value: "rows", icon: <Rows3 size={17} />, "aria-label": "Rows" },
   ]}
 />
 <SegmentedPicker
@@ -90,9 +88,9 @@ export default function SegmentedPickerDoc() {
             fixed
             defaultSelection="grid"
             segments={[
-              { value: "grid", icon: <LayoutGrid size={17} className="glass-segmented__icon" />, "aria-label": "Grid" },
-              { value: "list", icon: <List size={17} className="glass-segmented__icon" />, "aria-label": "List" },
-              { value: "rows", icon: <Rows3 size={17} className="glass-segmented__icon" />, "aria-label": "Rows" },
+              { value: "grid", icon: <LayoutGrid size={17} />, "aria-label": "Grid" },
+              { value: "list", icon: <List size={17} />, "aria-label": "List" },
+              { value: "rows", icon: <Rows3 size={17} />, "aria-label": "Rows" },
             ]}
           />
           <SegmentedPicker
