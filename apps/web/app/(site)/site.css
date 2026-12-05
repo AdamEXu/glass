@@ -993,6 +993,7 @@ html body {
 .card {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 280px;
   border-radius: 28px;
   background: var(--surface);
@@ -1069,6 +1070,7 @@ html body {
 
 .pickers {
   flex: 1;
+  min-height: 0;
   clip-path: inset(0 round 27px 27px 0 0);
   border-radius: 27px 27px 0 0;
 }
@@ -1660,6 +1662,7 @@ html body {
   --stage-bg: #f6f5f1;
   --stage-ink: #121211;
   grid-area: stage;
+  min-width: 0;
   position: relative;
   display: grid;
   place-items: center;
