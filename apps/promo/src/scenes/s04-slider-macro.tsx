@@ -25,9 +25,8 @@ const track = (x: number) => () => {
 };
 const easeIn2: Ease = (t) => t * t;
 
-// Frames are the shot's own (film frame = 540 + frame). The flick is three accelerating moves from a still finger
-// (nothing older than the library's 90 ms speed window), released at 87; the throw crosses the end stop on frame 90
-// (film 630), overshoots about 8 pt and is back by about 117. Measured against SliderPhysics, see the render's trace.
+// Shot frames (film = 540 + frame). The finger is still before the flick so the library's 90 ms speed window sees only
+// the flick; with release at 87 the throw crosses the end stop on 90 (film 630). Retune both together.
 const timeline = new Timeline();
 timeline
   .finger()
