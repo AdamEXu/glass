@@ -777,23 +777,27 @@ html body {
   align-items: center;
 }
 
-.tabbar:has(.device--pad) {
+.tabbar:has(.device--pad, .duo) {
   grid-template-columns: 1fr;
 }
 
-.tabbar:has(.device--pad) .tabbar__copy {
+.tabbar:has(.device--pad, .duo) .tabbar__copy {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   column-gap: 64px;
   align-items: end;
 }
 
-.tabbar:has(.device--pad) .section-head {
+.tabbar:has(.device--pad, .duo) .section-head {
   grid-row: span 3;
   margin-bottom: 0;
 }
 
 .tabbar__toggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
   margin-bottom: 28px;
 }
 
@@ -835,6 +839,148 @@ html body {
   --device-radius: 26px;
   width: 100%;
   height: 760px;
+}
+
+.device--duo-outer {
+  --device-radius: 8px 59px 59px 8px;
+  width: 466px;
+  height: 678px;
+}
+
+.device--duo-inner {
+  --device-radius: 55px;
+  width: 951px;
+  height: 669px;
+}
+
+.device--duo-portrait {
+  --device-radius: 55px;
+  width: 669px;
+  height: 951px;
+}
+
+.duo {
+  position: relative;
+  width: 100%;
+  height: 760px;
+  contain: size layout style;
+}
+
+.duo__rig {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+
+.duo[data-duo="folding"] .duo__rig {
+  pointer-events: none;
+}
+
+.duo__body {
+  position: absolute;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line-2), 0 40px 80px -40px rgba(0, 0, 0, 0.35);
+}
+
+.duo__panel {
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.duo__screen {
+  position: absolute;
+  z-index: 2;
+  background: var(--surface);
+}
+
+.duo__screen--inner {
+  left: -475.5px;
+  top: -334.5px;
+  width: 951px;
+  height: 669px;
+}
+
+.duo__screen--outer {
+  z-index: 5;
+  left: 0;
+  top: -339px;
+  width: 466px;
+  height: 678px;
+}
+
+.duo .phone-page {
+  padding-top: 40px;
+  padding-right: 104px;
+  padding-bottom: 60px;
+}
+
+.duo__crease,
+.duo__frost,
+.duo__shade,
+.duo__veil {
+  position: absolute;
+  pointer-events: none;
+}
+
+.duo__crease {
+  z-index: 15;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 3px);
+  width: 6px;
+  background: linear-gradient(90deg, transparent, rgba(0, 0, 0, 0.012) 40%, rgba(255, 255, 255, 0.03) 55%, transparent);
+}
+
+.duo[data-scheme="dark"] .duo__crease {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.012) 45%, rgba(0, 0, 0, 0.03) 60%, transparent);
+}
+
+.duo__frost {
+  z-index: 20;
+  inset: 0;
+  backdrop-filter: blur(22px);
+}
+
+.duo__shade {
+  background: #000;
+}
+
+.duo__shade--still {
+  z-index: 3;
+}
+
+.duo__shade--panel {
+  z-index: 6;
+  left: -1000px;
+  top: -1000px;
+  width: 2000px;
+  height: 2000px;
+}
+
+.duo__veil {
+  z-index: 7;
+  background: var(--surface);
+  opacity: 0;
+  transition: opacity 220ms ease-out;
+}
+
+.duo__veil--inner {
+  left: -475.5px;
+  top: -334.5px;
+  width: 951px;
+  height: 669px;
+  border-radius: 55px;
+}
+
+.duo__veil--outer {
+  left: 0;
+  top: -339px;
+  width: 466px;
+  height: 678px;
+  border-radius: 8px 59px 59px 8px;
 }
 
 @media (max-width: 900px) {

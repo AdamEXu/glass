@@ -1,9 +1,10 @@
 "use client";
 
-import { SegmentedPicker, Tab, TabView } from "@adamexu/glass";
-import { House, Library, Pause, Play, Radio, Search, Smartphone, Sparkles, Tablet } from "lucide-react";
-import { type CSSProperties, useState, useSyncExternalStore } from "react";
+import { Button, SegmentedPicker, Tab, TabView } from "@adamexu/glass";
+import { BookOpen, FoldHorizontal, House, Library, Pause, Play, Radio, Search, Smartphone, Sparkles, Tablet, UnfoldHorizontal } from "lucide-react";
+import { type CSSProperties, useCallback, useState, useSyncExternalStore } from "react";
 import { Device } from "../ui/Device";
+import { DuoDevice } from "../ui/DuoDevice";
 import { SectionHead } from "../ui/SectionHead";
 
 const COVERS = [
@@ -95,9 +96,19 @@ export function TabBarDemo() {
     () => matchMedia(WIDE).matches,
     () => true,
   );
-  const [layout, setLayout] = useState<"phone" | "pad">("phone");
+  const [layout, setLayout] = useState<"phone" | "pad" | "duo">("phone");
+  const [unfolded, setUnfolded] = useState(false);
   const [selection, setSelection] = useState("home");
   const pad = wide && layout === "pad";
+  const duo = wide && layout === "duo";
+  const duoScreen = useCallback(
+    () => (
+      <TabView selection={selection} onSelectionChange={setSelection} idiom="duo">
+        {PAGES}
+      </TabView>
+    ),
+    [selection],
+  );
 
   return (
     <section className="section section--tabbar" aria-labelledby="tabbar-title">
@@ -115,17 +126,24 @@ export function TabBarDemo() {
             <li>Tablet top bar and sidebar, keyboard and screen reader support</li>
           </ul>
           {wide ? (
-            <SegmentedPicker
-              aria-label="Layout"
-              className="tabbar__toggle"
-              fixed
-              segments={[
-                { value: "phone", label: "Phone", icon: <Smartphone size={17} strokeWidth={2} /> },
-                { value: "pad", label: "Tablet", icon: <Tablet size={17} strokeWidth={2} /> },
-              ]}
-              selection={layout}
-              onChange={setLayout}
-            />
+            <div className="tabbar__toggle">
+              <SegmentedPicker
+                aria-label="Layout"
+                fixed
+                segments={[
+                  { value: "phone", label: "Phone", icon: <Smartphone size={17} strokeWidth={2} /> },
+                  { value: "pad", label: "Tablet", icon: <Tablet size={17} strokeWidth={2} /> },
+                  { value: "duo", label: "Duo", icon: <BookOpen size={17} strokeWidth={2} /> },
+                ]}
+                selection={layout}
+                onChange={setLayout}
+              />
+              {duo ? (
+                <Button buttonStyle="glass" icon={unfolded ? FoldHorizontal : UnfoldHorizontal} aria-pressed={unfolded} onClick={() => setUnfolded((u) => !u)}>
+                  {unfolded ? "Fold" : "Unfold"}
+                </Button>
+              ) : null}
+            </div>
           ) : null}
           <pre className="snippet mono">{`<TabView selection={tab} onSelectionChange={setTab}
   minimizeBehavior="onScrollDown"
@@ -134,18 +152,22 @@ export function TabBarDemo() {
   <Tab value="search" role="search" …>…</Tab>
 </TabView>`}</pre>
         </div>
-        <Device key={pad ? "pad" : "phone"} idiom={pad ? "pad" : "phone"}>
-          <TabView
-            selection={selection}
-            onSelectionChange={setSelection}
-            idiom={pad ? "pad" : "phone"}
-            tabViewStyle={pad ? "sidebarAdaptable" : "automatic"}
-            minimizeBehavior="onScrollDown"
-            bottomAccessory={pad ? undefined : <NowPlaying />}
-          >
-            {PAGES}
-          </TabView>
-        </Device>
+        {duo ? (
+          <DuoDevice open={unfolded}>{duoScreen}</DuoDevice>
+        ) : (
+          <Device key={pad ? "pad" : "phone"} idiom={pad ? "pad" : "phone"}>
+            <TabView
+              selection={selection}
+              onSelectionChange={setSelection}
+              idiom={pad ? "pad" : "phone"}
+              tabViewStyle={pad ? "sidebarAdaptable" : "automatic"}
+              minimizeBehavior="onScrollDown"
+              bottomAccessory={pad ? undefined : <NowPlaying />}
+            >
+              {PAGES}
+            </TabView>
+          </Device>
+        )}
       </div>
     </section>
   );
