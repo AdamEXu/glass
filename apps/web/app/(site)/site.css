@@ -688,7 +688,7 @@ html body {
   height: clamp(280px, 30vw, 400px);
   padding-top: 27%;
   border-radius: 28px;
-  overflow: hidden;
+  clip-path: inset(0 round 28px);
   background: var(--surface);
   border: 1px solid var(--line);
   display: grid;
@@ -988,6 +988,8 @@ html body {
   background: var(--bg);
 }
 
+/* Demo hosts round with clip-path, not overflow + border-radius: under a rounded overflow clip Chrome drops the clip-path
+   and masks of the controls' backdrop-filter lenses, so a hard-edged rectangle shows behind a lifted thumb (as .device__screen). */
 .card {
   display: flex;
   flex-direction: column;
@@ -995,7 +997,7 @@ html body {
   border-radius: 28px;
   background: var(--surface);
   border: 1px solid var(--line);
-  overflow: hidden;
+  clip-path: inset(0 round 28px);
 }
 
 .card--wide {
@@ -1067,7 +1069,7 @@ html body {
 
 .pickers {
   flex: 1;
-  overflow: hidden;
+  clip-path: inset(0 round 27px 27px 0 0);
   border-radius: 27px 27px 0 0;
 }
 
@@ -1145,7 +1147,7 @@ html body {
   border-radius: 36px;
   background: var(--surface);
   border: 1px solid var(--line);
-  overflow: hidden;
+  clip-path: inset(0 round 36px);
 }
 
 .stage__art {
@@ -1452,7 +1454,7 @@ html body {
   background: var(--line);
   border: 1px solid var(--line);
   border-radius: 28px;
-  overflow: hidden;
+  clip-path: inset(0 round 28px);
 }
 
 .stages li {
@@ -1663,7 +1665,7 @@ html body {
   place-items: center;
   height: 560px;
   border-radius: 32px;
-  overflow: hidden;
+  clip-path: inset(0 round 32px);
   background: var(--stage-bg);
   border: 1px solid var(--line);
 }
