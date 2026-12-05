@@ -7,7 +7,8 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "render": "node render/render.mjs"
+    "render": "node render/render.mjs",
+    "assemble": "node assemble/assemble.mjs"
   },
   "dependencies": {
     "@adamexu/glass": "workspace:*",
