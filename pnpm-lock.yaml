@@ -163,7 +163,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  cross-spawn@^7: 7.1.2
+  cross-spawn@^7: ^7.1.2
   miniflare>ws: 8.23.0
 
 importers:
