@@ -41,7 +41,7 @@ These are made by `build.ts` when it writes `dist`. They never touch `src`.
 
 ## Package manifest
 
-- `lucide-react` 1.81.0 (bumped from research's 1.66.0) is a dependency, because research ui imports it for some of its glyphs.
+- `lucide-react` 1.86.0 (bumped from research's 1.66.0) is a dependency, because research ui imports it for some of its glyphs.
 - `sideEffects: ["**/*.css"]`: modules import their own CSS.
 - Exports: `.`, `./*.css` (each component's own stylesheet, e.g. `@adamexu/glass/tabview/tabview.css`, which research's fixtures import directly) and `./package.json`. The old `./styles.css` and `./worker.js` exports are gone: components import their own CSS and spawn their own workers, as in research.
 
