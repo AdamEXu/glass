@@ -12,4 +12,4 @@ minimumReleaseAgeExclude:
   - wrangler@4.170.0
 overrides:
   'cross-spawn@^7': ^7.1.2
-  'miniflare>ws': 8.23.0
+  'miniflare>ws': 8.23.4
